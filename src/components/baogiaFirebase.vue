@@ -46803,6 +46803,7 @@ thead th.th-compare-col .quote-col-resizer.is-active::after {
   color: #ffffff;
   font-weight: 700;
   text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  text-align: left;
 }
 .totals-value {
   font-family: 'JetBrains Mono', monospace;
@@ -53476,6 +53477,11 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   #app .page .pc-right-finance-dock .totals-box.dock-tab-panel {
     max-height: min(250px, 34vh);
     overflow-y: auto;
+  }
+
+  #app .page .pc-right-finance-dock .totals-label {
+    text-align: left;
+    justify-content: flex-start;
   }
 
   #app .page .pc-right-sticky-actions {
