@@ -619,11 +619,11 @@ export const AVAILABLE_TOKENS: TokenDef[] = [
   { token: '{{STT}}', key: 'STT', label: 'Số thứ tự SP (1, 2, 3...)', group: 'item_row', sample: '1' },
   { token: '{{MA_HANG}}', key: 'MA_HANG', label: 'Mã hàng (P/N)', group: 'item_row', sample: 'KL4867XARFS' },
   { token: '{{SKU}}', key: 'SKU', label: 'Mã SKU (SKU Code)', group: 'item_row', sample: 'XGS88S12-ZZ01' },
-  { token: '{{TEN_HANG}}', key: 'TEN_HANG', label: 'Tên hàng hóa / Sản phẩm', group: 'item_row', sample: 'Kaspersky Endpoint Security for Business Select' },
-  { token: '{{TEN_HANG_BAO_GIA}}', key: 'TEN_HANG_BAO_GIA', label: 'Tên hàng hóa báo giá', group: 'item_row', sample: 'Phần mềm bảo mật Kaspersky Endpoint Select (Bản quyền 1 năm)' },
+  { token: '{{TEN_HANG}}', key: 'TEN_HANG', label: 'Tên hàng hóa (Tự đổi theo Mẫu Gửi khách / Nội bộ)', group: 'item_row', sample: 'Kaspersky Endpoint Security for Business Select' },
+  { token: '{{TEN_HANG_BAO_GIA}}', key: 'TEN_HANG_BAO_GIA', label: 'Tên hàng hóa gửi khách (Báo giá)', group: 'item_row', sample: 'Phần mềm bảo mật Kaspersky Endpoint Select (Bản quyền 1 năm)' },
   { token: '{{DESCRIPTION}}', key: 'DESCRIPTION', label: 'Description nội bộ', group: 'item_row', sample: 'Workspace Protection - 1-9 users - 12 MOS' },
-  { token: '{{DIEN_GIAI}}', key: 'DIEN_GIAI', label: 'Diễn giải nội bộ', group: 'item_row', sample: 'Bản quyền phần mềm bảo mật hệ thống\n- Bảo vệ máy trạm và File Server\n- Hỗ trợ kỹ thuật 24/7' },
-  { token: '{{DIEN_GIAI_BAO_GIA}}', key: 'DIEN_GIAI_BAO_GIA', label: 'Diễn giải báo giá', group: 'item_row', sample: '- Bảo vệ máy trạm và File Server\n- Hỗ trợ kỹ thuật 24/7 theo tiêu chuẩn hãng' },
+  { token: '{{DIEN_GIAI}}', key: 'DIEN_GIAI', label: 'Diễn giải (Tự đổi theo Mẫu Gửi khách / Nội bộ)', group: 'item_row', sample: 'Bản quyền phần mềm bảo mật hệ thống\n- Bảo vệ máy trạm và File Server\n- Hỗ trợ kỹ thuật 24/7' },
+  { token: '{{DIEN_GIAI_BAO_GIA}}', key: 'DIEN_GIAI_BAO_GIA', label: 'Diễn giải gửi khách (Báo giá)', group: 'item_row', sample: '- Bảo vệ máy trạm và File Server\n- Hỗ trợ kỹ thuật 24/7 theo tiêu chuẩn hãng' },
   { token: '{{MO_TA_CHUNG}}', key: 'MO_TA_CHUNG', label: 'Mô tả chung SP', group: 'item_row', sample: 'Giải pháp bảo mật Endpoint cho doanh nghiệp' },
   { token: '{{MO_TA_CHI_TIET}}', key: 'MO_TA_CHI_TIET', label: 'Mô tả chi tiết SP', group: 'item_row', sample: 'Tích hợp chống mã độc, tường lửa, kiểm soát thiết bị' },
   { token: '{{MA_NCC}}', key: 'MA_NCC', label: 'Mã nhà cung cấp', group: 'item_row', sample: 'NCC_KASPERSKY' },
@@ -882,11 +882,14 @@ export interface GridMerge {
   right: number  // 1-indexed col
 }
 
+export type TemplateAudience = 'gui_khach' | 'noi_bo'
+
 export interface PrintTemplateConfig {
   id: string
   ten_mau: string
   ghi_chu: string
   loai_mau: 'imported_excel' | 'web_builder'
+  doi_tuong_mau?: TemplateAudience
   mac_dinh: boolean
   ngay_tao: string
   ngay_cap_nhat: string
@@ -941,6 +944,7 @@ export interface PrintTemplateConfig {
   che_do_soan_thao?: 'manual' | 'code'
   da_bo_sung_cot_bao_gia?: boolean
   da_doi_nhan_noi_bo?: boolean
+  da_chuan_hoa_cot_v2?: boolean
   custom_css?: string
   custom_js?: string
   so_dong: number
@@ -975,7 +979,11 @@ export function formatNowVN(): string {
 /* =====================================================
    4. KHỞI TẠO MẪU CHUẨN NTS & MẪU TRẮNG
 ===================================================== */
-export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Báo Giá Chuẩn NTS'): PrintTemplateConfig {
+export function createStarterTemplateConfig(
+  customId?: string,
+  name = 'Mẫu Báo Giá Chuẩn NTS',
+  audience: TemplateAudience = 'gui_khach'
+): PrintTemplateConfig {
   const id = customId || `MINTL_${Date.now()}`
   const now = formatNowVN()
   const cells: Record<string, GridCellData> = {}
@@ -988,7 +996,7 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
 
   // Row 2: Kính gởi & Ngày báo giá (Row 5 in baogiachuan.xlsx)
   setCell(2, 1, 'Kính gởi : {{TEN_CONG_TY}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
-  setCell(2, 9, 'Ngày : {{NGAY_BAO_GIA}}', { italic: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'right', valign: 'middle', wrapText: true })
+  setCell(2, 7, 'Ngày : {{NGAY_BAO_GIA}}', { italic: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'right', valign: 'middle', wrapText: true })
 
   // Row 3: Địa chỉ công ty KH (Row 6 in baogiachuan.xlsx)
   setCell(3, 1, 'Địa chỉ : {{DIA_CHI_KH}}', { fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
@@ -1002,19 +1010,17 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
   // Row 6: Lời mở đầu (Row 10 in baogiachuan.xlsx)
   setCell(6, 1, 'Công ty Nam Trường Sơn trân trọng gởi đến Quý khách hàng bảng báo giá như sau:', { fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
 
-  // Row 7: Table Header (11 columns A..K — thêm Tên hàng báo giá & Diễn giải báo giá bên phải cột gốc)
+  // Row 7: Table Header (9 chuẩn cột A..I — Tên hàng hóa & Diễn giải tự đổi nguồn theo Mẫu Gửi khách / Nội bộ)
   const headers = [
     { c: 1, text: 'Stt' },
-    { c: 2, text: 'Tên hàng' },
-    { c: 3, text: 'Tên hàng báo giá' },
-    { c: 4, text: 'Diễn giải nội bộ' },
-    { c: 5, text: 'Diễn giải báo giá' },
-    { c: 6, text: 'S.L' },
-    { c: 7, text: 'Đơn vị' },
-    { c: 8, text: 'Đơn giá\n({{DON_VI_TIEN_TE}})' },
-    { c: 9, text: 'Thành tiền\n({{DON_VI_TIEN_TE}})' },
-    { c: 10, text: 'Thuế\nVAT' },
-    { c: 11, text: 'Thành tiền sau VAT' }
+    { c: 2, text: 'Tên hàng hóa' },
+    { c: 3, text: 'Diễn giải' },
+    { c: 4, text: 'S.L' },
+    { c: 5, text: 'Đơn vị' },
+    { c: 6, text: 'Đơn giá\n({{DON_VI_TIEN_TE}})' },
+    { c: 7, text: 'Thành tiền\n({{DON_VI_TIEN_TE}})' },
+    { c: 8, text: 'Thuế\nVAT' },
+    { c: 9, text: 'Thành tiền sau VAT' }
   ]
   headers.forEach(h => {
     setCell(7, h.c, h.text, {
@@ -1051,7 +1057,7 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
     border: true,
     wrapText: true
   })
-  for (let c = 3; c <= 11; c++) {
+  for (let c = 3; c <= 9; c++) {
     setCell(8, c, '', {
       bold: true,
       fontSize: 11,
@@ -1068,15 +1074,13 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
   const itemTokens: { c: number; val: string; align: 'left' | 'center' | 'right'; bold?: boolean; fontSize?: number }[] = [
     { c: 1, val: '{{STT}}', align: 'center', bold: true, fontSize: 11 },
     { c: 2, val: '{{TEN_HANG}}', align: 'left', bold: false, fontSize: 11 },
-    { c: 3, val: '{{TEN_HANG_BAO_GIA}}', align: 'left', bold: false, fontSize: 11 },
-    { c: 4, val: '{{DIEN_GIAI}}', align: 'left', bold: false, fontSize: 10 },
-    { c: 5, val: '{{DIEN_GIAI_BAO_GIA}}', align: 'left', bold: false, fontSize: 10 },
-    { c: 6, val: '{{SO_LUONG}}', align: 'center', bold: true, fontSize: 11 },
-    { c: 7, val: '{{DVT}}', align: 'center', bold: false, fontSize: 11 },
-    { c: 8, val: '{{DON_GIA_KH}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 9, val: '{{TT_TRUOC_THUE}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 10, val: '{{TIEN_VAT}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 11, val: '{{TT_SAU_THUE}}', align: 'right', bold: true, fontSize: 11 }
+    { c: 3, val: '{{DIEN_GIAI}}', align: 'left', bold: false, fontSize: 10 },
+    { c: 4, val: '{{SO_LUONG}}', align: 'center', bold: true, fontSize: 11 },
+    { c: 5, val: '{{DVT}}', align: 'center', bold: false, fontSize: 11 },
+    { c: 6, val: '{{DON_GIA_KH}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 7, val: '{{TT_TRUOC_THUE}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 8, val: '{{TIEN_VAT}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 9, val: '{{TT_SAU_THUE}}', align: 'right', bold: true, fontSize: 11 }
   ]
   itemTokens.forEach(it => {
     setCell(9, it.c, it.val, {
@@ -1093,12 +1097,12 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
 
   // Row 10: Total Row (`danh_sach_dong_tong = [10]`)
   setCell(10, 1, 'TỔNG CỘNG', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'center', valign: 'middle', border: true, wrapText: true })
-  for (let c = 2; c <= 8; c++) {
+  for (let c = 2; c <= 6; c++) {
     setCell(10, c, '', { bold: true, fontSize: 11, fontFamily: 'Arial', bgColor: '#ffff00', border: true })
   }
-  setCell(10, 9, '{{TONG_TRUOC_THUE}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 10, '{{TONG_TIEN_VAT}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 11, '{{TONG_SAU_THUE}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 7, '{{TONG_TRUOC_THUE}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 8, '{{TONG_TIEN_VAT}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 9, '{{TONG_SAU_THUE}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
 
   // Row 11: Terms Header
   setCell(11, 1, 'CÁC ĐIỀU KHOẢN THƯƠNG MẠI KHÁC:', { bold: true, underline: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle' })
@@ -1117,7 +1121,7 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
 
   // Row 14-16: Signature Block (`dong_chu_ky = 14`)
   setCell(14, 1, 'Trân Trọng,', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle' })
-  setCell(14, 9, 'Xác nhận đặt hàng', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'center', valign: 'middle' })
+  setCell(14, 7, 'Xác nhận đặt hàng', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'center', valign: 'middle' })
 
   setCell(15, 1, '', { fontSize: 10, fontFamily: 'Arial', align: 'left' })
 
@@ -1131,11 +1135,16 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
   return {
     id,
     ten_mau: name,
-    ghi_chu: 'Mẫu báo giá chuẩn NTS (baogiachuan.xlsx - 11 cột A4 Dọc, cố định 1 trang ngang)',
+    ghi_chu:
+      audience === 'noi_bo'
+        ? 'Mẫu báo giá nội bộ NTS (9 cột A4 Dọc, dùng Tên hàng hóa & Diễn giải gốc kho, kèm 6 cột phụ ngoài vùng in khi xuất Excel)'
+        : 'Mẫu báo giá chuẩn NTS gửi khách (9 cột A4 Dọc, dùng Tên hàng hóa & Diễn giải gửi khách, kèm 6 cột phụ ngoài vùng in khi xuất Excel)',
     loai_mau: 'imported_excel',
+    doi_tuong_mau: audience,
     mac_dinh: false,
     da_bo_sung_cot_bao_gia: true,
     da_doi_nhan_noi_bo: true,
+    da_chuan_hoa_cot_v2: true,
     ngay_tao: now,
     ngay_cap_nhat: now,
     link_file_goc: '/baogiachuan.xlsx',
@@ -1174,44 +1183,77 @@ export function createStarterTemplateConfig(customId?: string, name = 'Mẫu Bá
     },
     cau_hinh_cot_bang: [
       { colIndex: 1, header: 'Stt', field: 'stt', token: '{{STT}}', width: 5 },
-      { colIndex: 2, header: 'Tên hàng', field: 'ten_hang', token: '{{TEN_HANG}}', width: 17 },
-      { colIndex: 3, header: 'Tên hàng báo giá', field: 'ten_hang_bao_gia', token: '{{TEN_HANG_BAO_GIA}}', width: 17 },
-      { colIndex: 4, header: 'Diễn giải nội bộ', field: 'features', token: '{{DIEN_GIAI}}', width: 26 },
-      { colIndex: 5, header: 'Diễn giải báo giá', field: 'dien_giai_bao_gia', token: '{{DIEN_GIAI_BAO_GIA}}', width: 26 },
-      { colIndex: 6, header: 'S.L', field: 'so_luong', token: '{{SO_LUONG}}', width: 5 },
-      { colIndex: 7, header: 'Đơn vị', field: 'dvt', token: '{{DVT}}', width: 7 },
-      { colIndex: 8, header: 'Đơn giá\n({{DON_VI_TIEN_TE}})', field: 'don_gia_kh', token: '{{DON_GIA_KH}}', width: 13 },
-      { colIndex: 9, header: 'Thành tiền\n({{DON_VI_TIEN_TE}})', field: 'truoc_thue', token: '{{TT_TRUOC_THUE}}', width: 14 },
-      { colIndex: 10, header: 'Thuế\nVAT', field: 'vat', token: '{{TIEN_VAT}}', width: 9 },
-      { colIndex: 11, header: 'Thành tiền sau VAT', field: 'sau_thue', token: '{{TT_SAU_THUE}}', width: 14 }
+      { colIndex: 2, header: 'Tên hàng hóa', field: 'ten_hang', token: '{{TEN_HANG}}', width: 21 },
+      { colIndex: 3, header: 'Diễn giải', field: 'features', token: '{{DIEN_GIAI}}', width: 38 },
+      { colIndex: 4, header: 'S.L', field: 'so_luong', token: '{{SO_LUONG}}', width: 5 },
+      { colIndex: 5, header: 'Đơn vị', field: 'dvt', token: '{{DVT}}', width: 7 },
+      { colIndex: 6, header: 'Đơn giá\n({{DON_VI_TIEN_TE}})', field: 'don_gia_kh', token: '{{DON_GIA_KH}}', width: 14 },
+      { colIndex: 7, header: 'Thành tiền\n({{DON_VI_TIEN_TE}})', field: 'truoc_thue', token: '{{TT_TRUOC_THUE}}', width: 15 },
+      { colIndex: 8, header: 'Thuế\nVAT', field: 'vat', token: '{{TIEN_VAT}}', width: 13 },
+      { colIndex: 9, header: 'Thành tiền sau VAT', field: 'sau_thue', token: '{{TT_SAU_THUE}}', width: 15 }
     ],
     so_dong: 19,
-    so_cot: 11,
-    col_widths: { 1: 34, 2: 120, 3: 120, 4: 190, 5: 190, 6: 36, 7: 48, 8: 92, 9: 96, 10: 66, 11: 96 },
+    so_cot: 9,
+    col_widths: { 1: 36, 2: 150, 3: 260, 4: 38, 5: 52, 6: 102, 7: 104, 8: 92, 9: 104 },
     row_heights: { 1: 84, 2: 22, 3: 22, 4: 24, 5: 36, 6: 24, 7: 54, 8: 28, 9: 64, 10: 34, 11: 24, 12: 48, 13: 38, 14: 22, 15: 44, 16: 22, 17: 20, 18: 20, 19: 22 },
     merges: [
-      { top: 1, left: 1, bottom: 1, right: 11 },
-      { top: 2, left: 1, bottom: 2, right: 8 },
-      { top: 2, left: 9, bottom: 2, right: 11 },
-      { top: 3, left: 1, bottom: 3, right: 11 },
-      { top: 4, left: 1, bottom: 4, right: 11 },
-      { top: 5, left: 1, bottom: 5, right: 11 },
-      { top: 6, left: 1, bottom: 6, right: 11 },
-      { top: 8, left: 2, bottom: 8, right: 11 },
-      { top: 10, left: 1, bottom: 10, right: 8 },
-      { top: 11, left: 1, bottom: 11, right: 11 },
-      { top: 12, left: 2, bottom: 12, right: 11 },
-      { top: 13, left: 2, bottom: 13, right: 11 },
-      { top: 14, left: 1, bottom: 14, right: 4 },
-      { top: 14, left: 9, bottom: 14, right: 11 },
-      { top: 15, left: 1, bottom: 15, right: 6 },
-      { top: 16, left: 1, bottom: 16, right: 6 },
-      { top: 17, left: 1, bottom: 17, right: 11 },
-      { top: 18, left: 1, bottom: 18, right: 11 },
-      { top: 19, left: 1, bottom: 19, right: 11 }
+      { top: 1, left: 1, bottom: 1, right: 9 },
+      { top: 2, left: 1, bottom: 2, right: 6 },
+      { top: 2, left: 7, bottom: 2, right: 9 },
+      { top: 3, left: 1, bottom: 3, right: 9 },
+      { top: 4, left: 1, bottom: 4, right: 9 },
+      { top: 5, left: 1, bottom: 5, right: 9 },
+      { top: 6, left: 1, bottom: 6, right: 9 },
+      { top: 8, left: 2, bottom: 8, right: 9 },
+      { top: 10, left: 1, bottom: 10, right: 6 },
+      { top: 11, left: 1, bottom: 11, right: 9 },
+      { top: 12, left: 2, bottom: 12, right: 9 },
+      { top: 13, left: 2, bottom: 13, right: 9 },
+      { top: 14, left: 1, bottom: 14, right: 3 },
+      { top: 14, left: 7, bottom: 14, right: 9 },
+      { top: 15, left: 1, bottom: 15, right: 5 },
+      { top: 16, left: 1, bottom: 16, right: 5 },
+      { top: 17, left: 1, bottom: 17, right: 9 },
+      { top: 18, left: 1, bottom: 18, right: 9 },
+      { top: 19, left: 1, bottom: 19, right: 9 }
     ],
     grid_cells: cells
   }
+}
+
+export function createInternalStarterTemplateConfig(
+  customId?: string,
+  name = 'Mẫu Báo Giá Nội Bộ'
+): PrintTemplateConfig {
+  const id = customId || 'MINTL_NOI_BO_NTS'
+  const tpl = createStarterTemplateConfig(id, name, 'noi_bo')
+  tpl.loai_mau = 'web_builder'
+  tpl.link_file_goc = ''
+  return tpl
+}
+
+export function resolveTemplateAudience(tpl?: Partial<PrintTemplateConfig> | null): TemplateAudience {
+  if (!tpl) return 'gui_khach'
+  if (isDealRegTemplate(tpl)) return 'gui_khach'
+  if (tpl.doi_tuong_mau === 'noi_bo' || tpl.doi_tuong_mau === 'gui_khach') {
+    return tpl.doi_tuong_mau
+  }
+  if (isThreePriceComparisonTemplate(tpl)) return 'noi_bo'
+  const id = String(tpl.id || '').trim().toUpperCase()
+  const name = String(tpl.ten_mau || '').toLowerCase()
+  if (
+    id.includes('NOI_BO') ||
+    name.includes('nội bộ') ||
+    name.includes('noi bo')
+  ) {
+    return 'noi_bo'
+  }
+  return 'gui_khach'
+}
+
+export function isInternalTemplate(tpl?: Partial<PrintTemplateConfig> | null): boolean {
+  if (!tpl || isDealRegTemplate(tpl)) return false
+  return resolveTemplateAudience(tpl) === 'noi_bo'
 }
 
 export function isThreePriceComparisonTemplate(tpl?: Partial<PrintTemplateConfig> | null): boolean {
@@ -1267,8 +1309,8 @@ export function createListPriceTemplateConfig(
   name = 'Mẫu Báo Giá List'
 ): PrintTemplateConfig {
   const id = customId || 'MINTL_GIA_LIST'
-  const tpl = createStarterTemplateConfig(id, name)
-  tpl.ghi_chu = 'Mẫu báo giá Giá List (Chỉ xuất đơn giá List không Off khách/hãng, kèm 3 cột phụ ở Page 2 khi xuất Excel)'
+  const tpl = createStarterTemplateConfig(id, name, 'gui_khach')
+  tpl.ghi_chu = 'Mẫu báo giá Giá List gửi khách (9 cột A4 Dọc, xuất theo đơn giá List không Off)'
   return tpl
 }
 
@@ -1294,8 +1336,8 @@ export function createContractPriceTemplateConfig(
   name = 'Mẫu in báo giá trên hợp đồng'
 ): PrintTemplateConfig {
   const id = customId || 'MINTL_HOP_DONG'
-  const tpl = createStarterTemplateConfig(id, name)
-  tpl.ghi_chu = 'Mẫu in báo giá trên hợp đồng (Xuất theo bộ Giá trên hợp đồng / Giá kê đã điều chỉnh chênh lệch)'
+  const tpl = createStarterTemplateConfig(id, name, 'gui_khach')
+  tpl.ghi_chu = 'Mẫu in báo giá trên hợp đồng gửi khách (9 cột A4 Dọc, xuất theo bộ Giá trên hợp đồng / Giá kê)'
   return tpl
 }
 
@@ -1315,7 +1357,7 @@ export function createThreePriceComparisonTemplateConfig(
 
   // Row 2: Kính gởi & Ngày báo giá
   setCell(2, 1, 'Kính gởi : {{TEN_CONG_TY}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
-  setCell(2, 11, 'Ngày : {{NGAY_BAO_GIA}}', { italic: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'right', valign: 'middle', wrapText: true })
+  setCell(2, 10, 'Ngày : {{NGAY_BAO_GIA}}', { italic: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'right', valign: 'middle', wrapText: true })
 
   // Row 3: Địa chỉ công ty KH
   setCell(3, 1, 'Địa chỉ : {{DIA_CHI_KH}}', { fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
@@ -1329,23 +1371,21 @@ export function createThreePriceComparisonTemplateConfig(
   // Row 6: Lời mở đầu
   setCell(6, 1, 'Công ty Nam Trường Sơn trân trọng gởi đến Quý khách hàng bảng báo giá như sau:', { fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', wrapText: true })
 
-  // Row 7: Table Header (15 columns A..O — 3 price pairs + Giá vốn/Off hãng + Net Margin)
+  // Row 7: Table Header (13 columns A..M — chuẩn 2 cột Tên hàng hóa & Diễn giải + 3 cặp giá + Giá vốn + Net Margin)
   const headers: { c: number; text: string; bgColor: string }[] = [
     { c: 1, text: 'Stt', bgColor: '#ccffcc' },
-    { c: 2, text: 'Tên hàng', bgColor: '#ccffcc' },
-    { c: 3, text: 'Tên hàng báo giá', bgColor: '#ccffcc' },
-    { c: 4, text: 'Diễn giải nội bộ', bgColor: '#ccffcc' },
-    { c: 5, text: 'Diễn giải báo giá', bgColor: '#ccffcc' },
-    { c: 6, text: 'S.L', bgColor: '#ccffcc' },
-    { c: 7, text: 'Đơn vị', bgColor: '#ccffcc' },
-    { c: 8, text: 'Đơn giá List\n({{DON_VI_TIEN_TE}})', bgColor: '#dbeafe' },
-    { c: 9, text: 'Thành tiền List\n({{DON_VI_TIEN_TE}})', bgColor: '#dbeafe' },
-    { c: 10, text: 'Đơn giá khách\n({{DON_VI_TIEN_TE}})', bgColor: '#dcfce7' },
-    { c: 11, text: 'Thành tiền khách\n({{DON_VI_TIEN_TE}})', bgColor: '#dcfce7' },
-    { c: 12, text: 'Đơn giá HĐ\n({{DON_VI_TIEN_TE}})', bgColor: '#fef3c7' },
-    { c: 13, text: 'Thành tiền HĐ\n({{DON_VI_TIEN_TE}})', bgColor: '#fef3c7' },
-    { c: 14, text: 'Giá vốn / Giá off hãng\n({{DON_VI_TIEN_TE}})', bgColor: '#ccffcc' },
-    { c: 15, text: 'Net Margin\n({{DON_VI_TIEN_TE}})', bgColor: '#ccffcc' }
+    { c: 2, text: 'Tên hàng hóa', bgColor: '#ccffcc' },
+    { c: 3, text: 'Diễn giải', bgColor: '#ccffcc' },
+    { c: 4, text: 'S.L', bgColor: '#ccffcc' },
+    { c: 5, text: 'Đơn vị', bgColor: '#ccffcc' },
+    { c: 6, text: 'Đơn giá List\n({{DON_VI_TIEN_TE}})', bgColor: '#dbeafe' },
+    { c: 7, text: 'Thành tiền List\n({{DON_VI_TIEN_TE}})', bgColor: '#dbeafe' },
+    { c: 8, text: 'Đơn giá khách\n({{DON_VI_TIEN_TE}})', bgColor: '#dcfce7' },
+    { c: 9, text: 'Thành tiền khách\n({{DON_VI_TIEN_TE}})', bgColor: '#dcfce7' },
+    { c: 10, text: 'Đơn giá HĐ\n({{DON_VI_TIEN_TE}})', bgColor: '#fef3c7' },
+    { c: 11, text: 'Thành tiền HĐ\n({{DON_VI_TIEN_TE}})', bgColor: '#fef3c7' },
+    { c: 12, text: 'Giá vốn / Giá off hãng\n({{DON_VI_TIEN_TE}})', bgColor: '#ccffcc' },
+    { c: 13, text: 'Net Margin\n({{DON_VI_TIEN_TE}})', bgColor: '#ccffcc' }
   ]
   headers.forEach(h => {
     setCell(7, h.c, h.text, {
@@ -1382,7 +1422,7 @@ export function createThreePriceComparisonTemplateConfig(
     border: true,
     wrapText: true
   })
-  for (let c = 3; c <= 15; c++) {
+  for (let c = 3; c <= 13; c++) {
     setCell(8, c, '', {
       bold: true,
       fontSize: 11,
@@ -1399,19 +1439,17 @@ export function createThreePriceComparisonTemplateConfig(
   const itemTokens: { c: number; val: string; align: 'left' | 'center' | 'right'; bold?: boolean; fontSize?: number; color?: string }[] = [
     { c: 1, val: '{{STT}}', align: 'center', bold: true, fontSize: 11 },
     { c: 2, val: '{{TEN_HANG}}', align: 'left', bold: false, fontSize: 11 },
-    { c: 3, val: '{{TEN_HANG_BAO_GIA}}', align: 'left', bold: false, fontSize: 11 },
-    { c: 4, val: '{{DIEN_GIAI}}', align: 'left', bold: false, fontSize: 10 },
-    { c: 5, val: '{{DIEN_GIAI_BAO_GIA}}', align: 'left', bold: false, fontSize: 10 },
-    { c: 6, val: '{{SO_LUONG}}', align: 'center', bold: true, fontSize: 11 },
-    { c: 7, val: '{{DVT}}', align: 'center', bold: false, fontSize: 11 },
-    { c: 8, val: '{{GIA_LIST_DG}}', align: 'right', bold: false, fontSize: 11 },
-    { c: 9, val: '{{GIA_LIST_TT}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 10, val: '{{GIA_KHACH_DG}}', align: 'right', bold: false, fontSize: 11 },
-    { c: 11, val: '{{GIA_KHACH_TT}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 12, val: '{{GIA_HD_DG}}', align: 'right', bold: false, fontSize: 11 },
-    { c: 13, val: '{{GIA_HD_TT}}', align: 'right', bold: true, fontSize: 11 },
-    { c: 14, val: '{{GIA_OFF_HANG_KEM_PCT}}', align: 'right', bold: true, fontSize: 11, color: '#059669' },
-    { c: 15, val: '{{NET_MARGIN}}', align: 'right', bold: true, fontSize: 11, color: '#059669' }
+    { c: 3, val: '{{DIEN_GIAI}}', align: 'left', bold: false, fontSize: 10 },
+    { c: 4, val: '{{SO_LUONG}}', align: 'center', bold: true, fontSize: 11 },
+    { c: 5, val: '{{DVT}}', align: 'center', bold: false, fontSize: 11 },
+    { c: 6, val: '{{GIA_LIST_DG}}', align: 'right', bold: false, fontSize: 11 },
+    { c: 7, val: '{{GIA_LIST_TT}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 8, val: '{{GIA_KHACH_DG}}', align: 'right', bold: false, fontSize: 11 },
+    { c: 9, val: '{{GIA_KHACH_TT}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 10, val: '{{GIA_HD_DG}}', align: 'right', bold: false, fontSize: 11 },
+    { c: 11, val: '{{GIA_HD_TT}}', align: 'right', bold: true, fontSize: 11 },
+    { c: 12, val: '{{GIA_OFF_HANG_KEM_PCT}}', align: 'right', bold: true, fontSize: 11, color: '#059669' },
+    { c: 13, val: '{{NET_MARGIN}}', align: 'right', bold: true, fontSize: 11, color: '#059669' }
   ]
   itemTokens.forEach(it => {
     setCell(9, it.c, it.val, {
@@ -1426,47 +1464,47 @@ export function createThreePriceComparisonTemplateConfig(
     })
   })
 
-  // Row 10: TỔNG CỘNG TRƯỚC THUẾ (Số tổng đặt thẳng dưới cột Thành tiền 9, 11, 13 và Net Margin 15)
+  // Row 10: TỔNG CỘNG TRƯỚC THUẾ (Số tổng đặt thẳng dưới cột Thành tiền 7, 9, 11 và Net Margin 13)
   setCell(10, 1, 'TỔNG CỘNG TRƯỚC THUẾ', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'center', valign: 'middle', border: true, wrapText: true })
-  for (let c = 2; c <= 7; c++) {
+  for (let c = 2; c <= 5; c++) {
     setCell(10, c, '', { bold: true, fontSize: 11, fontFamily: 'Arial', bgColor: '#e2efda', border: true })
   }
+  setCell(10, 6, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 7, '{{TONG_TRUOC_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(10, 8, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 9, '{{TONG_TRUOC_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 9, '{{TONG_TRUOC_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(10, 10, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 11, '{{TONG_TRUOC_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 11, '{{TONG_TRUOC_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(10, 12, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 13, '{{TONG_TRUOC_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 14, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(10, 15, '{{TONG_NET_MARGIN}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#059669', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(10, 13, '{{TONG_NET_MARGIN}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#059669', bgColor: '#e2efda', align: 'right', valign: 'middle', border: true, wrapText: true })
 
   // Row 11: THUẾ VAT
   setCell(11, 1, 'THUẾ VAT', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'center', valign: 'middle', border: true, wrapText: true })
-  for (let c = 2; c <= 7; c++) {
+  for (let c = 2; c <= 5; c++) {
     setCell(11, c, '', { bold: true, fontSize: 11, fontFamily: 'Arial', bgColor: '#fff2cc', border: true })
   }
+  setCell(11, 6, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(11, 7, '{{TONG_VAT_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(11, 8, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(11, 9, '{{TONG_VAT_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(11, 9, '{{TONG_VAT_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(11, 10, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(11, 11, '{{TONG_VAT_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(11, 11, '{{TONG_VAT_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(11, 12, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(11, 13, '{{TONG_VAT_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(11, 14, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(11, 15, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(11, 13, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#fff2cc', align: 'right', valign: 'middle', border: true, wrapText: true })
 
   // Row 12: TỔNG CỘNG SAU THUẾ
   setCell(12, 1, 'TỔNG CỘNG SAU THUẾ', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'center', valign: 'middle', border: true, wrapText: true })
-  for (let c = 2; c <= 7; c++) {
+  for (let c = 2; c <= 5; c++) {
     setCell(12, c, '', { bold: true, fontSize: 11, fontFamily: 'Arial', bgColor: '#ffff00', border: true })
   }
+  setCell(12, 6, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(12, 7, '{{TONG_SAU_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(12, 8, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(12, 9, '{{TONG_SAU_LIST}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(12, 9, '{{TONG_SAU_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(12, 10, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(12, 11, '{{TONG_SAU_KHACH}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(12, 11, '{{TONG_SAU_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
   setCell(12, 12, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(12, 13, '{{TONG_SAU_HD}}', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(12, 14, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
-  setCell(12, 15, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
+  setCell(12, 13, '', { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ffff00', align: 'right', valign: 'middle', border: true, wrapText: true })
 
   // Row 13: Terms Header
   setCell(13, 1, 'CÁC ĐIỀU KHOẢN THƯƠNG MẠI KHÁC:', { bold: true, underline: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle' })
@@ -1485,7 +1523,7 @@ export function createThreePriceComparisonTemplateConfig(
 
   // Row 16-18: Signature Block (`dong_chu_ky = 16`)
   setCell(16, 1, 'Trân Trọng,', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle' })
-  setCell(16, 11, 'Xác nhận đặt hàng', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'center', valign: 'middle' })
+  setCell(16, 10, 'Xác nhận đặt hàng', { bold: true, fontSize: 10, fontFamily: 'Arial', color: '#000000', align: 'center', valign: 'middle' })
 
   setCell(17, 1, '', { fontSize: 10, fontFamily: 'Arial', align: 'left' })
 
@@ -1499,11 +1537,13 @@ export function createThreePriceComparisonTemplateConfig(
   return {
     id,
     ten_mau: name,
-    ghi_chu: 'Mẫu in đối chiếu 3 giá: Giá List - Giá khách - Giá hợp đồng kèm Giá vốn/Off hãng & Net Margin (15 cột A4 Ngang)',
+    ghi_chu: 'Mẫu nội bộ đối chiếu 3 giá: Giá List - Giá khách - Giá hợp đồng kèm Giá vốn/Off hãng & Net Margin (13 cột A4 Ngang)',
     loai_mau: 'web_builder',
+    doi_tuong_mau: 'noi_bo',
     mac_dinh: false,
     da_bo_sung_cot_bao_gia: true,
     da_doi_nhan_noi_bo: true,
+    da_chuan_hoa_cot_v2: true,
     ngay_tao: now,
     ngay_cap_nhat: now,
     link_file_goc: '',
@@ -1542,39 +1582,35 @@ export function createThreePriceComparisonTemplateConfig(
     },
     cau_hinh_cot_bang: [
       { colIndex: 1, header: 'Stt', field: 'stt', token: '{{STT}}', width: 5 },
-      { colIndex: 2, header: 'Tên hàng', field: 'ten_hang', token: '{{TEN_HANG}}', width: 15 },
-      { colIndex: 3, header: 'Tên hàng báo giá', field: 'ten_hang_bao_gia', token: '{{TEN_HANG_BAO_GIA}}', width: 15 },
-      { colIndex: 4, header: 'Diễn giải nội bộ', field: 'features', token: '{{DIEN_GIAI}}', width: 22 },
-      { colIndex: 5, header: 'Diễn giải báo giá', field: 'dien_giai_bao_gia', token: '{{DIEN_GIAI_BAO_GIA}}', width: 22 },
-      { colIndex: 6, header: 'S.L', field: 'so_luong', token: '{{SO_LUONG}}', width: 5 },
-      { colIndex: 7, header: 'Đơn vị', field: 'dvt', token: '{{DVT}}', width: 7 },
-      { colIndex: 8, header: 'Đơn giá List\n({{DON_VI_TIEN_TE}})', field: 'gia_list_dg', token: '{{GIA_LIST_DG}}', width: 13 },
-      { colIndex: 9, header: 'Thành tiền List\n({{DON_VI_TIEN_TE}})', field: 'gia_list_tt', token: '{{GIA_LIST_TT}}', width: 14 },
-      { colIndex: 10, header: 'Đơn giá khách\n({{DON_VI_TIEN_TE}})', field: 'gia_khach_dg', token: '{{GIA_KHACH_DG}}', width: 13 },
-      { colIndex: 11, header: 'Thành tiền khách\n({{DON_VI_TIEN_TE}})', field: 'gia_khach_tt', token: '{{GIA_KHACH_TT}}', width: 14 },
-      { colIndex: 12, header: 'Đơn giá HĐ\n({{DON_VI_TIEN_TE}})', field: 'gia_hd_dg', token: '{{GIA_HD_DG}}', width: 13 },
-      { colIndex: 13, header: 'Thành tiền HĐ\n({{DON_VI_TIEN_TE}})', field: 'gia_hd_tt', token: '{{GIA_HD_TT}}', width: 14 },
-      { colIndex: 14, header: 'Giá vốn / Giá off hãng\n({{DON_VI_TIEN_TE}})', field: 'gia_off_hang_kem_pct', token: '{{GIA_OFF_HANG_KEM_PCT}}', width: 14 },
-      { colIndex: 15, header: 'Net Margin\n({{DON_VI_TIEN_TE}})', field: 'net_margin', token: '{{NET_MARGIN}}', width: 14 }
+      { colIndex: 2, header: 'Tên hàng hóa', field: 'ten_hang', token: '{{TEN_HANG}}', width: 19 },
+      { colIndex: 3, header: 'Diễn giải', field: 'features', token: '{{DIEN_GIAI}}', width: 32 },
+      { colIndex: 4, header: 'S.L', field: 'so_luong', token: '{{SO_LUONG}}', width: 5 },
+      { colIndex: 5, header: 'Đơn vị', field: 'dvt', token: '{{DVT}}', width: 7 },
+      { colIndex: 6, header: 'Đơn giá List\n({{DON_VI_TIEN_TE}})', field: 'gia_list_dg', token: '{{GIA_LIST_DG}}', width: 13 },
+      { colIndex: 7, header: 'Thành tiền List\n({{DON_VI_TIEN_TE}})', field: 'gia_list_tt', token: '{{GIA_LIST_TT}}', width: 14 },
+      { colIndex: 8, header: 'Đơn giá khách\n({{DON_VI_TIEN_TE}})', field: 'gia_khach_dg', token: '{{GIA_KHACH_DG}}', width: 13 },
+      { colIndex: 9, header: 'Thành tiền khách\n({{DON_VI_TIEN_TE}})', field: 'gia_khach_tt', token: '{{GIA_KHACH_TT}}', width: 14 },
+      { colIndex: 10, header: 'Đơn giá HĐ\n({{DON_VI_TIEN_TE}})', field: 'gia_hd_dg', token: '{{GIA_HD_DG}}', width: 13 },
+      { colIndex: 11, header: 'Thành tiền HĐ\n({{DON_VI_TIEN_TE}})', field: 'gia_hd_tt', token: '{{GIA_HD_TT}}', width: 14 },
+      { colIndex: 12, header: 'Giá vốn / Giá off hãng\n({{DON_VI_TIEN_TE}})', field: 'gia_off_hang_kem_pct', token: '{{GIA_OFF_HANG_KEM_PCT}}', width: 14 },
+      { colIndex: 13, header: 'Net Margin\n({{DON_VI_TIEN_TE}})', field: 'net_margin', token: '{{NET_MARGIN}}', width: 14 }
     ],
     so_dong: 21,
-    so_cot: 15,
+    so_cot: 13,
     col_widths: {
-      1: 34,
-      2: 115,
-      3: 115,
-      4: 165,
-      5: 165,
-      6: 36,
-      7: 48,
-      8: 88,
-      9: 94,
-      10: 88,
-      11: 94,
-      12: 88,
-      13: 94,
-      14: 92,
-      15: 92
+      1: 36,
+      2: 140,
+      3: 230,
+      4: 38,
+      5: 50,
+      6: 90,
+      7: 96,
+      8: 90,
+      9: 96,
+      10: 90,
+      11: 96,
+      12: 96,
+      13: 96
     },
     row_heights: {
       1: 84,
@@ -1600,27 +1636,27 @@ export function createThreePriceComparisonTemplateConfig(
       21: 22
     },
     merges: [
-      { top: 1, left: 1, bottom: 1, right: 15 },
-      { top: 2, left: 1, bottom: 2, right: 10 },
-      { top: 2, left: 11, bottom: 2, right: 15 },
-      { top: 3, left: 1, bottom: 3, right: 15 },
-      { top: 4, left: 1, bottom: 4, right: 15 },
-      { top: 5, left: 1, bottom: 5, right: 15 },
-      { top: 6, left: 1, bottom: 6, right: 15 },
-      { top: 8, left: 2, bottom: 8, right: 15 },
-      { top: 10, left: 1, bottom: 10, right: 7 },
-      { top: 11, left: 1, bottom: 11, right: 7 },
-      { top: 12, left: 1, bottom: 12, right: 7 },
-      { top: 13, left: 1, bottom: 13, right: 15 },
-      { top: 14, left: 2, bottom: 14, right: 15 },
-      { top: 15, left: 2, bottom: 15, right: 15 },
-      { top: 16, left: 1, bottom: 16, right: 5 },
-      { top: 16, left: 11, bottom: 16, right: 15 },
-      { top: 17, left: 1, bottom: 17, right: 7 },
-      { top: 18, left: 1, bottom: 18, right: 7 },
-      { top: 19, left: 1, bottom: 19, right: 15 },
-      { top: 20, left: 1, bottom: 20, right: 15 },
-      { top: 21, left: 1, bottom: 21, right: 15 }
+      { top: 1, left: 1, bottom: 1, right: 13 },
+      { top: 2, left: 1, bottom: 2, right: 9 },
+      { top: 2, left: 10, bottom: 2, right: 13 },
+      { top: 3, left: 1, bottom: 3, right: 13 },
+      { top: 4, left: 1, bottom: 4, right: 13 },
+      { top: 5, left: 1, bottom: 5, right: 13 },
+      { top: 6, left: 1, bottom: 6, right: 13 },
+      { top: 8, left: 2, bottom: 8, right: 13 },
+      { top: 10, left: 1, bottom: 10, right: 5 },
+      { top: 11, left: 1, bottom: 11, right: 5 },
+      { top: 12, left: 1, bottom: 12, right: 5 },
+      { top: 13, left: 1, bottom: 13, right: 13 },
+      { top: 14, left: 2, bottom: 14, right: 13 },
+      { top: 15, left: 2, bottom: 15, right: 13 },
+      { top: 16, left: 1, bottom: 16, right: 4 },
+      { top: 16, left: 10, bottom: 16, right: 13 },
+      { top: 17, left: 1, bottom: 17, right: 6 },
+      { top: 18, left: 1, bottom: 18, right: 6 },
+      { top: 19, left: 1, bottom: 19, right: 13 },
+      { top: 20, left: 1, bottom: 20, right: 13 },
+      { top: 21, left: 1, bottom: 21, right: 13 }
     ],
     grid_cells: cells
   }
@@ -1638,10 +1674,14 @@ export function isStandardFourQuoteTemplate(tpl?: Partial<PrintTemplateConfig> |
   return (
     id === 'MINTL_DEFAULT_NTS' ||
     id === 'MINTL_CHUAN_NTS' ||
+    id === 'MINTL_NOI_BO_NTS' ||
     id.startsWith('MINTL_DEFAULT_NTS_') ||
     id.startsWith('MINTL_CHUAN_NTS_') ||
+    id.startsWith('MINTL_NOI_BO_NTS_') ||
     name.includes('chuẩn nts') ||
     name.includes('chuan nts') ||
+    name.includes('báo giá nội bộ') ||
+    name.includes('bao gia noi bo') ||
     link.includes('baogiachuan.xlsx')
   )
 }
@@ -1790,95 +1830,57 @@ export function ensureStandardTemplateGroupTokenRow(tpl: PrintTemplateConfig): b
   return true
 }
 
-function insertTemplateColumnRightOf(
-  tpl: PrintTemplateConfig,
-  targetCol: number,
-  headerLabel: string,
-  fieldKey: string,
-  itemToken: string,
-  colWidthPx: number
-): void {
-  const oldCols = Math.max(Number(tpl.so_cot) || 9, targetCol)
-  const insertCol = targetCol + 1
-  const headerR = Number(tpl.mapping_vung?.dong_tieu_de_bang) || 0
-  const groupR = Number(tpl.mapping_vung?.dong_mau_nhom) || 0
-  const itemR = Number(tpl.mapping_vung?.dong_mau_san_pham) || 0
-  const totalRows = Array.isArray(tpl.mapping_vung?.danh_sach_dong_tong)
-    ? tpl.mapping_vung.danh_sach_dong_tong
-    : []
+function removeTemplateColumn(tpl: PrintTemplateConfig, targetCol: number): void {
+  const oldCols = Math.max(Number(tpl.so_cot) || 1, targetCol)
+  if (oldCols <= 1 || targetCol < 1 || targetCol > oldCols) return
 
-  const nextCells: Record<string, GridCellData> = {}
-  Object.entries(tpl.grid_cells || {}).forEach(([k, v]) => {
-    const [rStr, cStr] = k.split('_')
-    const r = Number(rStr)
-    const c = Number(cStr)
-    if (!r || !c) return
-    if (c <= targetCol) nextCells[k] = v
-    else nextCells[`${r}_${c + 1}`] = v
-  })
-
-  if (headerR > 0) {
-    const srcHeaderStyle = tpl.grid_cells?.[`${headerR}_${targetCol}`]?.style
-    nextCells[`${headerR}_${insertCol}`] = {
-      value: headerLabel,
-      style: srcHeaderStyle
-        ? JSON.parse(JSON.stringify(srcHeaderStyle))
-        : { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', bgColor: '#ccffcc', align: 'center', valign: 'middle', border: true, wrapText: true }
-    }
-  }
-
-  if (groupR > 0) {
-    const srcGroupStyle = tpl.grid_cells?.[`${groupR}_${Math.min(oldCols, Math.max(targetCol, 3))}`]?.style || tpl.grid_cells?.[`${groupR}_${targetCol}`]?.style
-    nextCells[`${groupR}_${insertCol}`] = {
-      value: '',
-      style: srcGroupStyle
-        ? JSON.parse(JSON.stringify(srcGroupStyle))
-        : { bold: true, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', border: true, wrapText: true }
-    }
-  }
-
-  if (itemR > 0) {
-    const srcItemStyle = tpl.grid_cells?.[`${itemR}_${targetCol}`]?.style
-    nextCells[`${itemR}_${insertCol}`] = {
-      value: itemToken,
-      style: srcItemStyle
-        ? JSON.parse(JSON.stringify(srcItemStyle))
-        : { bold: false, fontSize: 11, fontFamily: 'Arial', color: '#000000', align: 'left', valign: 'middle', border: true, wrapText: true }
-    }
-  }
-
-  totalRows.forEach(totR => {
-    if (totR > 0) {
-      const srcTotStyle = tpl.grid_cells?.[`${totR}_${targetCol}`]?.style
-      if (srcTotStyle) {
-        nextCells[`${totR}_${insertCol}`] = {
-          value: '',
-          style: JSON.parse(JSON.stringify(srcTotStyle))
+  // Preserve anchor values when a horizontal merge starts at targetCol and spans rightward
+  const sourceCells: Record<string, GridCellData> = { ...(tpl.grid_cells || {}) }
+  ;(tpl.merges || []).forEach(m => {
+    if (m.left === targetCol && m.right > targetCol) {
+      for (let r = m.top; r <= m.bottom; r++) {
+        const anchorCell = sourceCells[`${r}_${targetCol}`]
+        const nextCell = sourceCells[`${r}_${targetCol + 1}`]
+        if (anchorCell && (!nextCell || !nextCell.value)) {
+          sourceCells[`${r}_${targetCol + 1}`] = JSON.parse(JSON.stringify(anchorCell))
         }
       }
     }
   })
 
+  const nextCells: Record<string, GridCellData> = {}
+  Object.entries(sourceCells).forEach(([k, v]) => {
+    const [rStr, cStr] = k.split('_')
+    const r = Number(rStr)
+    const c = Number(cStr)
+    if (!r || !c) return
+    if (c < targetCol) nextCells[k] = v
+    else if (c > targetCol) nextCells[`${r}_${c - 1}`] = v
+  })
   tpl.grid_cells = nextCells
 
   const nextWidths: Record<number, number> = {}
   for (let c = 1; c <= oldCols; c++) {
+    if (c === targetCol) continue
     const w = tpl.col_widths?.[c] ?? 100
-    if (c <= targetCol) nextWidths[c] = w
-    else nextWidths[c + 1] = w
+    nextWidths[c < targetCol ? c : c - 1] = w
   }
-  nextWidths[insertCol] = colWidthPx
   tpl.col_widths = nextWidths
 
-  tpl.merges = (tpl.merges || []).map(m => {
-    if (m.left > targetCol) {
-      return { ...m, left: m.left + 1, right: m.right + 1 }
+  const nextMerges: GridMerge[] = []
+  ;(tpl.merges || []).forEach(m => {
+    if (m.right < targetCol) {
+      nextMerges.push({ ...m })
+    } else if (m.left > targetCol) {
+      nextMerges.push({ ...m, left: m.left - 1, right: m.right - 1 })
+    } else {
+      const newRight = m.right - 1
+      if (newRight > m.left || m.bottom > m.top) {
+        nextMerges.push({ ...m, right: Math.max(m.left, newRight) })
+      }
     }
-    if (m.right >= targetCol && m.right > m.left) {
-      return { ...m, right: m.right + 1 }
-    }
-    return { ...m }
   })
+  tpl.merges = nextMerges
 
   if (Array.isArray(tpl.cau_hinh_cot_bang)) {
     const nextCfg: PrintTemplateConfig['cau_hinh_cot_bang'] = []
@@ -1886,40 +1888,43 @@ function insertTemplateColumnRightOf(
       const curIdx = col.colIndex || idx + 1
       if (curIdx < targetCol) {
         nextCfg.push({ ...col, colIndex: curIdx })
-      } else if (curIdx === targetCol) {
-        nextCfg.push({ ...col, colIndex: curIdx })
-        nextCfg.push({
-          colIndex: insertCol,
-          header: headerLabel,
-          field: fieldKey,
-          token: itemToken,
-          width: Math.max(8, Math.round(colWidthPx / 7.2))
-        })
-      } else {
-        nextCfg.push({ ...col, colIndex: curIdx + 1 })
+      } else if (curIdx > targetCol) {
+        nextCfg.push({ ...col, colIndex: curIdx - 1 })
       }
     })
     tpl.cau_hinh_cot_bang = nextCfg
   }
 
-  tpl.so_cot = oldCols + 1
+  tpl.so_cot = Math.max(1, oldCols - 1)
 }
 
 export function ensureTemplateQuoteColumns(tpl: PrintTemplateConfig): boolean {
+  // Giữ nguyên hoàn toàn Mẫu Deal Registration — không can thiệp cột hay nhãn
   if (!tpl || isDealRegTemplate(tpl)) return false
-  const needQuoteCols = !tpl.da_bo_sung_cot_bao_gia
-  const needInternalLabels = !tpl.da_doi_nhan_noi_bo
-  if (!needQuoteCols && !needInternalLabels) return false
+
+  let changed = false
+
+  // 1. Bảo đảm mỗi mẫu có phân loại rõ ràng: 'gui_khach' | 'noi_bo'
+  const resolvedAudience = resolveTemplateAudience(tpl)
+  if (tpl.doi_tuong_mau !== resolvedAudience) {
+    tpl.doi_tuong_mau = resolvedAudience
+    changed = true
+  }
+
+  // 2. Nếu đã chuẩn hóa v2 (2 cột chuẩn Tên hàng hóa & Diễn giải), không đụng lại để tôn trọng chỉnh sửa thủ công
+  if (tpl.da_chuan_hoa_cot_v2) {
+    return changed
+  }
 
   const headerR = Number(tpl.mapping_vung?.dong_tieu_de_bang) || 0
   const itemR = Number(tpl.mapping_vung?.dong_mau_san_pham) || 0
   if (headerR <= 0 || itemR <= 0) {
     tpl.da_bo_sung_cot_bao_gia = true
     tpl.da_doi_nhan_noi_bo = true
+    tpl.da_chuan_hoa_cot_v2 = true
     return true
   }
 
-  let changed = false
   const findColByExactToken = (regex: RegExp): number => {
     const maxC = Math.max(Number(tpl.so_cot) || 9, 1)
     for (let c = 1; c <= maxC; c++) {
@@ -1929,61 +1934,108 @@ export function ensureTemplateQuoteColumns(tpl: PrintTemplateConfig): boolean {
     return 0
   }
 
-  if (needQuoteCols) {
-    const hasTenBg = findColByExactToken(/\{\{\s*TEN_HANG_BAO_GIA\s*\}\}/) > 0
-    if (!hasTenBg) {
-      const tenGocCol = findColByExactToken(/\{\{\s*TEN_HANG\s*\}\}/)
-      if (tenGocCol > 0 && (Number(tpl.so_cot) || 9) < 24) {
-        const refW = tpl.col_widths?.[tenGocCol] || 120
-        insertTemplateColumnRightOf(tpl, tenGocCol, 'Tên hàng báo giá', 'ten_hang_bao_gia', '{{TEN_HANG_BAO_GIA}}', refW)
-        changed = true
-      }
-    }
+  let removedAnyDuplicateCol = false
 
-    const hasDienGiaiBg = findColByExactToken(/\{\{\s*DIEN_GIAI_BAO_GIA\s*\}\}/) > 0
-    if (!hasDienGiaiBg) {
-      const dienGiaiGocCol = findColByExactToken(/\{\{\s*DIEN_GIAI\s*\}\}/)
-      if (dienGiaiGocCol > 0 && (Number(tpl.so_cot) || 9) < 24) {
-        const refW = tpl.col_widths?.[dienGiaiGocCol] || 180
-        insertTemplateColumnRightOf(tpl, dienGiaiGocCol, 'Diễn giải báo giá', 'dien_giai_bao_gia', '{{DIEN_GIAI_BAO_GIA}}', refW)
-        changed = true
-      }
+  // Dọn cột trùng {{DIEN_GIAI_BAO_GIA}} (hoặc gom về {{DIEN_GIAI}} nếu chưa có cột gốc)
+  const dienGiaiBgCol = findColByExactToken(/\{\{\s*DIEN_GIAI_BAO_GIA\s*\}\}/)
+  const dienGiaiGocCol = findColByExactToken(/\{\{\s*DIEN_GIAI\s*\}\}/)
+  if (dienGiaiBgCol > 0) {
+    if (dienGiaiGocCol > 0 && dienGiaiBgCol !== dienGiaiGocCol) {
+      removeTemplateColumn(tpl, dienGiaiBgCol)
+      removedAnyDuplicateCol = true
+      changed = true
+    } else if (dienGiaiGocCol === 0) {
+      const cell = tpl.grid_cells?.[`${itemR}_${dienGiaiBgCol}`]
+      if (cell) cell.value = '{{DIEN_GIAI}}'
+      changed = true
     }
-    tpl.da_bo_sung_cot_bao_gia = true
-    changed = true
   }
 
-  if (needInternalLabels) {
-    const maxC = Math.max(Number(tpl.so_cot) || 9, 1)
-    for (let c = 1; c <= maxC; c++) {
-      const itemTokenStr = String(tpl.grid_cells?.[`${itemR}_${c}`]?.value || '').trim()
-      const hCell = tpl.grid_cells?.[`${headerR}_${c}`]
-      const curHeader = String(hCell?.value || '').trim()
-      if (/^\{\{\s*DIEN_GIAI\s*\}\}$/.test(itemTokenStr) && /^diễn\s*giải$/i.test(curHeader)) {
-        if (hCell) hCell.value = 'Diễn giải nội bộ'
+  // Dọn cột trùng {{TEN_HANG_BAO_GIA}} (hoặc gom về {{TEN_HANG}} nếu chưa có cột gốc)
+  const tenBgCol = findColByExactToken(/\{\{\s*TEN_HANG_BAO_GIA\s*\}\}/)
+  const tenGocCol = findColByExactToken(/\{\{\s*TEN_HANG\s*\}\}/)
+  if (tenBgCol > 0) {
+    if (tenGocCol > 0 && tenBgCol !== tenGocCol) {
+      removeTemplateColumn(tpl, tenBgCol)
+      removedAnyDuplicateCol = true
+      changed = true
+    } else if (tenGocCol === 0) {
+      const cell = tpl.grid_cells?.[`${itemR}_${tenBgCol}`]
+      if (cell) cell.value = '{{TEN_HANG}}'
+      changed = true
+    }
+  }
+
+  // Chuẩn hóa nhãn header thành "Tên hàng hóa" & "Diễn giải" (không còn chữ "nội bộ" / "báo giá")
+  const maxC = Math.max(Number(tpl.so_cot) || 9, 1)
+  for (let c = 1; c <= maxC; c++) {
+    const itemTokenStr = String(tpl.grid_cells?.[`${itemR}_${c}`]?.value || '').trim()
+    const hCell = tpl.grid_cells?.[`${headerR}_${c}`]
+    const curHeader = String(hCell?.value || '').trim()
+    if (/^\{\{\s*TEN_HANG\s*\}\}$/.test(itemTokenStr)) {
+      if (/^(tên\s*hàng(\s*(nội\s*bộ|báo\s*giá|hóa\s*báo\s*giá))?|sản\s*phẩm)$/i.test(curHeader)) {
+        if (hCell) hCell.value = 'Tên hàng hóa'
         changed = true
-      } else if (/^\{\{\s*DESCRIPTION\s*\}\}$/.test(itemTokenStr) && /^description$/i.test(curHeader)) {
-        if (hCell) hCell.value = 'Description nội bộ'
+      }
+      if (removedAnyDuplicateCol && (tpl.col_widths?.[c] || 0) < 135) {
+        tpl.col_widths[c] = isAgencyTemplate(tpl) ? 135 : isThreePriceComparisonTemplate(tpl) ? 140 : 150
+        changed = true
+      }
+    } else if (/^\{\{\s*DIEN_GIAI\s*\}\}$/.test(itemTokenStr)) {
+      if (/^diễn\s*giải(\s*(nội\s*bộ|báo\s*giá))?$/i.test(curHeader)) {
+        if (hCell) hCell.value = 'Diễn giải'
+        changed = true
+      }
+      if (removedAnyDuplicateCol && (tpl.col_widths?.[c] || 0) < 220) {
+        tpl.col_widths[c] = isAgencyTemplate(tpl) ? 230 : isThreePriceComparisonTemplate(tpl) ? 230 : 275
         changed = true
       }
     }
-    if (Array.isArray(tpl.cau_hinh_cot_bang)) {
-      tpl.cau_hinh_cot_bang.forEach(col => {
-        const h = String(col.header || '').trim()
-        if ((col.field === 'features' || col.token === '{{DIEN_GIAI}}') && /^diễn\s*giải$/i.test(h)) {
-          col.header = 'Diễn giải nội bộ'
-          changed = true
-        } else if ((col.field === 'description' || col.token === '{{DESCRIPTION}}') && /^description$/i.test(h)) {
-          col.header = 'Description nội bộ'
+  }
+
+  if (Array.isArray(tpl.cau_hinh_cot_bang)) {
+    tpl.cau_hinh_cot_bang.forEach(col => {
+      const h = String(col.header || '').trim()
+      if (col.token === '{{TEN_HANG}}' || col.field === 'ten_hang') {
+        if (/^(tên\s*hàng(\s*(nội\s*bộ|báo\s*giá|hóa\s*báo\s*giá))?|sản\s*phẩm)$/i.test(h)) {
+          col.header = 'Tên hàng hóa'
           changed = true
         }
-      })
-    }
-    tpl.da_doi_nhan_noi_bo = true
+      } else if (col.token === '{{DIEN_GIAI}}' || col.field === 'features') {
+        if (/^diễn\s*giải(\s*(nội\s*bộ|báo\s*giá))?$/i.test(h)) {
+          col.header = 'Diễn giải'
+          changed = true
+        }
+      }
+    })
+  }
+
+  // Làm sạch mô tả mặc định cũ có ghi 11 cột / 15 cột / Page 2
+  const oldNote = String(tpl.ghi_chu || '')
+  if (oldNote.includes('baogiachuan.xlsx - 11 cột')) {
+    tpl.ghi_chu =
+      resolvedAudience === 'noi_bo'
+        ? 'Mẫu báo giá nội bộ NTS (9 cột A4 Dọc, dùng Tên hàng hóa & Diễn giải gốc kho, kèm 6 cột phụ ngoài vùng in khi xuất Excel)'
+        : 'Mẫu báo giá chuẩn NTS gửi khách (9 cột A4 Dọc, dùng Tên hàng hóa & Diễn giải gửi khách, kèm 6 cột phụ ngoài vùng in khi xuất Excel)'
+    changed = true
+  } else if (oldNote.includes('kèm 3 cột phụ ở Page 2')) {
+    tpl.ghi_chu = 'Mẫu báo giá Giá List gửi khách (9 cột A4 Dọc, xuất theo đơn giá List không Off)'
+    changed = true
+  } else if (oldNote.includes('(15 cột A4 Ngang)')) {
+    tpl.ghi_chu = oldNote.replace('(15 cột A4 Ngang)', '(13 cột A4 Ngang)')
+    changed = true
+  } else if (oldNote.includes('15 cột chuẩn bao_gia_dl_template')) {
+    tpl.ghi_chu =
+      resolvedAudience === 'noi_bo'
+        ? 'Mẫu báo giá Đại lý nội bộ (13 cột chuẩn bao_gia_dl_template - dùng Tên hàng hóa & Diễn giải gốc kho)'
+        : 'Mẫu báo giá Đại lý gửi khách (13 cột chuẩn bao_gia_dl_template - dùng Tên hàng hóa & Diễn giải gửi khách)'
     changed = true
   }
 
-  return changed
+  tpl.da_bo_sung_cot_bao_gia = true
+  tpl.da_doi_nhan_noi_bo = true
+  tpl.da_chuan_hoa_cot_v2 = true
+  return true
 }
 
 export function normalizeLegacyTokenSyntax(val: string): string {
@@ -2511,8 +2563,12 @@ export function createDealRegTemplateConfig(customId?: string, name = 'Mẫu Dea
   }
 }
 
-export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo Giá Đại Lý'): PrintTemplateConfig {
-  const id = customId || 'MINTL_DAI_LY'
+export function createAgencyTemplateConfig(
+  customId?: string,
+  name = 'Mẫu Báo Giá Đại Lý',
+  audience: TemplateAudience = 'gui_khach'
+): PrintTemplateConfig {
+  const id = customId || (audience === 'noi_bo' ? 'MINTL_DAI_LY_NOI_BO' : 'MINTL_DAI_LY')
   const now = formatNowVN()
   const cells: Record<string, GridCellData> = {}
 
@@ -2539,23 +2595,21 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
     }
   }
 
-  // Row 2: Table Header (`dong_tieu_de_bang = 2`, 15 columns A..O matching bao_gia_dl_template.xlsx + 2 cột báo giá)
+  // Row 2: Table Header (`dong_tieu_de_bang = 2`, 13 chuẩn cột A..M — Tên hàng hóa & Diễn giải tự đổi nguồn theo loại mẫu)
   const headers: { c: number; text: string; bgColor: string }[] = [
     { c: 1, text: 'STT', bgColor: '#00B050' },
-    { c: 2, text: 'SẢN PHẨM', bgColor: '#00B050' },
-    { c: 3, text: 'Tên hàng báo giá', bgColor: '#00B050' },
-    { c: 4, text: 'Diễn giải nội bộ', bgColor: '#00B050' },
-    { c: 5, text: 'Diễn giải báo giá', bgColor: '#00B050' },
-    { c: 6, text: 'Số lượng', bgColor: '#00B050' },
-    { c: 7, text: 'Nhập khẩu', bgColor: '#00B050' },
-    { c: 8, text: 'Đơn giá LP', bgColor: '#00B050' },
-    { c: 9, text: 'OFF NTS S', bgColor: '#00B050' },
-    { c: 10, text: 'Đơn giá sau OFF + nhập khẩu', bgColor: '#00B050' },
-    { c: 11, text: 'Thành tiền sau OFF\nUSD', bgColor: '#00B050' },
-    { c: 12, text: 'Tỷ giá', bgColor: '#00B050' },
-    { c: 13, text: 'VNĐ NTS S', bgColor: '#FFFF00' },
-    { c: 14, text: 'VAT 8%', bgColor: '#FFFF00' },
-    { c: 15, text: 'Tổng Cộng + VAT', bgColor: '#FFFF00' }
+    { c: 2, text: 'Tên hàng hóa', bgColor: '#00B050' },
+    { c: 3, text: 'Diễn giải', bgColor: '#00B050' },
+    { c: 4, text: 'Số lượng', bgColor: '#00B050' },
+    { c: 5, text: 'Nhập khẩu', bgColor: '#00B050' },
+    { c: 6, text: 'Đơn giá LP', bgColor: '#00B050' },
+    { c: 7, text: 'OFF NTS S', bgColor: '#00B050' },
+    { c: 8, text: 'Đơn giá sau OFF + nhập khẩu', bgColor: '#00B050' },
+    { c: 9, text: 'Thành tiền sau OFF\nUSD', bgColor: '#00B050' },
+    { c: 10, text: 'Tỷ giá', bgColor: '#00B050' },
+    { c: 11, text: 'VNĐ NTS S', bgColor: '#FFFF00' },
+    { c: 12, text: 'VAT 8%', bgColor: '#FFFF00' },
+    { c: 13, text: 'Tổng Cộng + VAT', bgColor: '#FFFF00' }
   ]
   headers.forEach(h => {
     setCell(2, h.c, h.text, {
@@ -2569,19 +2623,17 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
   const itemTokens: { c: number; val: string; align: 'left' | 'center' | 'right'; bold: boolean }[] = [
     { c: 1, val: '{{STT}}', align: 'center', bold: true },
     { c: 2, val: '{{TEN_HANG}}', align: 'left', bold: true },
-    { c: 3, val: '{{TEN_HANG_BAO_GIA}}', align: 'left', bold: true },
-    { c: 4, val: '{{DIEN_GIAI}}', align: 'left', bold: false },
-    { c: 5, val: '{{DIEN_GIAI_BAO_GIA}}', align: 'left', bold: false },
-    { c: 6, val: '{{SO_LUONG}}', align: 'center', bold: true },
-    { c: 7, val: '{{DL_NHAP_KHAU}}', align: 'right', bold: true },
-    { c: 8, val: '{{DL_DON_GIA_LP}}', align: 'right', bold: true },
-    { c: 9, val: '{{DL_OFF_NTS}}', align: 'center', bold: true },
-    { c: 10, val: '{{DL_DON_GIA_SAU_OFF}}', align: 'right', bold: true },
-    { c: 11, val: '{{DL_THANH_TIEN_USD}}', align: 'right', bold: true },
-    { c: 12, val: '{{DL_TY_GIA}}', align: 'right', bold: true },
-    { c: 13, val: '{{DL_VND_NTS}}', align: 'right', bold: true },
-    { c: 14, val: '{{DL_TIEN_VAT}}', align: 'right', bold: true },
-    { c: 15, val: '{{DL_TONG_CONG_VAT}}', align: 'right', bold: true }
+    { c: 3, val: '{{DIEN_GIAI}}', align: 'left', bold: false },
+    { c: 4, val: '{{SO_LUONG}}', align: 'center', bold: true },
+    { c: 5, val: '{{DL_NHAP_KHAU}}', align: 'right', bold: true },
+    { c: 6, val: '{{DL_DON_GIA_LP}}', align: 'right', bold: true },
+    { c: 7, val: '{{DL_OFF_NTS}}', align: 'center', bold: true },
+    { c: 8, val: '{{DL_DON_GIA_SAU_OFF}}', align: 'right', bold: true },
+    { c: 9, val: '{{DL_THANH_TIEN_USD}}', align: 'right', bold: true },
+    { c: 10, val: '{{DL_TY_GIA}}', align: 'right', bold: true },
+    { c: 11, val: '{{DL_VND_NTS}}', align: 'right', bold: true },
+    { c: 12, val: '{{DL_TIEN_VAT}}', align: 'right', bold: true },
+    { c: 13, val: '{{DL_TONG_CONG_VAT}}', align: 'right', bold: true }
   ]
   itemTokens.forEach(it => {
     setCell(3, it.c, it.val, {
@@ -2590,14 +2642,14 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
     })
   })
 
-  // Row 4: Total Row (`danh_sach_dong_tong = [4]`, A4:J4 merged "TỔNG CỘNG")
+  // Row 4: Total Row (`danh_sach_dong_tong = [4]`, A4:H4 merged "TỔNG CỘNG")
   setCell(4, 1, 'TỔNG CỘNG', {
     bold: true,
     fontSize: 14,
     bgColor: '#FFFF00',
     align: 'center'
   })
-  for (let c = 2; c <= 10; c++) {
+  for (let c = 2; c <= 8; c++) {
     setCell(4, c, '', {
       bold: true,
       fontSize: 14,
@@ -2605,25 +2657,25 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
       align: 'center'
     })
   }
-  setCell(4, 11, '{{DL_TONG_USD}}', {
+  setCell(4, 9, '{{DL_TONG_USD}}', {
     bold: true,
     align: 'right'
   })
-  setCell(4, 12, '', {
+  setCell(4, 10, '', {
     bold: true,
     align: 'center'
   })
-  setCell(4, 13, '{{DL_TONG_VND}}', {
+  setCell(4, 11, '{{DL_TONG_VND}}', {
     bold: true,
     bgColor: '#FFFF00',
     align: 'right'
   })
-  setCell(4, 14, '{{DL_TONG_VAT}}', {
+  setCell(4, 12, '{{DL_TONG_VAT}}', {
     bold: true,
     bgColor: '#FFFF00',
     align: 'right'
   })
-  setCell(4, 15, '{{DL_TONG_SAU_THUE}}', {
+  setCell(4, 13, '{{DL_TONG_SAU_THUE}}', {
     bold: true,
     bgColor: '#FFFF00',
     align: 'right'
@@ -2632,14 +2684,19 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
   return {
     id,
     ten_mau: name,
-    ghi_chu: 'Mẫu báo giá dành cho Đại lý (15 cột chuẩn bao_gia_dl_template - USD & VNĐ NTS S)',
+    ghi_chu:
+      audience === 'noi_bo'
+        ? 'Mẫu báo giá Đại lý nội bộ (13 cột chuẩn bao_gia_dl_template - dùng Tên hàng hóa & Diễn giải gốc kho)'
+        : 'Mẫu báo giá Đại lý gửi khách (13 cột chuẩn bao_gia_dl_template - dùng Tên hàng hóa & Diễn giải gửi khách)',
     loai_mau: 'imported_excel',
+    doi_tuong_mau: audience,
     mac_dinh: false,
     da_bo_sung_cot_bao_gia: true,
     da_doi_nhan_noi_bo: true,
+    da_chuan_hoa_cot_v2: true,
     ngay_tao: now,
     ngay_cap_nhat: now,
-    link_file_goc: '/bao_gia_dl_template.xlsx',
+    link_file_goc: audience === 'noi_bo' ? '' : '/bao_gia_dl_template.xlsx',
     cau_hinh_trang: {
       kho_giay: 'A4',
       huong_giay: 'landscape',
@@ -2675,39 +2732,35 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
     },
     cau_hinh_cot_bang: [
       { colIndex: 1, header: 'STT', field: 'stt', token: '{{STT}}', width: 6 },
-      { colIndex: 2, header: 'SẢN PHẨM', field: 'ten_hang', token: '{{TEN_HANG}}', width: 12 },
-      { colIndex: 3, header: 'Tên hàng báo giá', field: 'ten_hang_bao_gia', token: '{{TEN_HANG_BAO_GIA}}', width: 14 },
-      { colIndex: 4, header: 'Diễn giải nội bộ', field: 'features', token: '{{DIEN_GIAI}}', width: 28 },
-      { colIndex: 5, header: 'Diễn giải báo giá', field: 'dien_giai_bao_gia', token: '{{DIEN_GIAI_BAO_GIA}}', width: 28 },
-      { colIndex: 6, header: 'Số lượng', field: 'so_luong', token: '{{SO_LUONG}}', width: 10 },
-      { colIndex: 7, header: 'Nhập khẩu', field: 'dl_nhap_khau', token: '{{DL_NHAP_KHAU}}', width: 8 },
-      { colIndex: 8, header: 'Đơn giá LP', field: 'dl_don_gia_lp', token: '{{DL_DON_GIA_LP}}', width: 11 },
-      { colIndex: 9, header: 'OFF NTS S', field: 'dl_off_nts', token: '{{DL_OFF_NTS}}', width: 10 },
-      { colIndex: 10, header: 'Đơn giá sau OFF + nhập khẩu', field: 'dl_don_gia_sau_off', token: '{{DL_DON_GIA_SAU_OFF}}', width: 14 },
-      { colIndex: 11, header: 'Thành tiền sau OFF\nUSD', field: 'dl_thanh_tien_usd', token: '{{DL_THANH_TIEN_USD}}', width: 12 },
-      { colIndex: 12, header: 'Tỷ giá', field: 'dl_ty_gia', token: '{{DL_TY_GIA}}', width: 9 },
-      { colIndex: 13, header: 'VNĐ NTS S', field: 'dl_vnd_nts', token: '{{DL_VND_NTS}}', width: 16 },
-      { colIndex: 14, header: 'VAT 8%', field: 'dl_tien_vat', token: '{{DL_TIEN_VAT}}', width: 15 },
-      { colIndex: 15, header: 'Tổng Cộng + VAT', field: 'dl_tong_cong_vat', token: '{{DL_TONG_CONG_VAT}}', width: 16 }
+      { colIndex: 2, header: 'Tên hàng hóa', field: 'ten_hang', token: '{{TEN_HANG}}', width: 19 },
+      { colIndex: 3, header: 'Diễn giải', field: 'features', token: '{{DIEN_GIAI}}', width: 34 },
+      { colIndex: 4, header: 'Số lượng', field: 'so_luong', token: '{{SO_LUONG}}', width: 10 },
+      { colIndex: 5, header: 'Nhập khẩu', field: 'dl_nhap_khau', token: '{{DL_NHAP_KHAU}}', width: 9 },
+      { colIndex: 6, header: 'Đơn giá LP', field: 'dl_don_gia_lp', token: '{{DL_DON_GIA_LP}}', width: 12 },
+      { colIndex: 7, header: 'OFF NTS S', field: 'dl_off_nts', token: '{{DL_OFF_NTS}}', width: 10 },
+      { colIndex: 8, header: 'Đơn giá sau OFF + nhập khẩu', field: 'dl_don_gia_sau_off', token: '{{DL_DON_GIA_SAU_OFF}}', width: 14 },
+      { colIndex: 9, header: 'Thành tiền sau OFF\nUSD', field: 'dl_thanh_tien_usd', token: '{{DL_THANH_TIEN_USD}}', width: 13 },
+      { colIndex: 10, header: 'Tỷ giá', field: 'dl_ty_gia', token: '{{DL_TY_GIA}}', width: 9 },
+      { colIndex: 11, header: 'VNĐ NTS S', field: 'dl_vnd_nts', token: '{{DL_VND_NTS}}', width: 16 },
+      { colIndex: 12, header: 'VAT 8%', field: 'dl_tien_vat', token: '{{DL_TIEN_VAT}}', width: 15 },
+      { colIndex: 13, header: 'Tổng Cộng + VAT', field: 'dl_tong_cong_vat', token: '{{DL_TONG_CONG_VAT}}', width: 16 }
     ],
     so_dong: 4,
-    so_cot: 15,
+    so_cot: 13,
     col_widths: {
       1: 42,
-      2: 95,
-      3: 110,
-      4: 185,
-      5: 185,
-      6: 58,
-      7: 68,
-      8: 82,
-      9: 68,
-      10: 98,
-      11: 92,
-      12: 66,
-      13: 112,
-      14: 98,
-      15: 116
+      2: 135,
+      3: 240,
+      4: 60,
+      5: 70,
+      6: 84,
+      7: 70,
+      8: 100,
+      9: 94,
+      10: 68,
+      11: 114,
+      12: 100,
+      13: 118
     },
     row_heights: {
       1: 18,
@@ -2716,10 +2769,19 @@ export function createAgencyTemplateConfig(customId?: string, name = 'Mẫu Báo
       4: 42
     },
     merges: [
-      { top: 4, left: 1, bottom: 4, right: 10 }
+      { top: 4, left: 1, bottom: 4, right: 8 }
     ],
     grid_cells: cells
   }
+}
+
+export function createInternalAgencyTemplateConfig(
+  customId?: string,
+  name = 'Mẫu Báo Giá Đại Lý (Nội bộ)'
+): PrintTemplateConfig {
+  const tpl = createAgencyTemplateConfig(customId || 'MINTL_DAI_LY_NOI_BO', name, 'noi_bo')
+  tpl.loai_mau = 'web_builder'
+  return tpl
 }
 
 /* =====================================================
@@ -3375,6 +3437,17 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
           String(raw.ten_mau || '').toLowerCase().includes('đại lý') ||
           String(raw.ten_mau || '').toLowerCase().includes('dai ly') ||
           String(raw.link_file_goc || '').includes('bao_gia_dl_template')
+        const isInternalAgencyId =
+          isAgencyId &&
+          (raw.doi_tuong_mau === 'noi_bo' ||
+            id === 'MINTL_DAI_LY_NOI_BO' ||
+            id.startsWith('MINTL_DAI_LY_NOI_BO_') ||
+            String(raw.ten_mau || '').toLowerCase().includes('nội bộ') ||
+            String(raw.ten_mau || '').toLowerCase().includes('noi bo'))
+        const isInternalStarterId =
+          !isAgencyId &&
+          !isDealRegId &&
+          (id === 'MINTL_NOI_BO_NTS' || id.startsWith('MINTL_NOI_BO_NTS_'))
         const isThreePriceId = isThreePriceComparisonTemplate({ id, ten_mau: raw.ten_mau })
         const isListPriceId = isListPriceTemplate({ id, ten_mau: raw.ten_mau })
         const isContractPriceId = isContractPriceTemplate({ id, ten_mau: raw.ten_mau })
@@ -3393,15 +3466,19 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
 
         const starter = isDealRegId
           ? createDealRegTemplateConfig(id, raw.ten_mau || 'Mẫu Deal Registration')
-          : isAgencyId
-            ? createAgencyTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá Đại Lý')
-            : isThreePriceId
-              ? createThreePriceComparisonTemplateConfig(id, raw.ten_mau || 'Mẫu in đối chiếu 3 giá (List - Khách - Hợp đồng)')
-              : isListPriceId
-                ? createListPriceTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá List')
-                : isContractPriceId
-                  ? createContractPriceTemplateConfig(id, raw.ten_mau || 'Mẫu in báo giá trên hợp đồng')
-                  : createStarterTemplateConfig(id, raw.ten_mau || 'Mẫu in')
+          : isInternalAgencyId
+            ? createInternalAgencyTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá Đại Lý (Nội bộ)')
+            : isAgencyId
+              ? createAgencyTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá Đại Lý', 'gui_khach')
+              : isThreePriceId
+                ? createThreePriceComparisonTemplateConfig(id, raw.ten_mau || 'Mẫu in đối chiếu 3 giá (List - Khách - Hợp đồng)')
+                : isListPriceId
+                  ? createListPriceTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá List')
+                  : isContractPriceId
+                    ? createContractPriceTemplateConfig(id, raw.ten_mau || 'Mẫu in báo giá trên hợp đồng')
+                    : isInternalStarterId
+                      ? createInternalStarterTemplateConfig(id, raw.ten_mau || 'Mẫu Báo Giá Nội Bộ')
+                      : createStarterTemplateConfig(id, raw.ten_mau || 'Mẫu in')
         const isLegacy8ColThreePrice = isThreePriceId && (Number(raw.so_cot) === 8 || Number(raw.so_cot) === 11)
         const normalizedColWidths = isLegacy8ColThreePrice
           ? starter.col_widths
@@ -3409,6 +3486,10 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
         const normalizedRowHeights = isLegacy8ColThreePrice
           ? starter.row_heights
           : normalizeNumericIndexMap(raw.row_heights_json ?? raw.row_heights, starter.row_heights)
+        const resolvedAudience: TemplateAudience =
+          raw.doi_tuong_mau === 'noi_bo' || raw.doi_tuong_mau === 'gui_khach'
+            ? raw.doi_tuong_mau
+            : resolveTemplateAudience({ id, ten_mau: raw.ten_mau, doi_tuong_mau: starter.doi_tuong_mau })
         const tpl: PrintTemplateConfig = isLegacy8ColThreePrice
           ? {
               ...starter,
@@ -3418,8 +3499,10 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
               ...starter,
               ...raw,
               id,
+              doi_tuong_mau: isDealRegId ? undefined : resolvedAudience,
               da_bo_sung_cot_bao_gia: Boolean(raw.da_bo_sung_cot_bao_gia),
               da_doi_nhan_noi_bo: Boolean(raw.da_doi_nhan_noi_bo),
+              da_chuan_hoa_cot_v2: Boolean(raw.da_chuan_hoa_cot_v2),
               ten_mau: (raw.ten_mau && String(raw.ten_mau).trim()) ? String(raw.ten_mau).trim() : starter.ten_mau,
               ghi_chu: raw.ghi_chu !== undefined ? String(raw.ghi_chu) : starter.ghi_chu,
               cau_hinh_trang: { ...starter.cau_hinh_trang, ...(raw.cau_hinh_trang || {}) },
@@ -3608,9 +3691,9 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
         ) ||
         Array.from(templatesMap.values()).find(
           t =>
-            t.id !== 'MINTL_DAI_LY' &&
-            !t.id.startsWith('MINTL_DAI_LY_') &&
-            !String(t.ten_mau || '').toLowerCase().includes('đại lý')
+            !isInternalTemplate(t) &&
+            !isAgencyTemplate(t) &&
+            !isDealRegTemplate(t)
         ) ||
         Array.from(templatesMap.values())[0]
       if (preferredDef) {
@@ -3627,12 +3710,27 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
       newSyncUpdates[`mau_in_thiet_lap/${dealRegTpl.id}`] = serializeTemplateForFirebase(dealRegTpl)
     }
 
-    // 5. Auto-seed built-in Agency / Dealer template (`MINTL_DAI_LY`) if not yet present and not deleted by user
+    // 5. Auto-seed built-in Agency / Dealer templates (`MINTL_DAI_LY` gửi khách & `MINTL_DAI_LY_NOI_BO` nội bộ)
     if (!templatesMap.has('MINTL_DAI_LY') && !deletedIds.has('MINTL_DAI_LY')) {
-      const agencyTpl = createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý')
+      const agencyTpl = createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý', 'gui_khach')
       agencyTpl.mac_dinh = false
       templatesMap.set(agencyTpl.id, agencyTpl)
       newSyncUpdates[`mau_in_thiet_lap/${agencyTpl.id}`] = serializeTemplateForFirebase(agencyTpl)
+    }
+
+    if (!templatesMap.has('MINTL_DAI_LY_NOI_BO') && !deletedIds.has('MINTL_DAI_LY_NOI_BO')) {
+      const agencyInternalTpl = createInternalAgencyTemplateConfig('MINTL_DAI_LY_NOI_BO', 'Mẫu Báo Giá Đại Lý (Nội bộ)')
+      agencyInternalTpl.mac_dinh = false
+      templatesMap.set(agencyInternalTpl.id, agencyInternalTpl)
+      newSyncUpdates[`mau_in_thiet_lap/${agencyInternalTpl.id}`] = serializeTemplateForFirebase(agencyInternalTpl)
+    }
+
+    // 5b. Auto-seed built-in Internal Standard Quote template (`MINTL_NOI_BO_NTS`)
+    if (!templatesMap.has('MINTL_NOI_BO_NTS') && !deletedIds.has('MINTL_NOI_BO_NTS')) {
+      const internalStarterTpl = createInternalStarterTemplateConfig('MINTL_NOI_BO_NTS', 'Mẫu Báo Giá Nội Bộ')
+      internalStarterTpl.mac_dinh = false
+      templatesMap.set(internalStarterTpl.id, internalStarterTpl)
+      newSyncUpdates[`mau_in_thiet_lap/${internalStarterTpl.id}`] = serializeTemplateForFirebase(internalStarterTpl)
     }
 
     // 6. Auto-seed built-in List Price template (`MINTL_GIA_LIST`) if not yet present and not deleted by user
@@ -3671,8 +3769,9 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
     return list
   } catch (e) {
     console.error('Lỗi fetchAndSyncPrintTemplates:', e)
-    const fallback = createStarterTemplateConfig('MINTL_DEFAULT_NTS', 'Mẫu Báo Giá Chuẩn NTS')
+    const fallback = createStarterTemplateConfig('MINTL_DEFAULT_NTS', 'Mẫu Báo Giá Chuẩn NTS', 'gui_khach')
     fallback.mac_dinh = true
+    const internalStarterFallback = createInternalStarterTemplateConfig('MINTL_NOI_BO_NTS', 'Mẫu Báo Giá Nội Bộ')
     const contractPriceFallback = createContractPriceTemplateConfig('MINTL_HOP_DONG', 'Mẫu in báo giá trên hợp đồng')
     const threePriceFallback = createThreePriceComparisonTemplateConfig(
       'MINTL_DOI_CHIEU_3_GIA',
@@ -3680,8 +3779,18 @@ export async function fetchAndSyncPrintTemplates(): Promise<PrintTemplateConfig[
     )
     const listPriceFallback = createListPriceTemplateConfig('MINTL_GIA_LIST', 'Mẫu Báo Giá List')
     const dealRegFallback = createDealRegTemplateConfig('MINTL_DEAL_REG', 'Mẫu Deal Registration')
-    const agencyFallback = createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý')
-    return [fallback, contractPriceFallback, threePriceFallback, listPriceFallback, agencyFallback, dealRegFallback]
+    const agencyFallback = createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý', 'gui_khach')
+    const agencyInternalFallback = createInternalAgencyTemplateConfig('MINTL_DAI_LY_NOI_BO', 'Mẫu Báo Giá Đại Lý (Nội bộ)')
+    return [
+      fallback,
+      contractPriceFallback,
+      listPriceFallback,
+      agencyFallback,
+      dealRegFallback,
+      internalStarterFallback,
+      threePriceFallback,
+      agencyInternalFallback
+    ]
   }
 }
 
@@ -3888,6 +3997,7 @@ export interface QuoteExportRowItem {
   vatAmount?: number
   sauThue?: number
   listPrice?: number
+  listPriceExclImport?: number
   giaTieuChuan?: number
   giaNhap?: number
   pctOffHang?: number | string
@@ -3905,6 +4015,28 @@ export function roundVndByMode(val: number, mode: VndRoundingMode = 'round'): nu
   if (mode === 'ceil') return Math.ceil(intVal / 1000) * 1000
   if (mode === 'floor') return Math.floor(intVal / 1000) * 1000
   return Math.round(intVal / 1000) * 1000
+}
+
+export interface QuoteSaleReportContext {
+  mst?: string
+  soPO?: string
+  am?: string
+  mon?: number | string
+  customer?: string
+  content?: string
+  productType?: string
+  note?: string
+  tongMuaChuaVat?: number
+  tongCpDonHang?: number
+  grossComVal?: number
+  grossComPctVal?: number
+  comPctActive?: boolean
+  ckTruocThuePct?: number
+  taxPct?: number
+  truocHD?: number
+  truocKhach?: number
+  isRatioRounded?: boolean
+  priceMode?: 'hd' | 'khach'
 }
 
 export interface QuoteExportContext {
@@ -3966,6 +4098,7 @@ export interface QuoteExportContext {
   noTerms?: boolean
   customDefaultFont?: { name: string; size: number }
   dealReg?: Record<string, any>
+  saleReport?: QuoteSaleReportContext
   previewCellOverrides?: Record<string, PreviewCellOverride>
   previewColWidthOverrides?: Record<number, number>
   previewRowHeightOverrides?: Record<number, number>
@@ -4546,7 +4679,8 @@ export function buildRowTokenMap(
   rowItem: QuoteExportRowItem,
   ctx: QuoteExportContext,
   globalMap: Record<string, string>,
-  qRowIdx?: number
+  qRowIdx?: number,
+  tpl?: PrintTemplateConfig
 ): { textMap: Record<string, string>; rawNumberMap: Record<string, number> } {
   const curr = ctx.currency || 'VND'
   if (rowItem.type === 'group') {
@@ -4657,6 +4791,13 @@ export function buildRowTokenMap(
   const dlTienVat = dlVndNts * (dlVatPct / 100)
   const dlTongCongVat = dlVndNts + dlTienVat
 
+  const rawTenHang = String(it.Ten_hang || '')
+  const quoteTenHang = String(it.Ten_hang_bao_gia ?? it.ten_hang_bao_gia ?? '').trim() || rawTenHang
+  const rawDienGiai = String(desc || '')
+  const quoteDienGiai = String(it.Dien_giai_bao_gia ?? it.dien_giai_bao_gia ?? '').trim() || rawDienGiai
+  // DealReg giữ nguyên như cũ (lấy tên/diễn giải gốc); các mẫu Gửi khách tự lấy bản gửi khách (fallback gốc)
+  const useCustomerSource = Boolean(tpl && !isDealRegTemplate(tpl) && resolveTemplateAudience(tpl) === 'gui_khach')
+
   return {
     textMap: {
       ...globalMap,
@@ -4664,11 +4805,11 @@ export function buildRowTokenMap(
       '{{MA_HANG}}': String(it.Ma_hang || ''),
       '{{SKU}}': String(it.sku_code || it.SKU || it.sku || it.ma_sku || it.Ma_hang || ''),
       '{{SKU_CODE}}': String(it.sku_code || it.SKU || it.sku || it.ma_sku || it.Ma_hang || ''),
-      '{{TEN_HANG}}': String(it.Ten_hang || ''),
-      '{{TEN_HANG_BAO_GIA}}': String(it.Ten_hang_bao_gia ?? it.ten_hang_bao_gia ?? ''),
+      '{{TEN_HANG}}': useCustomerSource ? quoteTenHang : rawTenHang,
+      '{{TEN_HANG_BAO_GIA}}': quoteTenHang,
       '{{DESCRIPTION}}': String(it.Description || ''),
-      '{{DIEN_GIAI}}': String(desc || ''),
-      '{{DIEN_GIAI_BAO_GIA}}': String(it.Dien_giai_bao_gia ?? it.dien_giai_bao_gia ?? ''),
+      '{{DIEN_GIAI}}': useCustomerSource ? quoteDienGiai : rawDienGiai,
+      '{{DIEN_GIAI_BAO_GIA}}': quoteDienGiai,
       '{{MO_TA_CHUNG}}': String(it.Mo_ta_chung || ''),
       '{{MO_TA_CHI_TIET}}': String(it.Mo_ta_chi_tiet || ''),
       '{{MA_NCC}}': String(it.Ma_nha_cung_cap || ''),
@@ -4860,7 +5001,6 @@ export function normalizeContextForTemplate(
       truocThue: truoc,
       vatAmount: vat,
       sauThue: sau,
-      pctOffHang: 0,
       pctOff: 0
     }
   })
@@ -4906,7 +5046,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
   const showColorLine = pageCfg.hien_thi_line_mau !== false
 
   const singleLogoHtml = showLogo && logoUrl
-    ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: ${logoHeight}px; object-fit: fill; display: block;" onerror="this.style.display='none'" />`
+    ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: auto; max-height: ${Math.max(logoHeight, 125)}px; object-fit: contain; object-position: left center; display: block;" onerror="this.style.display='none'" />`
     : ''
 
   // Check if grid already contains {{LOGO}} or {{LOGO_TRAI}}
@@ -4950,7 +5090,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
       ctx.rows.forEach((qRow, qRowIdx) => {
         if (qRow.type === 'group') {
           if (groupRowIdx > 0) {
-            const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx)
+            const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx, tpl)
             expandedRows.push({
               sourceRow: groupRowIdx,
               rowType: 'group',
@@ -4961,7 +5101,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           }
         } else {
           continuousItemStt++
-          const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx)
+          const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx, tpl)
           if (groupRowIdx <= 0 || !hasContextGroupRows) {
             textMap['{{STT}}'] = formatContinuousFlatStt(continuousItemStt, ctx)
           }
@@ -4993,7 +5133,21 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
     })
   }
 
-  const getColW = (c: number) => Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
+  const getColW = (c: number) => {
+    const hasManualOverride = ctx.previewColWidthOverrides?.[c] !== undefined
+    const rawW = Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
+    if (rawW === 0 || hasManualOverride) return rawW
+    const itemToken = (tpl.grid_cells?.[`${itemRowIdx}_${c}`]?.value || '').trim()
+    if (itemToken === '{{TIEN_VAT}}') return Math.max(rawW, 95)
+    if (
+      itemToken === '{{DON_GIA_KH}}' ||
+      itemToken === '{{TT_TRUOC_THUE}}' ||
+      itemToken === '{{TT_SAU_THUE}}'
+    ) {
+      return Math.max(rawW, 102)
+    }
+    return rawW
+  }
 
   // Compute total width and column percentages (preserving 0px columns)
   let sumColWidths = 0
@@ -5123,7 +5277,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           if (effSt1.underline) col1Css.push('text-decoration: underline')
           if (effSt1.bgColor) col1Css.push(`background-color: ${effSt1.bgColor}`)
           if (effSt1.border && !isCol1Zero) {
-            col1Css.push(`border: 1px solid ${effSt1.borderColor || '#1e293b'}`)
+            col1Css.push(`border: 1px solid ${effSt1.borderColor || '#000000'}`)
           } else {
             col1Css.push('border: none')
           }
@@ -5135,7 +5289,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
             `font-family: ${ctx.customDefaultFont?.name || effSt2.fontFamily || fontFamily}`,
             `text-align: ${effSt2.align || 'left'}`,
             `vertical-align: ${effSt2.valign || 'middle'}`,
-            `color: ${effSt2.color || '#0f172a'}`
+            `color: ${effSt2.color || '#000000'}`
           ]
           if (termRowH !== undefined) {
             col2Css.push(`height: ${termRowH}px`)
@@ -5144,7 +5298,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           if (effSt2.wrapText === false) {
             col2Css.push('white-space: nowrap', 'word-break: normal', 'overflow: hidden', 'text-overflow: clip')
           } else {
-            col2Css.push('word-break: break-word', 'overflow-wrap: anywhere')
+            col2Css.push('word-break: break-word', 'overflow-wrap: break-word')
           }
           if (isRestZero) col2Css.push('width: 0px', 'max-width: 0px', 'overflow: hidden')
           if (effSt2.bold) col2Css.push('font-weight: 700')
@@ -5152,7 +5306,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           if (effSt2.underline) col2Css.push('text-decoration: underline')
           if (effSt2.bgColor) col2Css.push(`background-color: ${effSt2.bgColor}`)
           if (effSt2.border && !isRestZero) {
-            col2Css.push(`border: 1px solid ${effSt2.borderColor || '#1e293b'}`)
+            col2Css.push(`border: 1px solid ${effSt2.borderColor || '#000000'}`)
           } else {
             col2Css.push('border: none')
           }
@@ -5178,9 +5332,9 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           const clipMaxH = termRowH !== undefined ? Math.max(6, termRowH - (termRowH < 24 ? 2 : 4)) : 0
           const finalSttHtml = isCol1Zero ? '' : (termRowH !== undefined ? `<div class="pv-cell-clip" style="max-height: ${clipMaxH}px; overflow: hidden;">${sttDisplay}</div>` : sttDisplay)
           const finalContentHtml = isRestZero ? '' : (termRowH !== undefined ? `<div class="pv-cell-clip" style="max-height: ${clipMaxH}px; overflow: hidden;">${contentDisplay}</div>` : contentDisplay)
-          const td1 = `<td${cellAId} data-edit-key="${sttEditKey}" data-excel-addr="${addr1}" data-grid-row="${r}" data-grid-col="${sttCol}" data-target-col="${sttCol}"${isCol1Zero ? '' : ' class="preview-interactive-td"'} style="${col1Css.join('; ')}">${finalSttHtml}</td>`
-          const td2 = `<td${restColspanAttr}${cellBId} data-edit-key="${contentEditKey}" data-excel-addr="${addr2}" data-grid-row="${r}" data-grid-col="${contentCol}" data-target-col="${totalCols}"${isRestZero ? '' : ' class="preview-interactive-td"'} style="${col2Css.join('; ')}">${finalContentHtml}</td>`
-          trsHtml += `<tr class="nts-row row-${r}" data-grid-row="${r}" data-excel-row="${curXlRow}"${termRowStyle}>${preSpacerTd}${td1}${td2}</tr>`
+          const td1 = `<td${cellAId} data-edit-key="${sttEditKey}" data-excel-addr="${addr1}" data-grid-row="${r}" data-grid-col="${sttCol}" data-target-col="${sttCol}" data-cell-kind="num"${effSt1.border && !isCol1Zero ? ' data-has-border="1"' : ''}${isCol1Zero ? '' : ' class="preview-interactive-td"'} style="${col1Css.join('; ')}">${finalSttHtml}</td>`
+          const td2 = `<td${restColspanAttr}${cellBId} data-edit-key="${contentEditKey}" data-excel-addr="${addr2}" data-grid-row="${r}" data-grid-col="${contentCol}" data-target-col="${totalCols}"${effSt2.border && !isRestZero ? ' data-has-border="1"' : ''}${isRestZero ? '' : ' class="preview-interactive-td"'} style="${col2Css.join('; ')}">${finalContentHtml}</td>`
+          trsHtml += `<tr class="nts-row row-${r}" data-row-role="terms" data-grid-row="${r}" data-excel-row="${curXlRow}"${termRowStyle}>${preSpacerTd}${td1}${td2}</tr>`
         })
         return
       }
@@ -5188,7 +5342,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
 
     const rowHasFooterCompany = Boolean(tpl.grid_cells?.[`${r}_1`]?.value?.includes('{{TEN_CONG_TY_BAN}}'))
     if (rowHasFooterCompany && !isZeroRow) {
-      trsHtml += `<tr class="nts-row row-${r}-footer-line" data-grid-row="${r}" style="height: 4px;"><td colspan="${totalCols}" style="padding: 4px 0 2px 0; border: none;"><img src="data:image/png;base64,${NTS_FOOTER_LINE_BASE64}" style="width: 100%; height: 3px; display: block; object-fit: fill;" /></td></tr>`
+      trsHtml += `<tr class="nts-row row-${r}-footer-line" data-row-role="footer-line" data-grid-row="${r}" style="height: 6px;"><td colspan="${totalCols}" style="padding: 5px 0 3px 0; border: none;"><div style="display: flex; width: 100%; height: 2.5px; overflow: hidden;"><div style="width: 18%; background: #0070c0;"></div><div style="width: 82%; background: #ed7d31;"></div></div></td></tr>`
     }
 
     const curXlRow = outExcelRowIdx++
@@ -5262,7 +5416,9 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
       const isCompactCol = spanWidthPx > 0 && spanWidthPx < 30
 
       const rowLogoHtml = showLogo && logoUrl
-        ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: ${overriddenRowH !== undefined ? Math.max(12, overriddenRowH - 6) : logoHeight}px; object-fit: fill; display: block;" onerror="this.style.display='none'" />`
+        ? overriddenRowH !== undefined
+          ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: ${Math.max(12, overriddenRowH - 6)}px; object-fit: contain; object-position: left center; display: block;" onerror="this.style.display='none'" />`
+          : `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: auto; max-height: ${Math.max(logoHeight, 125)}px; object-fit: contain; object-position: left center; display: block;" onerror="this.style.display='none'" />`
         : singleLogoHtml
 
       const htmlTokenMap: Record<string, string> = {
@@ -5378,7 +5534,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
       const padH = isZeroCol ? '0px' : isCompactCol ? '1px' : '6px'
       const resolvedAlign = resolveCellHorizontalAlign(rawVal, st.align)
 
-      let effectiveCellColor = st.color || '#0f172a'
+      let effectiveCellColor = st.color || '#000000'
       if (trimmedToken === '{{NET_MARGIN}}' && er.rowType === 'item' && er.itemData) {
         const qRowIdx = ctx.rows.indexOf(er.itemData)
         const custRow = qRowIdx >= 0 ? ctx.customerRows?.[qRowIdx] : undefined
@@ -5407,10 +5563,31 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
           cssParts.push(`line-height: ${Math.max(8, overriddenRowH - 2)}px`)
         }
       }
-      if (isNoWrap) {
-        cssParts.push('white-space: nowrap', 'word-break: normal', 'overflow-wrap: normal', 'overflow: hidden', 'text-overflow: clip')
+      const isNumericCellToken =
+        trimmedToken === '{{STT}}' ||
+        trimmedToken === '{{NHOM_STT}}' ||
+        trimmedToken === '{{SO_LUONG}}' ||
+        trimmedToken === '{{DON_GIA_KH}}' ||
+        trimmedToken === '{{TT_TRUOC_THUE}}' ||
+        trimmedToken === '{{TIEN_VAT}}' ||
+        trimmedToken === '{{TT_SAU_THUE}}' ||
+        trimmedToken === '{{LIST_PRICE}}' ||
+        trimmedToken === '{{GIA_TIEU_CHUAN}}' ||
+        trimmedToken === '{{GIA_NHAP}}' ||
+        trimmedToken === '{{NET_MARGIN}}' ||
+        trimmedToken.startsWith('{{TONG_') ||
+        trimmedToken.startsWith('{{PHAN_TRAM_') ||
+        trimmedToken.startsWith('{{GIA_LIST_') ||
+        trimmedToken.startsWith('{{GIA_KHACH_') ||
+        trimmedToken.startsWith('{{GIA_HD_') ||
+        trimmedToken.startsWith('{{DL_')
+
+      if (isNoWrap || isNumericCellToken) {
+        cssParts.push('white-space: nowrap', 'word-break: normal', 'overflow-wrap: normal')
+        if (isNoWrap) cssParts.push('overflow: hidden', 'text-overflow: clip')
+        if (isNumericCellToken) cssParts.push('font-variant-numeric: tabular-nums')
       } else {
-        cssParts.push('word-break: break-word', 'overflow-wrap: anywhere')
+        cssParts.push('word-break: break-word', 'overflow-wrap: break-word')
       }
       if (effectiveIsCompactRow) {
         cssParts.push(`line-height: ${Math.max(1, effectiveRowH!)}px`, 'overflow: hidden')
@@ -5422,8 +5599,9 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
       if (st.italic) cssParts.push('font-style: italic')
       if (st.underline) cssParts.push('text-decoration: underline')
       if (st.bgColor) cssParts.push(`background-color: ${st.bgColor}`)
-      if (st.border && !effectiveIsZeroRow && !isZeroCol) {
-        cssParts.push(`border: 1px solid ${st.borderColor || '#1e293b'}`)
+      const cellHasVisibleBorder = Boolean(st.border && !effectiveIsZeroRow && !isZeroCol)
+      if (cellHasVisibleBorder) {
+        cssParts.push(`border: 1px solid ${st.borderColor || '#000000'}`)
       } else {
         cssParts.push('border: none')
       }
@@ -5438,6 +5616,8 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
       const xlAddr = `${colIndexToLetter(c)}${curXlRow}`
       const targetCol = Math.min(totalCols, c + spanCount - 1)
       const formulaAttr = excelFormula ? ` data-excel-formula="${excelFormula.replace(/"/g, '&quot;')}"` : ''
+      const cellKindAttr = isNumericCellToken ? ' data-cell-kind="num"' : ''
+      const borderAttr = cellHasVisibleBorder ? ' data-has-border="1"' : ''
       const interactiveClass = (!effectiveIsZeroRow && !isZeroCol && !isLogoCellVal) ? ' class="preview-interactive-td"' : ''
       const clipMaxH = overriddenRowH !== undefined ? Math.max(6, overriddenRowH - (overriddenRowH < 26 ? 2 : 8)) : 0
       const finalCellHtml = (effectiveIsZeroRow || isZeroCol)
@@ -5445,16 +5625,58 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
         : (overriddenRowH !== undefined && !isLogoCellVal)
           ? `<div class="pv-cell-clip" style="max-height: ${clipMaxH}px; overflow: hidden;">${displayHtml}</div>`
           : displayHtml
-      tdsHtml += `<td${colspanAttr} id="cell-${cellAddr}" data-edit-key="${editKey}" data-excel-addr="${xlAddr}"${formulaAttr} data-grid-row="${r}" data-grid-col="${c}" data-target-col="${targetCol}"${interactiveClass} style="${cssParts.join('; ')}">${finalCellHtml}</td>`
+      tdsHtml += `<td${colspanAttr} id="cell-${cellAddr}" data-edit-key="${editKey}" data-excel-addr="${xlAddr}"${formulaAttr}${cellKindAttr}${borderAttr} data-grid-row="${r}" data-grid-col="${c}" data-target-col="${targetCol}"${interactiveClass} style="${cssParts.join('; ')}">${finalCellHtml}</td>`
     }
 
-    trsHtml += `<tr class="nts-row row-${r}" data-grid-row="${r}" data-excel-row="${curXlRow}" style="${effectiveHStyle}">${tdsHtml}</tr>`
+    // Semantic row role for Excel-faithful print styling & smart page-break protection
+    const headerRowNum = Number(vung.dong_tieu_de_bang) || 7
+    const termsRowNum = Number(vung.dong_dieu_khoan) || 0
+    const sigRowNum = Number(vung.dong_chu_ky) || 0
+    const totalRowNums = Array.isArray(vung.danh_sach_dong_tong) ? vung.danh_sach_dong_tong : []
+    const rowFirstVal = String(tpl.grid_cells?.[`${r}_1`]?.value || '')
+    const rowSecondVal = String(tpl.grid_cells?.[`${r}_2`]?.value || '')
+    let rowRole = 'meta'
+    if (rowHasLogo) {
+      rowRole = 'logo'
+    } else if (er.rowType === 'group') {
+      rowRole = 'group'
+    } else if (er.rowType === 'item') {
+      rowRole = 'item'
+    } else if (r === headerRowNum) {
+      rowRole = 'header'
+    } else if (totalRowNums.includes(r)) {
+      rowRole = 'total'
+    } else if (
+      rowHasFooterCompany ||
+      rowFirstVal.includes('{{DIA_CHI_CONG_TY_BAN}}') ||
+      rowFirstVal.includes('{{EMAIL_NGUOI_LAP}}')
+    ) {
+      rowRole = 'footer'
+    } else if (
+      (sigRowNum > 0 && r >= sigRowNum && r <= sigRowNum + 2) ||
+      rowFirstVal.includes('{{NGUOI_LAP}}') ||
+      rowFirstVal.toLowerCase().includes('trân trọng')
+    ) {
+      rowRole = 'signature'
+    } else if (
+      (termsRowNum > 0 && r === termsRowNum - 1) ||
+      rowFirstVal.toUpperCase().includes('ĐIỀU KHOẢN')
+    ) {
+      rowRole = 'terms-title'
+    } else if (
+      rowSecondVal.toLowerCase().includes('đơn đặt hàng') ||
+      rowFirstVal.toLowerCase().includes('đơn đặt hàng')
+    ) {
+      rowRole = 'order-confirm'
+    }
+
+    trsHtml += `<tr class="nts-row row-${r}" data-row-role="${rowRole}" data-grid-row="${r}" data-excel-row="${curXlRow}" style="${effectiveHStyle}">${tdsHtml}</tr>`
   })
 
   const headerLogosHtml = !hasGridLogoToken && showLogo
     ? `
       <div data-grid-row="1" data-grid-col="1" style="display: flex; justify-content: flex-start; align-items: flex-end; margin-bottom: 6px; width: 100%;">
-        ${logoUrl ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: ${logoHeight}px; object-fit: fill; display: block;" onerror="this.style.display='none'" />` : ''}
+        ${logoUrl ? `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: auto; max-height: ${Math.max(logoHeight, 125)}px; object-fit: contain; object-position: left center; display: block;" onerror="this.style.display='none'" />` : ''}
       </div>
       ${showColorLine ? `
       <div style="display: flex; height: 3px; width: 100%; margin-bottom: 10px;">
@@ -5469,7 +5691,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
     : ''
 
   return `
-    <div class="nts-print-sheet" style="background: #ffffff; color: #0f172a; font-family: ${fontFamily}; font-size: ${baseFontSize}pt; padding: ${pageCfg.padding_trang ?? 14}px; width: 100%; max-width: 100%; overflow-x: hidden; box-sizing: border-box;">
+    <div class="nts-print-sheet" data-design-width="${Math.round(safeSumCols)}" data-page-size="${pageCfg.kho_giay || 'A4'}" data-page-orient="${pageCfg.huong_giay || 'portrait'}" style="background: #ffffff; color: #000000; font-family: ${fontFamily}; font-size: ${baseFontSize}pt; line-height: 1.24; padding: ${pageCfg.padding_trang ?? 14}px; width: 100%; max-width: 100%; overflow-x: hidden; box-sizing: border-box;">
       ${customCssBlock}
       ${headerLogosHtml}
       <table class="nts-grid-table" style="width: 100%; min-width: 0; max-width: 100%; border-collapse: collapse; table-layout: fixed;">
@@ -6424,21 +6646,38 @@ export async function generateExcelBlobFromTemplate(
     .trim()
     .replace(/[/\\?*:[\]]+/g, '-')
     .slice(0, 31)
-  const ws = wb.addWorksheet(safeSheetName || 'BaoGia')
+  const sheet1Name = safeSheetName || 'BaoGia'
+  const ws = wb.addWorksheet(sheet1Name)
 
   const totalCols = Math.max(tpl.so_cot || 9, 1)
   const extraColListPrice = totalCols + 1
-  const extraColOffHang = totalCols + 2
-  const extraColOffKhach = totalCols + 3
-  const extraColDonGiaList = totalCols + 4
-  const extraColThanhTienList = totalCols + 5
+  const extraColPhiNk = totalCols + 2
+  const extraColOffHang = totalCols + 3
+  const extraColOffKhach = totalCols + 4
+  const extraColDonGiaList = totalCols + 5
+  const extraColThanhTienList = totalCols + 6
   const allExtraPriceCols = [
     extraColListPrice,
+    extraColPhiNk,
     extraColOffHang,
     extraColOffKhach,
     extraColDonGiaList,
     extraColThanhTienList
   ]
+  const colExtraListL = colIndexToLetter(extraColListPrice)
+  const colExtraPhiNkL = colIndexToLetter(extraColPhiNk)
+  const colExtraOffHangL = colIndexToLetter(extraColOffHang)
+  const colExtraOffKhachL = colIndexToLetter(extraColOffKhach)
+  interface EmittedSaleReportItemRow {
+    excelRow: number
+    qty: number
+    listBaseExclNk: number
+    offHangPct: number
+    unitCostVnd: number
+    tiGia: number
+  }
+  const emittedSrItemRows: EmittedSaleReportItemRow[] = []
+  let primaryTruocThueExcelCell: { col: string; row: number } | null = null
   const totalRows = Math.max(tpl.so_dong || 18, 1)
   const pageCfg = tpl.cau_hinh_trang || ({} as any)
   const defaultFontFamily = pageCfg.font_mac_dinh || 'Arial'
@@ -6454,30 +6693,6 @@ export async function generateExcelBlobFromTemplate(
   const dlUsdFmt = '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)'
   const dlVndFmt = '_(* #,##0_);_(* \\(#,##0\\);_(* "-"??_);_(@_)'
 
-  // 1. Set column widths & visibility 100% from tpl.col_widths (or previewColWidthOverrides)
-  for (let c = 1; c <= totalCols; c++) {
-    const pxW = Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
-    if (pxW === 0) {
-      ws.getColumn(c).width = 0
-      ws.getColumn(c).hidden = true
-    } else {
-      ws.getColumn(c).hidden = false
-      ws.getColumn(c).width = Math.max(Number((pxW / 7).toFixed(2)), 1)
-    }
-  }
-  if (appendPage2PriceCols) {
-    ws.getColumn(extraColListPrice).hidden = false
-    ws.getColumn(extraColListPrice).width = 16
-    ws.getColumn(extraColOffHang).hidden = false
-    ws.getColumn(extraColOffHang).width = 13
-    ws.getColumn(extraColOffKhach).hidden = false
-    ws.getColumn(extraColOffKhach).width = 13
-    ws.getColumn(extraColDonGiaList).hidden = false
-    ws.getColumn(extraColDonGiaList).width = 16
-    ws.getColumn(extraColThanhTienList).hidden = false
-    ws.getColumn(extraColThanhTienList).width = 18
-  }
-
   const vung = tpl.mapping_vung || {
     dong_tieu_de_bang: 7,
     dong_mau_nhom: 0,
@@ -6489,6 +6704,54 @@ export async function generateExcelBlobFromTemplate(
   const gridHeaderRowIdx = Number(vung.dong_tieu_de_bang) || 7
   const groupRowIdx = Number(vung.dong_mau_nhom) || 0
   const itemRowIdx = Number(vung.dong_mau_san_pham) || (gridHeaderRowIdx + 1)
+
+  // 1. Set column widths & visibility from tpl.col_widths (or previewColWidthOverrides), protecting numeric money/VAT cols from ### overflow
+  for (let c = 1; c <= totalCols; c++) {
+    const hasManualPreviewWidth = ctx.previewColWidthOverrides?.[c] !== undefined
+    const pxW = Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
+    if (pxW === 0) {
+      ws.getColumn(c).width = 0
+      ws.getColumn(c).hidden = true
+    } else {
+      ws.getColumn(c).hidden = false
+      let xlW = Math.max(Number((pxW / 7).toFixed(2)), 1)
+      if (!hasManualPreviewWidth) {
+        const itemToken = (tpl.grid_cells?.[`${itemRowIdx}_${c}`]?.value || '').trim()
+        if (itemToken === '{{TIEN_VAT}}') {
+          xlW = Math.max(xlW, 13.5)
+        } else if (
+          itemToken === '{{DON_GIA_KH}}' ||
+          itemToken === '{{TT_TRUOC_THUE}}' ||
+          itemToken === '{{TT_SAU_THUE}}'
+        ) {
+          xlW = Math.max(xlW, 14.5)
+        }
+      }
+      ws.getColumn(c).width = xlW
+    }
+  }
+  if (appendPage2PriceCols) {
+    ws.getColumn(extraColListPrice).hidden = false
+    ws.getColumn(extraColListPrice).width = 16
+    ws.getColumn(extraColPhiNk).hidden = false
+    ws.getColumn(extraColPhiNk).width = 15
+    ws.getColumn(extraColOffHang).hidden = false
+    ws.getColumn(extraColOffHang).width = 13
+    ws.getColumn(extraColOffKhach).hidden = false
+    ws.getColumn(extraColOffKhach).width = 13
+    ws.getColumn(extraColDonGiaList).hidden = false
+    ws.getColumn(extraColDonGiaList).width = 16
+    ws.getColumn(extraColThanhTienList).hidden = false
+    ws.getColumn(extraColThanhTienList).width = 18
+  }
+
+  const wrapExcelRoundFormula = (expr: string, mode: VndRoundingMode): string => {
+    if (isUSD) return `ROUND(${expr},2)`
+    if (mode === 'ceil') return `ROUNDUP(${expr},-3)`
+    if (mode === 'floor') return `ROUNDDOWN(${expr},-3)`
+    if (mode === 'none') return `ROUND(${expr},0)`
+    return `ROUND(${expr},-3)`
+  }
 
   // Map token -> column letter on itemRowIdx for dynamic Excel formulas
   const findColLetterByToken = (token: string): string | null => {
@@ -6714,7 +6977,7 @@ export async function generateExcelBlobFromTemplate(
             const row = ws.getRow(outRowIdx)
             const grpH = tpl.row_heights?.[groupRowIdx]
             row.height = grpH && grpH > 0 ? Math.max(18, Math.round(grpH * 0.75)) : 22
-            const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx)
+            const { textMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx, tpl)
 
             for (let c = 1; c <= totalCols; c++) {
               const gCell = tpl.grid_cells?.[`${groupRowIdx}_${c}`]
@@ -6754,7 +7017,7 @@ export async function generateExcelBlobFromTemplate(
         } else {
           continuousExcelStt++
           const row = ws.getRow(outRowIdx)
-          const { textMap, rawNumberMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx)
+          const { textMap, rawNumberMap } = buildRowTokenMap(qRow, ctx, globalMap, qRowIdx, tpl)
           if (groupRowIdx <= 0 || !hasContextGroupRows) {
             textMap['{{STT}}'] = formatContinuousFlatStt(continuousExcelStt, ctx)
           }
@@ -6767,6 +7030,25 @@ export async function generateExcelBlobFromTemplate(
                 : 8
           )
           const vatRateDec = vatPctVal / 100
+          const stdRowVatPct = formatPctNumber(
+            qRow.pctVat !== undefined && qRow.pctVat !== null && qRow.pctVat !== ''
+              ? qRow.pctVat
+              : it.Thue_VAT !== undefined && it.Thue_VAT !== null && it.Thue_VAT !== ''
+                ? it.Thue_VAT
+                : 0
+          )
+          const stdRowVatRateDec = stdRowVatPct / 100
+          const itemDonGiaMode: VndRoundingMode =
+            (it._vndRounding?.don_gia_kh as VndRoundingMode) || ctx.vndRoundingMode || 'round'
+          const itemVatMode: VndRoundingMode =
+            (it._vndRounding?.vat as VndRoundingMode) || ctx.vndRoundingMode || 'round'
+          const giaNhapVal = Number(rawNumberMap['{{GIA_NHAP}}']) || 0
+          const rawListTotalVal = Number(rawNumberMap['{{LIST_PRICE}}']) || 0
+          const listBaseExclNk =
+            qRow.listPriceExclImport !== undefined && Number.isFinite(Number(qRow.listPriceExclImport))
+              ? Number(qRow.listPriceExclImport)
+              : Math.max(0, Math.round((rawListTotalVal - giaNhapVal) * 100) / 100)
+          const offKhachPctForRow = isListTpl ? 0 : formatPctNumber(qRow.pctOff)
           const dlOffPctVal = formatPctNumber(
             it.muc_phan_tram_off !== undefined && it.muc_phan_tram_off !== null && it.muc_phan_tram_off !== ''
               ? it.muc_phan_tram_off
@@ -6859,6 +7141,61 @@ export async function generateExcelBlobFromTemplate(
                 cell.value = rawNumberMap['{{DL_TONG_CONG_VAT}}'] ?? 0
               }
               cell.numFmt = '#,##0'
+              cell.alignment = { horizontal: hAlign, vertical: vAlign, wrapText: wrap }
+            } else if (rawText === '{{DON_GIA_KH}}') {
+              const actualDg = Number(rawNumberMap['{{DON_GIA_KH}}']) || 0
+              if (appendPage2PriceCols && (listBaseExclNk > 0 || giaNhapVal > 0)) {
+                const rawCalc = listBaseExclNk * (1 - offKhachPctForRow / 100) + giaNhapVal
+                const expectedDg = isListTpl
+                  ? Math.round(rawCalc * 100) / 100
+                  : isUSD
+                    ? Math.round(rawCalc * 100) / 100
+                    : roundVndByMode(rawCalc, itemDonGiaMode)
+                const delta = Math.round((actualDg - expectedDg) * 100) / 100
+                const baseExpr = `${colExtraListL}${outRowIdx}*(1-${colExtraOffKhachL}${outRowIdx})+${colExtraPhiNkL}${outRowIdx}`
+                const roundedExpr = isListTpl ? baseExpr : wrapExcelRoundFormula(baseExpr, itemDonGiaMode)
+                const dgFormula =
+                  Math.abs(delta) > 0.005
+                    ? delta > 0
+                      ? `${roundedExpr}+${delta}`
+                      : `${roundedExpr}${delta}`
+                    : roundedExpr
+                cell.value = {
+                  formula: dgFormula,
+                  result: actualDg
+                }
+              } else {
+                cell.value = actualDg
+              }
+              cell.numFmt = numFmt
+              cell.alignment = { horizontal: hAlign, vertical: vAlign, wrapText: wrap }
+            } else if (rawText === '{{TIEN_VAT}}') {
+              const actualVat = Number(rawNumberMap['{{TIEN_VAT}}']) || 0
+              const ttVal = Number(rawNumberMap['{{TT_TRUOC_THUE}}']) || 0
+              if (colTruocThueL && stdRowVatRateDec > 0) {
+                const rawVatCalc = ttVal * stdRowVatRateDec
+                const expectedVat = isUSD
+                  ? Math.round(rawVatCalc * 100) / 100
+                  : roundVndByMode(rawVatCalc, itemVatMode)
+                const vatDelta = Math.round((actualVat - expectedVat) * 100) / 100
+                const baseVatExpr = wrapExcelRoundFormula(
+                  `${colTruocThueL}${outRowIdx}*${stdRowVatRateDec}`,
+                  itemVatMode
+                )
+                const vatFormula =
+                  Math.abs(vatDelta) > 0.005
+                    ? vatDelta > 0
+                      ? `${baseVatExpr}+${vatDelta}`
+                      : `${baseVatExpr}${vatDelta}`
+                    : baseVatExpr
+                cell.value = {
+                  formula: vatFormula,
+                  result: actualVat
+                }
+              } else {
+                cell.value = actualVat
+              }
+              cell.numFmt = numFmt
               cell.alignment = { horizontal: hAlign, vertical: vAlign, wrapText: wrap }
             } else if (rawText === '{{TT_TRUOC_THUE}}') {
               if (colQtyL && colPriceKhL) {
@@ -6988,10 +7325,27 @@ export async function generateExcelBlobFromTemplate(
               },
               '{{LIST_PRICE}}'
             )
-            cList.value = rawNumberMap['{{LIST_PRICE}}'] ?? 0
+            cList.value = listBaseExclNk
             cList.numFmt = numFmt
 
-            const offHangPct = isListTpl ? 0 : formatPctNumber(qRow.pctOffHang)
+            const cPhiNk = row.getCell(extraColPhiNk)
+            applyGridStyleToExcelCell(
+              cPhiNk,
+              {
+                ...priceColStyle,
+                bgColor: '#0070C0',
+                color: '#FFFFFF',
+                bold: true,
+                align: 'right',
+                valign: 'middle',
+                border: true
+              },
+              '{{GIA_NHAP}}'
+            )
+            cPhiNk.value = giaNhapVal
+            cPhiNk.numFmt = numFmt
+
+            const offHangPct = formatPctNumber(qRow.pctOffHang)
             const cOffH = row.getCell(extraColOffHang)
             applyGridStyleToExcelCell(
               cOffH,
@@ -7009,7 +7363,7 @@ export async function generateExcelBlobFromTemplate(
             cOffH.value = offHangPct / 100
             cOffH.numFmt = getExcelPctNumFmt(offHangPct)
 
-            const offKhachPct = isListTpl ? 0 : formatPctNumber(qRow.pctOff)
+            const offKhachPct = offKhachPctForRow
             const cOffK = row.getCell(extraColOffKhach)
             applyGridStyleToExcelCell(
               cOffK,
@@ -7072,6 +7426,28 @@ export async function generateExcelBlobFromTemplate(
               cTtList.value = listTtVal
             }
             cTtList.numFmt = numFmt
+
+            const srItemQty = Math.max(0, Number(rawNumberMap['{{SO_LUONG}}']) || 0)
+            const srItemTg =
+              Number(it.Ti_gia) > 0
+                ? Number(it.Ti_gia)
+                : Number(ctx.tiGia) > 0
+                  ? Number(ctx.tiGia)
+                  : 1
+            const rawStdUnit = Number(qRow.giaTieuChuan) || 0
+            const srUnitCostVnd = isUSD
+              ? rawStdUnit * srItemTg
+              : rawStdUnit > 0
+                ? rawStdUnit
+                : (Number(it.Gia_tieu_chuan) || 0) * srItemTg
+            emittedSrItemRows.push({
+              excelRow: outRowIdx,
+              qty: srItemQty,
+              listBaseExclNk,
+              offHangPct,
+              unitCostVnd: srUnitCostVnd,
+              tiGia: srItemTg
+            })
           }
           row.height = Math.max(26, maxEstimatedLines * 14.5 + 8)
           applyRowMergesWithStyle(outRowIdx, getGridRowMerges(itemRowIdx))
@@ -7225,6 +7601,9 @@ export async function generateExcelBlobFromTemplate(
         }
 
         if (trimmed === '{{TONG_TRUOC_THUE}}' && hasDataRows && colTruocThueL === colLet) {
+          if (!primaryTruocThueExcelCell) {
+            primaryTruocThueExcelCell = { col: colLet, row: outRowIdx }
+          }
           xlCell.value = {
             formula: `SUM(${colLet}${firstDataRowIdx}:${colLet}${lastDataRowIdx})`,
             result: ctx.totals.truoc
@@ -7305,6 +7684,7 @@ export async function generateExcelBlobFromTemplate(
         }
       const extraHeaders = [
         { col: extraColListPrice, text: `Giá List\n(${ctx.currency || 'VND'})` },
+        { col: extraColPhiNk, text: `Giá nhập\n(${ctx.currency || 'VND'})` },
         { col: extraColOffHang, text: '% Hãng Off' },
         { col: extraColOffKhach, text: '% Off Khách' },
         { col: extraColDonGiaList, text: `Đơn giá List\n(${ctx.currency || 'VND'})` },
@@ -7402,7 +7782,7 @@ export async function generateExcelBlobFromTemplate(
         ws.addImage(imgId, {
           tl: { col: 0, row: excelLogoRowIdx - 1 } as any,
           br: { col: brCol, row: excelLogoRowIdx } as any,
-          editAs: 'oneCell'
+          editAs: 'twoCell'
         })
       }
     } catch (e) {
@@ -7419,51 +7799,33 @@ export async function generateExcelBlobFromTemplate(
       ws.addImage(lineImgId, {
         tl: { col: 0, row: excelFooterCompanyRowIdx - 1 } as any,
         br: { col: totalCols, row: excelFooterCompanyRowIdx - 1 + 0.18 } as any,
-        editAs: 'oneCell'
+        editAs: 'twoCell'
       })
     } catch {}
   }
 
-  // 4. Configure horizontal PageView (Page 1 = A..totalCols, Page 2 = extra 5 price cols when appendPage2PriceCols is active)
+  // 4. Configure PageView: PrintArea chỉ bao đúng bảng báo giá (A..totalCols) & Fit cứng 1 trang ngang;
+  //    6 cột phụ màu xanh dương nằm ngay bên phải ngoài vùng in để sửa % Off Khách / Phí NK trực tiếp mà không bao giờ rớt cột hay in nhầm
   const finalLastRow = Math.max(ws.rowCount, 1)
-  const printLastCol = appendPage2PriceCols ? totalCols + 5 : totalCols
-  const lastColLetter = colIndexToLetter(printLastCol)
+  const lastColLetter = colIndexToLetter(totalCols)
   ws.pageSetup.paperSize = tpl.cau_hinh_trang?.kho_giay === 'A3' ? 8 : 9 // 9 = A4
   ws.pageSetup.orientation = tpl.cau_hinh_trang?.huong_giay || 'portrait'
+  ws.pageSetup.horizontalCentered = true
   ws.pageSetup.margins = {
-    left: 0.25,
-    right: 0.25,
-    top: 0.25,
-    bottom: 0.25,
-    header: 0.3,
-    footer: 0.3
+    left: 0.35,
+    right: 0.35,
+    top: 0.35,
+    bottom: 0.35,
+    header: 0.2,
+    footer: 0.2
   }
   ws.pageSetup.printArea = `A1:${lastColLetter}${finalLastRow}`
-
-  if (appendPage2PriceCols) {
-    let sumPage1Px = 0
-    for (let c = 1; c <= totalCols; c++) {
-      sumPage1Px += Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
-    }
-    const isLandscape = (tpl.cau_hinh_trang?.huong_giay || 'portrait') === 'landscape'
-    const printableTargetPx = isLandscape ? 980 : 665
-    const computedScale = Math.min(85, Math.max(45, Math.floor((printableTargetPx / Math.max(sumPage1Px, 1)) * 100)))
-
-    ws.pageSetup.fitToPage = false
-    ;(ws.pageSetup as any).fitToWidth = undefined
-    ;(ws.pageSetup as any).fitToHeight = undefined
-    ws.pageSetup.scale = computedScale
-    if ((ws as any).properties?.pageSetup) {
-      ;(ws as any).properties.pageSetup.fitToPage = false
-    }
-  } else {
-    ws.pageSetup.fitToPage = true
-    ws.pageSetup.fitToWidth = 1
-    ws.pageSetup.fitToHeight = 0
-    ;(ws.pageSetup as any).scale = undefined
-    if ((ws as any).properties?.pageSetup) {
-      ;(ws as any).properties.pageSetup.fitToPage = true
-    }
+  ws.pageSetup.fitToPage = true
+  ws.pageSetup.fitToWidth = 1
+  ws.pageSetup.fitToHeight = 0
+  ;(ws.pageSetup as any).scale = undefined
+  if ((ws as any).properties?.pageSetup) {
+    ;(ws as any).properties.pageSetup.fitToPage = true
   }
 
   ws.views = [
@@ -7475,30 +7837,358 @@ export async function generateExcelBlobFromTemplate(
     } as any
   ]
 
-  let outBuffer = await wb.xlsx.writeBuffer()
+  // 5. Append sheet `sale_report` (21 cột A..U chuẩn SALE_REPORT_TEMPLATE.xlsx) với công thức động liên kết Sheet 1
+  //    Chỉ gắn cho các mẫu báo giá tiêu chuẩn (cùng điều kiện appendPage2PriceCols: KHÔNG gắn cho DealReg, Đại Lý, Đối chiếu 3 giá)
   if (appendPage2PriceCols) {
-    try {
-      const zip = await JSZip.loadAsync(outBuffer)
-      const sheetFile = zip.file('xl/worksheets/sheet1.xml')
-      if (sheetFile) {
-        let sheetXml = await sheetFile.async('string')
-        const colBreakXml = `<colBreaks count="1" manualBreakCount="1"><brk id="${totalCols}" max="1048575" man="1"/></colBreaks>`
-        if (!sheetXml.includes('<colBreaks')) {
-          if (sheetXml.includes('</rowBreaks>')) {
-            sheetXml = sheetXml.replace('</rowBreaks>', `</rowBreaks>${colBreakXml}`)
-          } else if (sheetXml.includes('<drawing ')) {
-            sheetXml = sheetXml.replace('<drawing ', `${colBreakXml}<drawing `)
+    const sr = ctx.saleReport || {}
+    const srSheetName = sheet1Name.toLowerCase() === 'sale_report' ? 'Sale_Report_KPI' : 'sale_report'
+    const wsSr = wb.addWorksheet(srSheetName)
+    const sheet1Ref = `'${sheet1Name.replace(/'/g, "''")}'`
+
+    const taxPctRaw =
+      sr.taxPct !== undefined && Number.isFinite(Number(sr.taxPct))
+        ? Math.max(0, Number(sr.taxPct))
+        : 25
+    const taxPctLabel = Number.isInteger(taxPctRaw)
+      ? String(taxPctRaw)
+      : String(Math.round(taxPctRaw * 100) / 100)
+    const taxDec = Number((taxPctRaw / 100).toFixed(6))
+    const isRoundedRatio = Boolean(sr.isRatioRounded)
+
+    const srBorder: Partial<ExcelJS.Borders> = {
+      left: { style: 'thin', color: { argb: 'FF000000' } },
+      right: { style: 'thin', color: { argb: 'FF000000' } },
+      top: { style: 'thin', color: { argb: 'FF000000' } },
+      bottom: { style: 'thin', color: { argb: 'FF000000' } }
+    }
+
+    // Row 1: Green banner A1:U1 matching SALE_REPORT_TEMPLATE.xlsx
+    wsSr.mergeCells(1, 1, 1, 21)
+    const srTitleRow = wsSr.getRow(1)
+    srTitleRow.height = 33
+    const srTitleCell = srTitleRow.getCell(1)
+    srTitleCell.value = 'SALE REPORT'
+    srTitleCell.font = { name: 'Arial', size: 22, bold: true, color: { argb: 'FFFFFFFF' } }
+    srTitleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00B050' } }
+    srTitleCell.alignment = { horizontal: 'center', vertical: 'middle' }
+
+    // Row 2: Yellow 21-column headers matching SALE_REPORT_TEMPLATE.xlsx & SaleReportFirebase.vue
+    const srHeaders = [
+      'STT',
+      'MST',
+      'PO',
+      'AM',
+      'Mon',
+      'Customer',
+      'Content of Contract/PO',
+      'Product type',
+      'Doanh số bán',
+      'Giá mua',
+      'Tổng CP đơn hàng',
+      'Gross com',
+      `Thuế ${taxPctLabel}%`,
+      'Net com',
+      'Net PO',
+      'Net Margin',
+      'Net Margin / Net PO',
+      'Net com / Net PO',
+      'Net Margin / Volume',
+      'Net com / Volume',
+      'Note'
+    ]
+    const srHdrRow = wsSr.getRow(2)
+    srHdrRow.height = 59.25
+    srHeaders.forEach((hText, idx) => {
+      const hCell = srHdrRow.getCell(idx + 1)
+      hCell.value = hText
+      hCell.font = { name: 'Arial', size: 11, bold: true, color: { argb: 'FF000000' } }
+      hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
+      hCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+      hCell.border = srBorder
+    })
+
+    // Collect fallback Product type (unique suppliers) from ctx.rows if not explicitly provided
+    const fallbackSuppliers = Array.from(
+      new Set(
+        (ctx.rows || [])
+          .filter(r => r.type === 'item')
+          .map(r => String(r.item?.Ten_nha_cung_cap || '').trim())
+          .filter(Boolean)
+      )
+    ).join(', ')
+
+    // I3: Doanh số bán (VND) linked directly to Sheet 1 total row
+    const mainTg = Number(ctx.tiGia) > 0 ? Number(ctx.tiGia) : 1
+    const dsbRaw = Number(ctx.totals?.truoc) || 0
+    const dsbVnd = Math.round(isUSD ? dsbRaw * mainTg : dsbRaw)
+    let dsbFormula: string | null = null
+    if (primaryTruocThueExcelCell) {
+      const refCell = `${sheet1Ref}!${primaryTruocThueExcelCell.col}${primaryTruocThueExcelCell.row}`
+      dsbFormula = isUSD ? `ROUND(${refCell}*${mainTg},0)` : refCell
+    } else if (
+      colTruocThueL &&
+      firstDataRowIdx > 0 &&
+      lastDataRowIdx >= firstDataRowIdx &&
+      emittedSrItemRows.length > 0
+    ) {
+      const sumRef = `SUM(${sheet1Ref}!${colTruocThueL}${firstDataRowIdx}:${colTruocThueL}${lastDataRowIdx})`
+      dsbFormula = isUSD ? `ROUND(${sumRef}*${mainTg},0)` : sumRef
+    }
+
+    // J3: Giá mua (VND) linked live to Sheet 1 item rows (SL * Giá List * (1 - % Hãng Off))
+    // Uses contiguous item-row SUMPRODUCT ranges (skipping group header rows to prevent #VALUE!)
+    const sumActualItemCostVnd = Math.round(
+      emittedSrItemRows.reduce((acc, itemR) => acc + itemR.unitCostVnd * itemR.qty, 0)
+    )
+    const targetGiaMuaVnd =
+      sr.tongMuaChuaVat !== undefined && Number.isFinite(Number(sr.tongMuaChuaVat))
+        ? Math.round(Number(sr.tongMuaChuaVat))
+        : sumActualItemCostVnd
+
+    const giaMuaParts: string[] = []
+    let giaMuaFormulaEval = 0
+    if (colQtyL && emittedSrItemRows.length > 0) {
+      let runStart = -1
+      let runEnd = -1
+      let runTiGia = 1
+
+      const flushRun = () => {
+        if (runStart < 0) return
+        const mulSuffix = isUSD && runTiGia !== 1 ? `*${runTiGia}` : ''
+        if (runStart === runEnd) {
+          giaMuaParts.push(
+            `${sheet1Ref}!${colQtyL}${runStart}*${sheet1Ref}!${colExtraListL}${runStart}*(1-${sheet1Ref}!${colExtraOffHangL}${runStart})${mulSuffix}`
+          )
+        } else {
+          giaMuaParts.push(
+            `SUMPRODUCT(${sheet1Ref}!${colQtyL}${runStart}:${colQtyL}${runEnd},${sheet1Ref}!${colExtraListL}${runStart}:${colExtraListL}${runEnd},1-${sheet1Ref}!${colExtraOffHangL}${runStart}:${colExtraOffHangL}${runEnd})${mulSuffix}`
+          )
+        }
+        runStart = -1
+        runEnd = -1
+      }
+
+      for (const itemR of emittedSrItemRows) {
+        if (itemR.listBaseExclNk > 0) {
+          const effTg = isUSD ? itemR.tiGia : 1
+          giaMuaFormulaEval +=
+            itemR.qty * itemR.listBaseExclNk * (1 - itemR.offHangPct / 100) * effTg
+          if (runStart >= 0 && itemR.excelRow === runEnd + 1 && effTg === runTiGia) {
+            runEnd = itemR.excelRow
           } else {
-            sheetXml = sheetXml.replace('</worksheet>', `${colBreakXml}</worksheet>`)
+            flushRun()
+            runStart = itemR.excelRow
+            runEnd = itemR.excelRow
+            runTiGia = effTg
           }
-          zip.file('xl/worksheets/sheet1.xml', sheetXml)
-          outBuffer = await zip.generateAsync({ type: 'arraybuffer' })
+        } else {
+          flushRun()
+          if (itemR.unitCostVnd > 0) {
+            const uVnd = Math.round(itemR.unitCostVnd)
+            giaMuaFormulaEval += itemR.qty * uVnd
+            giaMuaParts.push(`${sheet1Ref}!${colQtyL}${itemR.excelRow}*${uVnd}`)
+          }
         }
       }
-    } catch (err) {
-      console.warn('Không thể chèn colBreaks vào sheet1.xml:', err)
+      flushRun()
     }
+
+    const roundedGiaMuaEval = Math.round(giaMuaFormulaEval)
+    const giaMuaDelta = targetGiaMuaVnd - roundedGiaMuaEval
+    let giaMuaFormula: string | null = null
+    if (giaMuaParts.length > 0) {
+      const baseSumExpr = `ROUND(${giaMuaParts.join('+')},0)`
+      if (Math.abs(giaMuaDelta) > 0) {
+        giaMuaFormula =
+          giaMuaDelta > 0
+            ? `${baseSumExpr}+${giaMuaDelta}`
+            : `${baseSumExpr}${giaMuaDelta}`
+      } else {
+        giaMuaFormula = baseSumExpr
+      }
+    }
+
+    // K3: Tổng CP đơn hàng (VND) linked to J3 (+ any extra project overhead cost)
+    const targetTongCpVnd =
+      sr.tongCpDonHang !== undefined && Number.isFinite(Number(sr.tongCpDonHang))
+        ? Math.round(Number(sr.tongCpDonHang))
+        : targetGiaMuaVnd
+    const chiPhiKhac = targetTongCpVnd - targetGiaMuaVnd
+    const tongCpFormula =
+      chiPhiKhac === 0
+        ? 'J3'
+        : chiPhiKhac > 0
+          ? `J3+${chiPhiKhac}`
+          : `J3${chiPhiKhac}`
+
+    // L3: Gross com (VND) initialized with live formula referencing I3 (user can freely overwrite in Excel)
+    const webGrossCom = Math.round(Number(sr.grossComVal) || 0)
+    const webTruocHD = Math.round(Number(sr.truocHD) || 0)
+    const webTruocKhach = Math.round(Number(sr.truocKhach) || 0)
+    const isContractMode =
+      sr.priceMode !== undefined ? sr.priceMode === 'hd' : isContractPriceTemplate(tpl)
+
+    let grossComFormula = 'ROUND(I3*0,0)'
+    let grossComResult = 0
+    if (sr.comPctActive && Number(sr.grossComPctVal) > 0) {
+      const pctDec = Number((Number(sr.grossComPctVal) / 100).toFixed(6))
+      grossComFormula = `ROUND(I3*${pctDec},0)`
+      grossComResult = Math.round(dsbVnd * pctDec)
+    } else if (Number(sr.ckTruocThuePct) > 0 && webGrossCom > 0) {
+      const pctDec = Number((Number(sr.ckTruocThuePct) / 100).toFixed(6))
+      grossComFormula = `ROUND(I3*${pctDec},0)`
+      grossComResult = Math.round(dsbVnd * pctDec)
+    } else if (
+      isContractMode &&
+      webGrossCom > 0 &&
+      webTruocKhach > 0 &&
+      Math.abs(webGrossCom - (webTruocHD - webTruocKhach)) <= 5
+    ) {
+      grossComFormula = `MAX(0,I3-${webTruocKhach})`
+      grossComResult = Math.max(0, dsbVnd - webTruocKhach)
+    } else if (webGrossCom > 0 && dsbVnd > 0) {
+      const ratioDec = Number((webGrossCom / dsbVnd).toFixed(6))
+      const expectedCom = Math.round(dsbVnd * ratioDec)
+      const comDelta = webGrossCom - expectedCom
+      if (Math.abs(comDelta) > 2) {
+        grossComFormula =
+          comDelta > 0
+            ? `ROUND(I3*${ratioDec},0)+${comDelta}`
+            : `ROUND(I3*${ratioDec},0)${comDelta}`
+        grossComResult = webGrossCom
+      } else {
+        grossComFormula = `ROUND(I3*${ratioDec},0)`
+        grossComResult = expectedCom
+      }
+    }
+
+    // M3..T3: Downstream Sale Report KPIs (100% live Excel formulas)
+    const thueResult = Math.round(grossComResult * taxDec)
+    const netComResult = grossComResult - thueResult
+    const netPoResult = dsbVnd - grossComResult
+    const netMarginResult = netPoResult - targetTongCpVnd
+    const nmNetPoResult = netPoResult !== 0 ? netMarginResult / netPoResult : 0
+    const ncNetPoResult = netPoResult !== 0 ? netComResult / netPoResult : 0
+    const nmVolResult = dsbVnd !== 0 ? netMarginResult / dsbVnd : 0
+    const ncVolResult = dsbVnd !== 0 ? netComResult / dsbVnd : 0
+
+    const srMst = String(ctx.khach?.MST || sr.mst || '').trim()
+    const srPo = String(sr.soPO || ctx.soPO || '').trim()
+    const srAm = String(
+      sr.am || ctx.dealReg?.amName || tpl.thong_tin_nguoi_lap?.ten_nguoi_lap || 'LÊ PHI SƠN'
+    ).trim()
+    const srMon =
+      sr.mon !== undefined && sr.mon !== null && String(sr.mon).trim() !== ''
+        ? sr.mon
+        : new Date().getMonth() + 1
+    const srCustomer = String(
+      ctx.khach?.Ten_cong_ty || ctx.khach?.COMPANY || sr.customer || ''
+    ).trim()
+    const srContent = String(sr.content || ctx.noiDungPO || '').trim()
+    const srProductType = String(sr.productType || fallbackSuppliers || '').trim()
+    const srNote = String(sr.note ?? ctx.dealReg?.remarks ?? '').trim()
+
+    const srRowValues: any[] = [
+      1, // 1 (A): STT
+      srMst, // 2 (B): MST
+      srPo, // 3 (C): PO
+      srAm, // 4 (D): AM
+      srMon, // 5 (E): Mon
+      srCustomer, // 6 (F): Customer
+      srContent, // 7 (G): Content of Contract/PO
+      srProductType, // 8 (H): Product type
+      dsbFormula ? { formula: dsbFormula, result: dsbVnd } : dsbVnd, // 9 (I): Doanh số bán
+      giaMuaFormula ? { formula: giaMuaFormula, result: targetGiaMuaVnd } : targetGiaMuaVnd, // 10 (J): Giá mua
+      { formula: tongCpFormula, result: targetTongCpVnd }, // 11 (K): Tổng CP đơn hàng
+      { formula: grossComFormula, result: grossComResult }, // 12 (L): Gross com
+      { formula: `ROUND(L3*${taxDec},0)`, result: thueResult }, // 13 (M): Thuế %
+      { formula: 'L3-M3', result: netComResult }, // 14 (N): Net com
+      { formula: 'I3-L3', result: netPoResult }, // 15 (O): Net PO
+      { formula: 'O3-K3', result: netMarginResult }, // 16 (P): Net Margin
+      { formula: 'IF(O3=0,0,P3/O3)', result: nmNetPoResult }, // 17 (Q): Net Margin / Net PO
+      { formula: 'IF(O3=0,0,N3/O3)', result: ncNetPoResult }, // 18 (R): Net com / Net PO
+      { formula: 'IF(I3=0,0,P3/I3)', result: nmVolResult }, // 19 (S): Net Margin / Volume
+      { formula: 'IF(I3=0,0,N3/I3)', result: ncVolResult }, // 20 (T): Net com / Volume
+      srNote // 21 (U): Note
+    ]
+
+    const srDataRow = wsSr.getRow(3)
+    srRowValues.forEach((v, ci) => {
+      const c = srDataRow.getCell(ci + 1)
+      c.value = v
+      c.font = { name: 'Arial', size: 11 }
+      c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
+      c.border = srBorder
+      if (ci >= 8 && ci <= 15) {
+        c.numFmt = '#,##0'
+      } else if (ci >= 16 && ci <= 19) {
+        c.numFmt = isRoundedRatio ? '0%' : '0.00%'
+      }
+    })
+
+    // Auto-fit column widths using real formatted display strings (preventing ### on formula cells)
+    const fmtIntWidth = (n: number) =>
+      new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.round(n || 0)).length
+    const srColWidths: number[] = [
+      8, // A: STT
+      Math.max(15, Math.min(22, srMst.length + 4)), // B: MST
+      Math.max(14, Math.min(24, srPo.length + 4)), // C: PO
+      Math.max(16, Math.min(26, srAm.length + 4)), // D: AM
+      8, // E: Mon
+      Math.max(24, Math.min(42, srCustomer.length + 4)), // F: Customer
+      Math.max(26, Math.min(44, srContent.length + 4)), // G: Content
+      Math.max(16, Math.min(30, srProductType.length + 4)), // H: Product type
+      Math.max(17, fmtIntWidth(dsbVnd) + 5), // I: Doanh số bán
+      Math.max(17, fmtIntWidth(targetGiaMuaVnd) + 5), // J: Giá mua
+      Math.max(18, fmtIntWidth(targetTongCpVnd) + 5), // K: Tổng CP đơn hàng
+      Math.max(16, fmtIntWidth(grossComResult) + 5), // L: Gross com
+      Math.max(15, fmtIntWidth(thueResult) + 5), // M: Thuế
+      Math.max(16, fmtIntWidth(netComResult) + 5), // N: Net com
+      Math.max(17, fmtIntWidth(netPoResult) + 5), // O: Net PO
+      Math.max(17, fmtIntWidth(netMarginResult) + 5), // P: Net Margin
+      15, // Q: Net Margin / Net PO
+      15, // R: Net com / Net PO
+      15, // S: Net Margin / Volume
+      15, // T: Net com / Volume
+      Math.max(18, Math.min(42, srNote.length + 4)) // U: Note
+    ]
+    srColWidths.forEach((w, ci) => {
+      wsSr.getColumn(ci + 1).width = w
+    })
+
+    // Estimate Row 3 height based on wrapped text columns so uppercase Vietnamese text never crowds borders
+    const estRow3Lines = Math.max(
+      1,
+      Math.ceil(srCustomer.length / Math.max(10, (srColWidths[5] - 3) * 0.78)),
+      Math.ceil(srContent.length / Math.max(10, (srColWidths[6] - 3) * 0.8)),
+      Math.ceil(srProductType.length / Math.max(10, (srColWidths[7] - 3) * 0.8)),
+      Math.ceil(srNote.length / Math.max(10, (srColWidths[20] - 3) * 0.8))
+    )
+    srDataRow.height = Math.max(32, estRow3Lines * 18 + 10)
+
+    wsSr.pageSetup.paperSize = 9 // A4
+    wsSr.pageSetup.orientation = 'landscape'
+    wsSr.pageSetup.horizontalCentered = true
+    wsSr.pageSetup.margins = {
+      left: 0.3,
+      right: 0.3,
+      top: 0.35,
+      bottom: 0.35,
+      header: 0.2,
+      footer: 0.2
+    }
+    wsSr.pageSetup.printArea = 'A1:U3'
+    wsSr.pageSetup.fitToPage = true
+    wsSr.pageSetup.fitToWidth = 1
+    wsSr.pageSetup.fitToHeight = 0
+    ;(wsSr.pageSetup as any).scale = undefined
+    if ((wsSr as any).properties?.pageSetup) {
+      ;(wsSr as any).properties.pageSetup.fitToPage = true
+    }
+    wsSr.views = [{ state: 'normal', zoomScale: 90 } as any]
   }
+
+  const outBuffer = await wb.xlsx.writeBuffer()
   return new Blob([outBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 
@@ -7872,6 +8562,375 @@ export async function deliverExportedFile(
   }
 }
 
+function computeTemplateDesignWidthPx(
+  tpl: PrintTemplateConfig,
+  ctx: QuoteExportContext
+): number {
+  const totalCols = Math.max(tpl.so_cot || 9, 1)
+  const itemRowIdx = Number(tpl.mapping_vung?.dong_mau_san_pham) || 9
+  let sumW = 0
+  for (let c = 1; c <= totalCols; c++) {
+    const hasManualOverride = ctx.previewColWidthOverrides?.[c] !== undefined
+    let w = Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
+    if (w > 0 && !hasManualOverride) {
+      const itemToken = (tpl.grid_cells?.[`${itemRowIdx}_${c}`]?.value || '').trim()
+      if (itemToken === '{{TIEN_VAT}}') w = Math.max(w, 95)
+      else if (
+        itemToken === '{{DON_GIA_KH}}' ||
+        itemToken === '{{TT_TRUOC_THUE}}' ||
+        itemToken === '{{TT_SAU_THUE}}'
+      ) {
+        w = Math.max(w, 102)
+      }
+    }
+    sumW += w
+  }
+  return Math.max(600, Math.round(sumW))
+}
+
+function computePrintableWidthPx(
+  paperSize: 'A4' | 'A3' | string = 'A4',
+  orientation: 'portrait' | 'landscape' | string = 'portrait'
+): number {
+  const isA3 = String(paperSize).toUpperCase() === 'A3'
+  const isLand = String(orientation).toLowerCase() === 'landscape'
+  const paperWidthMm = isA3 ? (isLand ? 420 : 297) : isLand ? 297 : 210
+  const marginEachSideMm = 9 // ~0.354in matching Excel 0.35" margins
+  const usableMm = Math.max(100, paperWidthMm - marginEachSideMm * 2)
+  // 96 CSS px per inch (25.4mm), minus tiny 4px anti-clip buffer
+  return Math.floor((usableMm / 25.4) * 96) - 4
+}
+
+function getExcelGradePrintCss(sizeCss: string, scopePrefix = ''): string {
+  const p = scopePrefix ? `${scopePrefix} ` : ''
+  return `
+    ${p}.nts-print-fit-stage {
+      margin: 0 auto;
+      background: #ffffff;
+      box-sizing: border-box;
+    }
+    ${p}.nts-print-fit-stage .nts-print-sheet {
+      padding: 0 !important;
+      margin: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      overflow: visible !important;
+      background: #ffffff !important;
+      color: #000000 !important;
+      line-height: 1.24 !important;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: geometricPrecision;
+    }
+    ${p}.nts-print-fit-stage table.nts-grid-table {
+      width: 100% !important;
+      max-width: none !important;
+      min-width: 0 !important;
+      border-collapse: collapse !important;
+      table-layout: fixed !important;
+      page-break-inside: auto;
+    }
+    ${p}.nts-print-fit-stage tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      page-break-after: auto;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="header"],
+    ${p}.nts-print-fit-stage tr[data-row-role="group"],
+    ${p}.nts-print-fit-stage tr[data-row-role="terms-title"],
+    ${p}.nts-print-fit-stage tr[data-row-role="order-confirm"],
+    ${p}.nts-print-fit-stage tr[data-row-role="signature"],
+    ${p}.nts-print-fit-stage tr[data-row-role="footer-line"] {
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="footer"] {
+      break-before: avoid;
+      page-break-before: avoid;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="logo"] td {
+      padding: 0 0 4px 0 !important;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="meta"] td,
+    ${p}.nts-print-fit-stage tr[data-row-role="order-confirm"] td,
+    ${p}.nts-print-fit-stage tr[data-row-role="signature"] td,
+    ${p}.nts-print-fit-stage tr[data-row-role="footer"] td {
+      padding: 2px 4px !important;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="terms-title"] td {
+      padding: 7px 4px 2px 4px !important;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="terms"] td {
+      padding: 1.5px 4px !important;
+    }
+    ${p}.nts-print-fit-stage td[data-has-border="1"] {
+      padding: 4px 5px !important;
+      border-width: 1px !important;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="header"] td[data-has-border="1"] {
+      padding: 5px 4px !important;
+    }
+    ${p}.nts-print-fit-stage tr[data-row-role="total"] td[data-has-border="1"] {
+      padding: 5px 5px !important;
+    }
+    ${p}.nts-print-fit-stage td[data-cell-kind="num"] {
+      white-space: nowrap !important;
+      word-break: normal !important;
+      overflow-wrap: normal !important;
+      font-variant-numeric: tabular-nums !important;
+    }
+    ${p}.agy-multi-print-section {
+      width: 100%;
+    }
+    ${p}table.nts-page-frame {
+      width: 100%;
+      border-collapse: collapse;
+      border: none;
+    }
+    ${p}table.nts-page-frame > thead,
+    ${p}table.nts-page-frame > tfoot {
+      display: none;
+    }
+    ${p}table.nts-page-frame > tbody > tr > td.nts-page-frame-body {
+      padding: 0;
+      border: none;
+      vertical-align: top;
+    }
+    @media print {
+      ${p}table.nts-page-frame > thead {
+        display: table-header-group !important;
+      }
+      ${p}table.nts-page-frame > tfoot {
+        display: table-footer-group !important;
+      }
+      ${p}table.nts-page-frame > thead td.nts-page-margin-top {
+        height: 9mm !important;
+        padding: 0 !important;
+        border: none !important;
+      }
+      ${p}table.nts-page-frame > tfoot td.nts-page-margin-bottom {
+        height: 9mm !important;
+        padding: 0 !important;
+        border: none !important;
+      }
+      ${p}table.nts-page-frame > tbody > tr > td.nts-page-frame-body {
+        padding: 0 9mm !important;
+        border: none !important;
+        vertical-align: top !important;
+      }
+      ${p}table.nts-page-frame > tbody.nts-page-break-after {
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+    }
+    @page {
+      size: ${sizeCss};
+      margin: 0;
+    }
+  `
+}
+
+export function buildPrintableDocumentHtml(
+  templates: PrintTemplateConfig[],
+  ctx: QuoteExportContext,
+  title = 'Bang_Bao_Gia',
+  options?: { autoPrint?: boolean; baseHref?: string }
+): { fullHtml: string; bodySectionsHtml: string; sizeCss: string; paperSize: string; orientation: string } {
+  const safeTemplates = templates.length > 0 ? templates : []
+  const hasLandscape = safeTemplates.some(t => t.cau_hinh_trang?.huong_giay === 'landscape')
+  const firstPageCfg = safeTemplates[0]?.cau_hinh_trang || ({} as any)
+  const paperSize = firstPageCfg.kho_giay || 'A4'
+  const orientation = hasLandscape ? 'landscape' : firstPageCfg.huong_giay || 'portrait'
+  const sizeCss = `${paperSize} ${orientation}`
+  const printableW = computePrintableWidthPx(paperSize, orientation)
+
+  const sectionBodies: string[] = []
+  for (let i = 0; i < safeTemplates.length; i++) {
+    const tpl = safeTemplates[i]
+    let part = renderTemplateToHtml(tpl, ctx)
+    if (tpl.custom_js?.trim() && typeof document !== 'undefined') {
+      const tmp = document.createElement('div')
+      tmp.innerHTML = part
+      runTemplateCustomJs(tmp, tpl, ctx)
+      part = tmp.innerHTML
+    }
+    const designW = computeTemplateDesignWidthPx(tpl, ctx)
+    const zoomScale = Math.min(1, Number((printableW / Math.max(designW, 1)).toFixed(4)))
+    const isLast = i === safeTemplates.length - 1
+    const breakCls = !isLast ? ' class="nts-page-break-after"' : ''
+    const screenDivider = !isLast ? 'padding-bottom: 24px;' : ''
+    sectionBodies.push(
+      `<tbody${breakCls}><tr><td class="nts-page-frame-body" style="${screenDivider}"><div class="agy-multi-print-section"><div class="nts-print-fit-stage" style="width: ${designW}px; zoom: ${zoomScale};">${part}</div></div></td></tr></tbody>`
+    )
+  }
+
+  const bodySectionsHtml = `<table class="nts-page-frame">
+  <thead><tr><td class="nts-page-margin-top"></td></tr></thead>
+  ${sectionBodies.join('\n  ')}
+  <tfoot><tr><td class="nts-page-margin-bottom"></td></tr></tfoot>
+</table>`
+  const originBase =
+    options?.baseHref !== undefined
+      ? options.baseHref
+        ? `<base href="${options.baseHref}" />`
+        : ''
+      : typeof window !== 'undefined' && window.location?.origin
+        ? `<base href="${window.location.origin}/" />`
+        : ''
+
+  const autoPrintScript =
+    options?.autoPrint === false
+      ? ''
+      : `<script>
+        (function() {
+          var printed = false;
+          function triggerPrint() {
+            if (printed) return;
+            printed = true;
+            setTimeout(function() {
+              window.focus();
+              window.print();
+            }, 180);
+          }
+          window.addEventListener('load', function() {
+            var imgs = Array.prototype.slice.call(document.images || []);
+            var pending = imgs.filter(function(img) { return !img.complete; });
+            if (pending.length === 0) {
+              if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(triggerPrint, triggerPrint);
+              } else {
+                triggerPrint();
+              }
+            } else {
+              var left = pending.length;
+              pending.forEach(function(img) {
+                img.addEventListener('load', function() { if (--left <= 0) triggerPrint(); });
+                img.addEventListener('error', function() { if (--left <= 0) triggerPrint(); });
+              });
+              setTimeout(triggerPrint, 1800);
+            }
+          });
+        })();
+      </script>`
+
+  const paperPreviewWidthMm =
+    paperSize === 'A3'
+      ? orientation === 'landscape'
+        ? '420mm'
+        : '297mm'
+      : orientation === 'landscape'
+        ? '297mm'
+        : '210mm'
+
+  const fullHtml = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  ${originBase}
+  <title>${escapeHtmlPreserveSpaces(title)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #e2e8f0;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .nts-print-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 999;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      font-size: 13px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.25);
+    }
+    .nts-print-toolbar-title {
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .nts-print-toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .nts-print-btn {
+      padding: 7px 14px;
+      border-radius: 7px;
+      border: none;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .nts-print-btn-primary {
+      background: #0284c7;
+      color: #ffffff;
+    }
+    .nts-print-btn-primary:hover { background: #0369a1; }
+    .nts-print-btn-close {
+      background: rgba(255,255,255,0.12);
+      color: #f8fafc;
+    }
+    .nts-print-btn-close:hover { background: rgba(255,255,255,0.2); }
+    .nts-paper-canvas {
+      width: ${paperPreviewWidthMm};
+      max-width: calc(100vw - 32px);
+      margin: 18px auto 28px auto;
+      padding: 9mm;
+      background: #ffffff;
+      box-shadow: 0 10px 32px rgba(15, 23, 42, 0.16);
+      border-radius: 4px;
+    }
+    ${getExcelGradePrintCss(sizeCss)}
+    @media print {
+      html, body {
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+      }
+      .nts-print-toolbar {
+        display: none !important;
+      }
+      .nts-paper-canvas {
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="nts-print-toolbar">
+    <div class="nts-print-toolbar-title">${escapeHtmlPreserveSpaces(title)}</div>
+    <div class="nts-print-toolbar-actions">
+      <button type="button" class="nts-print-btn nts-print-btn-primary" onclick="window.print()">🖨️ In / Lưu PDF</button>
+      <button type="button" class="nts-print-btn nts-print-btn-close" onclick="window.close()">Đóng</button>
+    </div>
+  </div>
+  <div class="nts-paper-canvas">
+    ${bodySectionsHtml}
+  </div>
+  ${autoPrintScript}
+</body>
+</html>`
+
+  return { fullHtml, bodySectionsHtml, sizeCss, paperSize, orientation }
+}
+
 function triggerInPagePrint(htmlBody: string, sizeCss: string, title: string): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return
   const oldRoot = document.getElementById('agy-mobile-print-root')
@@ -7888,10 +8947,6 @@ function triggerInPagePrint(htmlBody: string, sizeCss: string, title: string): v
       }
     }
     @media print {
-      @page {
-        size: ${sizeCss};
-        margin: 8mm;
-      }
       body > *:not(#agy-mobile-print-root) {
         display: none !important;
       }
@@ -7914,16 +8969,7 @@ function triggerInPagePrint(htmlBody: string, sizeCss: string, title: string): v
         margin: 0 !important;
         padding: 0 !important;
       }
-      #agy-mobile-print-root table {
-        width: 100% !important;
-        max-width: 100% !important;
-        table-layout: fixed !important;
-        page-break-inside: auto;
-      }
-      #agy-mobile-print-root tr {
-        page-break-inside: avoid;
-        page-break-after: auto;
-      }
+      ${getExcelGradePrintCss(sizeCss, '#agy-mobile-print-root')}
     }
   `
 
@@ -7958,15 +9004,9 @@ export function exportPdfOrPrintFromTemplate(
   ctx: QuoteExportContext,
   title = 'Bang_Bao_Gia'
 ): void {
-  let htmlBody = renderTemplateToHtml(tpl, ctx)
-  if (tpl.custom_js?.trim() && typeof document !== 'undefined') {
-    const tmp = document.createElement('div')
-    tmp.innerHTML = htmlBody
-    runTemplateCustomJs(tmp, tpl, ctx)
-    htmlBody = tmp.innerHTML
-  }
+  const { fullHtml, bodySectionsHtml, sizeCss } = buildPrintableDocumentHtml([tpl], ctx, title)
   const pageCfg = tpl.cau_hinh_trang || ({} as any)
-  const size = `${pageCfg.kho_giay || 'A4'} ${pageCfg.huong_giay || 'portrait'}`
+  const designW = computeTemplateDesignWidthPx(tpl, ctx)
 
   // Trên iPhone PWA / Mobile: không dùng window.open('', '_blank') vì PWA chặn popup hoặc mở màn hình trắng
   if (isMobileOrIOSPWA()) {
@@ -8003,7 +9043,7 @@ export function exportPdfOrPrintFromTemplate(
         <div style="min-width: 0;">
           <div style="font-size: 15px; font-weight: 800; color: #f8fafc;">Xem &amp; In / Lưu PDF</div>
           <div style="font-size: 11.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-            ${title} • Bấm "Mở hộp thoại In / Lưu PDF" hoặc "Xuất Ảnh PNG"
+            ${escapeHtmlPreserveSpaces(title)} • Bấm "Mở hộp thoại In / Lưu PDF" hoặc "Xuất Ảnh PNG"
           </div>
         </div>
         <button id="agy-mprint-close" type="button" style="
@@ -8026,16 +9066,17 @@ export function exportPdfOrPrintFromTemplate(
         padding: 12px;
         background: #1e293b;
       ">
+        <style>${getExcelGradePrintCss(sizeCss, '#agy-mobile-print-modal')}</style>
         <div style="
           background: #ffffff;
           color: #000000;
           border-radius: 8px;
-          padding: 12px;
-          min-width: ${pageCfg.huong_giay === 'landscape' ? '920px' : '680px'};
+          padding: 14px;
+          min-width: ${Math.max(pageCfg.huong_giay === 'landscape' ? 920 : 720, Math.round(designW * 0.78))}px;
           box-shadow: 0 12px 32px rgba(0,0,0,0.45);
           margin: 0 auto;
         ">
-          ${htmlBody}
+          ${bodySectionsHtml}
         </div>
       </div>
 
@@ -8088,7 +9129,7 @@ export function exportPdfOrPrintFromTemplate(
     if (printBtn) {
       printBtn.addEventListener('click', () => {
         if (modal.parentNode) modal.parentNode.removeChild(modal)
-        triggerInPagePrint(htmlBody, size, title)
+        triggerInPagePrint(bodySectionsHtml, sizeCss, title)
       })
     }
 
@@ -8105,54 +9146,12 @@ export function exportPdfOrPrintFromTemplate(
   const printWin = window.open('', '_blank', 'width=1050,height=850')
   if (!printWin) {
     // Fallback in trực tiếp trên trang hiện tại nếu trình duyệt chặn popup
-    triggerInPagePrint(htmlBody, size, title)
+    triggerInPagePrint(bodySectionsHtml, sizeCss, title)
     return
   }
 
-  const originBase = typeof window !== 'undefined' && window.location?.origin
-    ? `<base href="${window.location.origin}/" />`
-    : ''
-
   printWin.document.open()
-  printWin.document.write(`
-    <!DOCTYPE html>
-    <html lang="vi">
-    <head>
-      <meta charset="UTF-8" />
-      ${originBase}
-      <title>${title}</title>
-      <style>
-        @page {
-          size: ${size};
-          margin: 8mm;
-        }
-        html, body {
-          width: 100%;
-          max-width: 100%;
-          overflow-x: hidden;
-          margin: 0;
-          padding: 0;
-          background: #ffffff;
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-        table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; page-break-inside: auto; }
-        tr { page-break-inside: avoid; page-break-after: auto; }
-      </style>
-    </head>
-    <body>
-      ${htmlBody}
-      <script>
-        window.onload = function() {
-          setTimeout(function() {
-            window.focus();
-            window.print();
-          }, 350);
-        };
-      </script>
-    </body>
-    </html>
-  `)
+  printWin.document.write(fullHtml)
   printWin.document.close()
 }
 
@@ -8167,31 +9166,12 @@ export function exportMultiPdfOrPrintFromTemplates(
     return
   }
 
-  const htmlParts: string[] = []
-  let hasLandscape = false
-  for (let i = 0; i < templates.length; i++) {
-    const tpl = templates[i]
-    if (tpl.cau_hinh_trang?.huong_giay === 'landscape') {
-      hasLandscape = true
-    }
-    let part = renderTemplateToHtml(tpl, ctx)
-    if (tpl.custom_js?.trim() && typeof document !== 'undefined') {
-      const tmp = document.createElement('div')
-      tmp.innerHTML = part
-      runTemplateCustomJs(tmp, tpl, ctx)
-      part = tmp.innerHTML
-    }
-    const isLast = i === templates.length - 1
-    htmlParts.push(
-      `<div class="agy-multi-print-section" style="${
-        !isLast ? 'page-break-after: always; break-after: page; margin-bottom: 24px;' : ''
-      }">${part}</div>`
-    )
-  }
-
-  const combinedHtmlBody = htmlParts.join('\n')
-  const firstPageCfg = templates[0]?.cau_hinh_trang || ({} as any)
-  const size = `${firstPageCfg.kho_giay || 'A4'} ${hasLandscape ? 'landscape' : firstPageCfg.huong_giay || 'portrait'}`
+  const { fullHtml, bodySectionsHtml, sizeCss, orientation } = buildPrintableDocumentHtml(
+    templates,
+    ctx,
+    title
+  )
+  const hasLandscape = orientation === 'landscape'
   const tplNamesLabel = templates.map(t => t.ten_mau).join(' + ')
 
   if (isMobileOrIOSPWA()) {
@@ -8228,7 +9208,7 @@ export function exportMultiPdfOrPrintFromTemplates(
         <div style="min-width: 0;">
           <div style="font-size: 15px; font-weight: 800; color: #f8fafc;">Xem &amp; In / Lưu PDF (${templates.length} mẫu)</div>
           <div style="font-size: 11.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-            ${tplNamesLabel}
+            ${escapeHtmlPreserveSpaces(tplNamesLabel)}
           </div>
         </div>
         <button id="agy-mprint-close" type="button" style="
@@ -8251,16 +9231,17 @@ export function exportMultiPdfOrPrintFromTemplates(
         padding: 12px;
         background: #1e293b;
       ">
+        <style>${getExcelGradePrintCss(sizeCss, '#agy-mobile-print-modal')}</style>
         <div style="
           background: #ffffff;
           color: #000000;
           border-radius: 8px;
-          padding: 12px;
-          min-width: ${hasLandscape ? '920px' : '680px'};
+          padding: 14px;
+          min-width: ${hasLandscape ? '920px' : '720px'};
           box-shadow: 0 12px 32px rgba(0,0,0,0.45);
           margin: 0 auto;
         ">
-          ${combinedHtmlBody}
+          ${bodySectionsHtml}
         </div>
       </div>
 
@@ -8301,7 +9282,7 @@ export function exportMultiPdfOrPrintFromTemplates(
     if (printBtn) {
       printBtn.addEventListener('click', () => {
         if (modal.parentNode) modal.parentNode.removeChild(modal)
-        triggerInPagePrint(combinedHtmlBody, size, title)
+        triggerInPagePrint(bodySectionsHtml, sizeCss, title)
       })
     }
     return
@@ -8309,55 +9290,12 @@ export function exportMultiPdfOrPrintFromTemplates(
 
   const printWin = window.open('', '_blank', 'width=1050,height=850')
   if (!printWin) {
-    triggerInPagePrint(combinedHtmlBody, size, title)
+    triggerInPagePrint(bodySectionsHtml, sizeCss, title)
     return
   }
 
-  const originBase = typeof window !== 'undefined' && window.location?.origin
-    ? `<base href="${window.location.origin}/" />`
-    : ''
-
   printWin.document.open()
-  printWin.document.write(`
-    <!DOCTYPE html>
-    <html lang="vi">
-    <head>
-      <meta charset="UTF-8" />
-      ${originBase}
-      <title>${title}</title>
-      <style>
-        @page {
-          size: ${size};
-          margin: 8mm;
-        }
-        html, body {
-          width: 100%;
-          max-width: 100%;
-          overflow-x: hidden;
-          margin: 0;
-          padding: 0;
-          background: #ffffff;
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-        table { width: 100% !important; max-width: 100% !important; table-layout: fixed !important; page-break-inside: auto; }
-        tr { page-break-inside: avoid; page-break-after: auto; }
-        .agy-multi-print-section { width: 100%; }
-      </style>
-    </head>
-    <body>
-      ${combinedHtmlBody}
-      <script>
-        window.onload = function() {
-          setTimeout(function() {
-            window.focus();
-            window.print();
-          }, 350);
-        };
-      </script>
-    </body>
-    </html>
-  `)
+  printWin.document.write(fullHtml)
   printWin.document.close()
 }
 
@@ -8367,17 +9305,19 @@ export async function exportPngFromTemplate(
   fileName = 'BaoGia_NTS'
 ): Promise<void> {
   const htmlBody = renderTemplateToHtml(tpl, ctx)
+  const designW = computeTemplateDesignWidthPx(tpl, ctx)
   const wrapper = document.createElement('div')
-  const isLandscape = tpl.cau_hinh_trang?.huong_giay === 'landscape'
   wrapper.style.cssText = `
     position: fixed;
     top: -10000px;
     left: -10000px;
-    width: ${isLandscape ? '1120px' : '820px'};
+    width: ${designW + 32}px;
+    padding: 16px;
+    box-sizing: border-box;
     background: #ffffff;
     z-index: -9999;
   `
-  wrapper.innerHTML = htmlBody
+  wrapper.innerHTML = `<style>${getExcelGradePrintCss('A4 portrait')}</style><div class="nts-print-fit-stage" style="width: ${designW}px;">${htmlBody}</div>`
   document.body.appendChild(wrapper)
   runTemplateCustomJs(wrapper, tpl, ctx)
 
@@ -8459,37 +9399,63 @@ export async function exportHtmlFileFromTemplate(
 
     htmlBody = tmp.innerHTML
   }
+  const designW = computeTemplateDesignWidthPx(tpl, ctx)
+  const htmlPageCfg = tpl.cau_hinh_trang || ({} as any)
+  const htmlPaperSize = htmlPageCfg.kho_giay || 'A4'
+  const htmlOrient = htmlPageCfg.huong_giay || 'portrait'
+  const htmlSizeCss = `${htmlPaperSize} ${htmlOrient}`
+  const htmlPrintableW = computePrintableWidthPx(htmlPaperSize, htmlOrient)
+  const htmlZoomScale = Math.min(1, Number((htmlPrintableW / Math.max(designW, 1)).toFixed(4)))
+
   const fullHtml = `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${fileName}</title>
+  <title>${escapeHtmlPreserveSpaces(fileName)}</title>
   <style>
     body {
       margin: 0;
       padding: 24px;
-      background: #f1f5f9;
+      background: #e2e8f0;
       display: flex;
       justify-content: center;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
     }
     .page-container {
-      max-width: ${tpl.cau_hinh_trang?.huong_giay === 'landscape' ? '1160px' : '840px'};
-      width: 100%;
+      width: ${designW + 32}px;
+      max-width: 100%;
+      padding: 16px;
+      box-sizing: border-box;
       background: #ffffff;
       box-shadow: 0 10px 30px rgba(0,0,0,0.12);
-      border-radius: 8px;
-      overflow-x: hidden;
+      border-radius: 6px;
+      overflow-x: auto;
     }
+    ${getExcelGradePrintCss(htmlSizeCss)}
     @media print {
-      body { background: #fff; padding: 0; }
-      .page-container { box-shadow: none; max-width: 100%; }
+      body { background: #fff; padding: 0; display: block; }
+      .page-container { box-shadow: none; width: 100%; max-width: none; padding: 0; border-radius: 0; overflow: visible; }
+      .nts-print-fit-stage { width: ${designW}px !important; zoom: ${htmlZoomScale} !important; }
     }
   </style>
 </head>
 <body>
   <div class="page-container">
-    ${htmlBody}
+    <table class="nts-page-frame">
+      <thead><tr><td class="nts-page-margin-top"></td></tr></thead>
+      <tbody>
+        <tr>
+          <td class="nts-page-frame-body">
+            <div class="nts-print-fit-stage" style="width: ${designW}px;">
+              ${htmlBody}
+            </div>
+          </td>
+        </tr>
+      </tbody>
+      <tfoot><tr><td class="nts-page-margin-bottom"></td></tr></tfoot>
+    </table>
   </div>
 </body>
 </html>`

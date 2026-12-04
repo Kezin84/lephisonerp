@@ -15,6 +15,12 @@
           <button class="btn btn-template-picker" @click="showTemplateModal = true" title="Bấm để đổi mẫu in, tạo mẫu mới hoặc import file Excel">
             <span class="picker-label">Mẫu đang chọn:</span>
             <strong class="picker-name">{{ activeTpl.ten_mau || 'Mẫu in' }}</strong>
+            <span
+              class="tpl-audience-badge"
+              :class="getTemplateAudienceBadgeClass(activeTpl)"
+            >
+              {{ getTemplateAudienceLabel(activeTpl) }}
+            </span>
             <span v-if="activeTpl.mac_dinh" class="picker-default-tag">Mặc định</span>
             <span class="picker-count">({{ templates.length }} mẫu)</span>
           </button>
@@ -42,7 +48,7 @@
         </div>
       </div>
 
-      <!-- THANH SỬA NHANH TÊN MẪU IN & GHI CHÚ MẪU IN -->
+      <!-- THANH SỬA NHANH TÊN MẪU IN, PHÂN LOẠI & GHI CHÚ MẪU IN -->
       <div v-if="activeTpl" class="header-meta-bar">
         <div class="header-meta-field meta-name-field">
           <label>Tên mẫu in:</label>
@@ -53,6 +59,30 @@
             @input="syncActiveMetaToList"
             @keyup.enter="handleSaveCurrentTemplate"
           />
+        </div>
+        <div class="header-meta-field meta-audience-field">
+          <label>Phân loại:</label>
+          <div v-if="!isDealRegTemplate(activeTpl)" class="audience-segmented-switch" title="Mẫu Gửi khách tự lấy Tên & Diễn giải gửi khách (fallback gốc); Mẫu Nội bộ lấy dữ liệu gốc kho">
+            <button
+              type="button"
+              class="aud-btn"
+              :class="{ active: resolveTemplateAudience(activeTpl) === 'gui_khach', 'is-khach': true }"
+              @click="setActiveTemplateAudience('gui_khach')"
+            >
+              Gửi khách
+            </button>
+            <button
+              type="button"
+              class="aud-btn"
+              :class="{ active: resolveTemplateAudience(activeTpl) === 'noi_bo', 'is-noibo': true }"
+              @click="setActiveTemplateAudience('noi_bo')"
+            >
+              Nội bộ
+            </button>
+          </div>
+          <span v-else class="tpl-audience-badge is-dealreg" title="Mẫu Deal Registration giữ nguyên chuẩn hãng">
+            DealReg (Giữ nguyên)
+          </span>
         </div>
         <div class="header-meta-field meta-note-field">
           <label>Ghi chú mẫu in:</label>
@@ -69,10 +99,10 @@
           class="btn btn-emerald header-meta-save-btn"
           :disabled="saving"
           @click="handleSaveCurrentTemplate"
-          title="Lưu tên mẫu in, ghi chú và toàn bộ thiết lập hiện tại"
+          title="Lưu tên mẫu in, phân loại, ghi chú và toàn bộ thiết lập hiện tại"
         >
           <span v-if="saving" class="spinner"></span>
-          <span>Lưu tên &amp; ghi chú</span>
+          <span>Lưu mẫu</span>
         </button>
       </div>
     </div>
@@ -783,6 +813,16 @@
                 @keyup.enter="handleSaveCurrentTemplate"
               />
             </div>
+            <div class="form-field" v-if="!isDealRegTemplate(activeTpl)">
+              <label>Phân loại mẫu</label>
+              <select
+                :value="resolveTemplateAudience(activeTpl)"
+                @change="setActiveTemplateAudience(($event.target as HTMLSelectElement).value as TemplateAudience)"
+              >
+                <option value="gui_khach">Gửi khách (Tên &amp; Diễn giải gửi khách, fallback gốc)</option>
+                <option value="noi_bo">Nội bộ (Tên &amp; Diễn giải gốc kho)</option>
+              </select>
+            </div>
             <div class="form-field">
               <label>Ghi chú / Mô tả mẫu</label>
               <input
@@ -801,7 +841,7 @@
                 @click="handleSaveCurrentTemplate"
               >
                 <span v-if="saving" class="spinner"></span>
-                <span>Lưu tên &amp; ghi chú</span>
+                <span>Lưu thông tin</span>
               </button>
             </div>
           </div>
@@ -809,24 +849,30 @@
           <!-- Thanh công cụ tạo mới / Import mẫu -->
           <div class="modal-tpl-toolbar">
             <button class="btn btn-emerald" @click="handleCreateStarterTemplate">
-              + Tạo mẫu chuẩn NTS
+              + Mẫu chuẩn NTS (Gửi khách)
             </button>
-            <button class="btn btn-indigo" @click="handleCreateDealRegTemplate">
-              + Tạo mẫu DealReg
+            <button class="btn btn-amber" @click="handleCreateInternalStarterTemplate">
+              + Mẫu Báo giá Nội bộ
             </button>
             <button class="btn btn-emerald" @click="handleCreateAgencyTemplate">
-              + Tạo mẫu Đại Lý
+              + Mẫu Đại Lý (Gửi khách)
+            </button>
+            <button class="btn btn-amber" @click="handleCreateInternalAgencyTemplate">
+              + Mẫu Đại Lý (Nội bộ)
             </button>
             <button class="btn btn-emerald" @click="handleCreateListPriceTemplate">
-              + Tạo mẫu Giá List
+              + Mẫu Giá List
             </button>
             <button class="btn btn-indigo" @click="handleCreateThreePriceTemplate">
-              + Tạo mẫu Đối chiếu 3 giá
+              + Mẫu Đối chiếu 3 giá (Nội bộ)
+            </button>
+            <button class="btn btn-indigo" @click="handleCreateDealRegTemplate">
+              + Mẫu DealReg
             </button>
             <button class="btn btn-blue" @click="handleCreateBlankTemplate">
-              + Tạo mẫu tự thiết kế
+              + Mẫu tự thiết kế
             </button>
-            <label class="btn btn-amber" style="cursor: pointer; margin: 0;">
+            <label class="btn btn-secondary" style="cursor: pointer; margin: 0;">
               <input type="file" accept=".xlsx" multiple style="display: none;" @change="handleImportExcelFiles" />
               <span>Import file .xlsx</span>
             </label>
@@ -835,23 +881,56 @@
             </button>
           </div>
 
+          <!-- Bộ lọc phân loại Mẫu Gửi Khách / Mẫu Nội Bộ -->
+          <div class="modal-audience-filter-bar">
+            <button
+              type="button"
+              class="aud-filter-pill"
+              :class="{ active: modalAudienceFilter === 'all' }"
+              @click="modalAudienceFilter = 'all'"
+            >
+              Tất cả ({{ templates.length }})
+            </button>
+            <button
+              type="button"
+              class="aud-filter-pill is-khach"
+              :class="{ active: modalAudienceFilter === 'gui_khach' }"
+              @click="modalAudienceFilter = 'gui_khach'"
+            >
+              Mẫu Gửi khách ({{ customerTemplatesCount }})
+            </button>
+            <button
+              type="button"
+              class="aud-filter-pill is-noibo"
+              :class="{ active: modalAudienceFilter === 'noi_bo' }"
+              @click="modalAudienceFilter = 'noi_bo'"
+            >
+              Mẫu Nội bộ ({{ internalTemplatesCount }})
+            </button>
+          </div>
+
           <!-- Danh sách các mẫu in -->
           <div class="modal-templates-grid">
             <div
-              v-for="tpl in templates"
+              v-for="tpl in filteredModalTemplates"
               :key="tpl.id"
               class="tpl-card"
-              :class="{ active: activeTpl && activeTpl.id === tpl.id, isDefault: tpl.mac_dinh }"
+              :class="{ active: activeTpl && activeTpl.id === tpl.id, isDefault: tpl.mac_dinh, 'is-noibo-card': isInternalTemplate(tpl) }"
               @click="handleSelectCardInModal(tpl)"
             >
               <div class="tpl-card-top">
-                <span class="tpl-type-badge" :class="tpl.loai_mau">
-                  {{ tpl.loai_mau === 'imported_excel' ? 'Excel Import' : 'Web Studio' }}
-                </span>
+                <div class="tpl-card-badges-left">
+                  <span class="tpl-audience-badge" :class="getTemplateAudienceBadgeClass(tpl)">
+                    {{ getTemplateAudienceLabel(tpl) }}
+                  </span>
+                  <span class="tpl-type-badge" :class="tpl.loai_mau">
+                    {{ tpl.loai_mau === 'imported_excel' ? 'Excel Import' : 'Web Studio' }}
+                  </span>
+                </div>
                 <span v-if="tpl.mac_dinh" class="tpl-default-badge">Mặc định</span>
               </div>
 
-              <!-- Chế độ sửa trực tiếp Tên & Ghi chú trên thẻ mẫu in -->
+              <!-- Chế độ sửa trực tiếp Tên, Phân loại & Ghi chú trên thẻ mẫu in -->
               <div v-if="editingCardId === tpl.id" class="tpl-card-inline-edit" @click.stop>
                 <div class="form-field">
                   <label>Tên mẫu in</label>
@@ -861,6 +940,13 @@
                     placeholder="Nhập tên mẫu in..."
                     @keyup.enter="saveCardMeta(tpl)"
                   />
+                </div>
+                <div class="form-field" v-if="!isDealRegTemplate(tpl)">
+                  <label>Phân loại mẫu</label>
+                  <select v-model="editCardAudience">
+                    <option value="gui_khach">Gửi khách</option>
+                    <option value="noi_bo">Nội bộ</option>
+                  </select>
                 </div>
                 <div class="form-field">
                   <label>Ghi chú mẫu in</label>
@@ -985,6 +1071,18 @@
                     @input="syncActiveMetaToList"
                     @keyup.enter="handleSaveCurrentTemplate"
                   />
+                </div>
+              </div>
+              <div class="form-row-2" v-if="!isDealRegTemplate(activeTpl)">
+                <div class="form-field" style="grid-column: 1 / -1;">
+                  <label>Phân loại đối tượng sử dụng</label>
+                  <select
+                    :value="resolveTemplateAudience(activeTpl)"
+                    @change="setActiveTemplateAudience(($event.target as HTMLSelectElement).value as TemplateAudience)"
+                  >
+                    <option value="gui_khach">Mẫu Gửi khách — Token Tên hàng hóa &amp; Diễn giải tự lấy bản gửi khách (fallback gốc)</option>
+                    <option value="noi_bo">Mẫu Nội bộ — Token Tên hàng hóa &amp; Diễn giải lấy bản gốc kho</option>
+                  </select>
                 </div>
               </div>
               <div class="form-row-2">
@@ -1135,6 +1233,9 @@
             <h3>Danh mục Kho Token Báo Giá ({{ AVAILABLE_TOKENS.length }} Token)</h3>
             <p>
               Đang chọn: <strong>Ô Dòng {{ selRow }}, Cột {{ selCol }}</strong> — Bấm vào dòng bất kỳ hoặc nút <strong>"+ Chèn vào ô"</strong> để gắn Token.
+              <span v-if="!isDealRegTemplate(activeTpl)" style="display: block; margin-top: 3px; color: #34d399;">
+                Mẹo: <code>&#123;&#123;TEN_HANG&#125;&#125;</code> và <code>&#123;&#123;DIEN_GIAI&#125;&#125;</code> sẽ tự đổi nguồn dữ liệu theo phân loại mẫu (<strong>{{ resolveTemplateAudience(activeTpl) === 'noi_bo' ? 'Nội bộ: lấy dữ liệu gốc kho' : 'Gửi khách: lấy bản gửi khách, fallback gốc' }}</strong>).
+              </span>
             </p>
           </div>
           <button class="modal-close-btn" @click="showTokenModal = false">Đóng</button>
@@ -1395,11 +1496,16 @@ import {
   colIndexToLetter,
   cellCoordToAddress,
   createStarterTemplateConfig,
+  createInternalStarterTemplateConfig,
   createBlankTemplateConfig,
   createDealRegTemplateConfig,
   createAgencyTemplateConfig,
+  createInternalAgencyTemplateConfig,
   createListPriceTemplateConfig,
   createThreePriceComparisonTemplateConfig,
+  resolveTemplateAudience,
+  isInternalTemplate,
+  isDealRegTemplate,
   ensureGridHeaderPopulated,
   parseExcelBufferToTemplateConfig,
   fetchAndSyncPrintTemplates,
@@ -1420,6 +1526,7 @@ import {
   deliverExportedFile,
   buildQuoteFileName,
   type PrintTemplateConfig,
+  type TemplateAudience,
   type GridCellStyle,
   type GridCellData,
   type TokenDef
@@ -3131,6 +3238,38 @@ async function loadTemplates(notify = false) {
 const editingCardId = ref<string | null>(null)
 const editCardName = ref('')
 const editCardNote = ref('')
+const editCardAudience = ref<TemplateAudience>('gui_khach')
+const modalAudienceFilter = ref<'all' | TemplateAudience>('all')
+
+const customerTemplatesCount = computed(() =>
+  templates.value.filter(t => !isInternalTemplate(t)).length
+)
+const internalTemplatesCount = computed(() =>
+  templates.value.filter(t => isInternalTemplate(t)).length
+)
+const filteredModalTemplates = computed(() => {
+  if (modalAudienceFilter.value === 'all') return templates.value
+  if (modalAudienceFilter.value === 'noi_bo') {
+    return templates.value.filter(t => isInternalTemplate(t))
+  }
+  return templates.value.filter(t => !isInternalTemplate(t))
+})
+
+function getTemplateAudienceLabel(tpl: PrintTemplateConfig): string {
+  if (isDealRegTemplate(tpl)) return 'DealReg'
+  return resolveTemplateAudience(tpl) === 'noi_bo' ? 'Nội bộ' : 'Gửi khách'
+}
+
+function getTemplateAudienceBadgeClass(tpl: PrintTemplateConfig): string {
+  if (isDealRegTemplate(tpl)) return 'is-dealreg'
+  return resolveTemplateAudience(tpl) === 'noi_bo' ? 'is-noibo' : 'is-khach'
+}
+
+function setActiveTemplateAudience(audience: TemplateAudience) {
+  if (!activeTpl.value || isDealRegTemplate(activeTpl.value)) return
+  activeTpl.value.doi_tuong_mau = audience
+  syncActiveMetaToList()
+}
 
 function syncActiveMetaToList() {
   if (!activeTpl.value) return
@@ -3138,6 +3277,9 @@ function syncActiveMetaToList() {
   if (idx >= 0) {
     templates.value[idx].ten_mau = activeTpl.value.ten_mau
     templates.value[idx].ghi_chu = activeTpl.value.ghi_chu
+    if (!isDealRegTemplate(activeTpl.value)) {
+      templates.value[idx].doi_tuong_mau = resolveTemplateAudience(activeTpl.value)
+    }
   }
 }
 
@@ -3145,6 +3287,7 @@ function startEditCardMeta(tpl: PrintTemplateConfig) {
   editingCardId.value = tpl.id
   editCardName.value = tpl.ten_mau || ''
   editCardNote.value = tpl.ghi_chu || ''
+  editCardAudience.value = resolveTemplateAudience(tpl)
 }
 
 function cancelEditCardMeta() {
@@ -3160,9 +3303,15 @@ async function saveCardMeta(tpl: PrintTemplateConfig) {
   try {
     tpl.ten_mau = newName
     tpl.ghi_chu = newNote
+    if (!isDealRegTemplate(tpl)) {
+      tpl.doi_tuong_mau = editCardAudience.value
+    }
     if (activeTpl.value && activeTpl.value.id === tpl.id) {
       activeTpl.value.ten_mau = newName
       activeTpl.value.ghi_chu = newNote
+      if (!isDealRegTemplate(activeTpl.value)) {
+        activeTpl.value.doi_tuong_mau = editCardAudience.value
+      }
       await savePrintTemplateToFirebase(activeTpl.value)
       const idx = templates.value.findIndex(t => t.id === activeTpl.value!.id)
       if (idx >= 0) {
@@ -3172,7 +3321,7 @@ async function saveCardMeta(tpl: PrintTemplateConfig) {
       await savePrintTemplateToFirebase(tpl)
     }
     editingCardId.value = null
-    showToast(`Đã lưu tên & ghi chú cho mẫu "${newName}"!`)
+    showToast(`Đã lưu thông tin cho mẫu "${newName}"!`)
   } catch (e: any) {
     showToast('Lỗi lưu thông tin mẫu: ' + (e.message || e))
   } finally {
@@ -3229,12 +3378,24 @@ async function handleSaveCurrentTemplate() {
 }
 
 async function handleCreateStarterTemplate() {
-  const newTpl = createStarterTemplateConfig(undefined, `Mẫu Chuẩn NTS (${templates.value.length + 1})`)
+  const newTpl = createStarterTemplateConfig(undefined, `Mẫu Chuẩn NTS (${templates.value.length + 1})`, 'gui_khach')
   await savePrintTemplateToFirebase(newTpl)
   templates.value.unshift(newTpl)
   selectTemplate(newTpl)
   showTemplateModal.value = false
-  showToast('Đã khởi tạo Mẫu Chuẩn NTS mới!')
+  showToast('Đã khởi tạo Mẫu Chuẩn NTS (Gửi khách) mới!')
+}
+
+async function handleCreateInternalStarterTemplate() {
+  const existing = templates.value.find(t => t.id === 'MINTL_NOI_BO_NTS')
+  const newId = existing ? `MINTL_NOI_BO_NTS_${Date.now()}` : 'MINTL_NOI_BO_NTS'
+  const newName = existing ? `Mẫu Báo Giá Nội Bộ (${templates.value.length + 1})` : 'Mẫu Báo Giá Nội Bộ'
+  const newTpl = createInternalStarterTemplateConfig(newId, newName)
+  await savePrintTemplateToFirebase(newTpl)
+  templates.value.unshift(newTpl)
+  selectTemplate(newTpl)
+  showTemplateModal.value = false
+  showToast('Đã tạo Mẫu Báo Giá Nội Bộ mới!')
 }
 
 async function handleCreateDealRegTemplate() {
@@ -3253,12 +3414,26 @@ async function handleCreateAgencyTemplate() {
   const existing = templates.value.find(t => t.id === 'MINTL_DAI_LY')
   const newId = existing ? `MINTL_DAI_LY_${Date.now()}` : 'MINTL_DAI_LY'
   const newName = existing ? `Mẫu Báo Giá Đại Lý (${templates.value.length + 1})` : 'Mẫu Báo Giá Đại Lý'
-  const newTpl = createAgencyTemplateConfig(newId, newName)
+  const newTpl = createAgencyTemplateConfig(newId, newName, 'gui_khach')
   await savePrintTemplateToFirebase(newTpl)
   templates.value.unshift(newTpl)
   selectTemplate(newTpl)
   showTemplateModal.value = false
-  showToast('Đã tạo Mẫu Báo Giá Đại Lý chuẩn 13 cột!')
+  showToast('Đã tạo Mẫu Báo Giá Đại Lý (Gửi khách) chuẩn 13 cột!')
+}
+
+async function handleCreateInternalAgencyTemplate() {
+  const existing = templates.value.find(t => t.id === 'MINTL_DAI_LY_NOI_BO')
+  const newId = existing ? `MINTL_DAI_LY_NOI_BO_${Date.now()}` : 'MINTL_DAI_LY_NOI_BO'
+  const newName = existing
+    ? `Mẫu Báo Giá Đại Lý (Nội bộ - ${templates.value.length + 1})`
+    : 'Mẫu Báo Giá Đại Lý (Nội bộ)'
+  const newTpl = createInternalAgencyTemplateConfig(newId, newName)
+  await savePrintTemplateToFirebase(newTpl)
+  templates.value.unshift(newTpl)
+  selectTemplate(newTpl)
+  showTemplateModal.value = false
+  showToast('Đã tạo Mẫu Báo Giá Đại Lý (Nội bộ) chuẩn 13 cột!')
 }
 
 async function handleCreateListPriceTemplate() {
@@ -4778,13 +4953,129 @@ tr.isPreviewRowHighlighted > td.grid-cell-td {
 
 .current-tpl-edit-box {
   display: grid;
-  grid-template-columns: 1fr 1.2fr auto;
+  grid-template-columns: 1fr 1fr 1.2fr auto;
   align-items: end;
   gap: 12px;
   background: #1e293b;
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid rgba(16, 185, 129, 0.25);
+}
+
+.meta-audience-field {
+  flex: 0 0 auto;
+}
+
+.audience-segmented-switch {
+  display: inline-flex;
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.audience-segmented-switch .aud-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.audience-segmented-switch .aud-btn:hover {
+  color: #f8fafc;
+}
+
+.audience-segmented-switch .aud-btn.active.is-khach {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(5, 150, 105, 0.4);
+}
+
+.audience-segmented-switch .aud-btn.active.is-noibo {
+  background: #d97706;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.4);
+}
+
+.modal-audience-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.aud-filter-pill {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.aud-filter-pill.active {
+  background: #334155;
+  border-color: #94a3b8;
+  color: #ffffff;
+}
+
+.aud-filter-pill.is-khach.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #10b981;
+  color: #34d399;
+}
+
+.aud-filter-pill.is-noibo.active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: #f59e0b;
+  color: #fbbf24;
+}
+
+.tpl-card-badges-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tpl-audience-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.tpl-audience-badge.is-khach {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.tpl-audience-badge.is-noibo {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.tpl-audience-badge.is-dealreg {
+  background: rgba(99, 102, 241, 0.22);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.45);
+}
+
+.tpl-card.is-noibo-card {
+  border-color: rgba(245, 158, 11, 0.28);
 }
 
 .current-tpl-save-col {

@@ -38,6 +38,10 @@ import {
   isContractPriceTemplate,
   createThreePriceComparisonTemplateConfig,
   isThreePriceComparisonTemplate,
+  isDealRegTemplate,
+  isInternalTemplate,
+  resolveTemplateAudience,
+  type TemplateAudience,
   roundVndByMode,
   type VndRoundingMode,
   generateExcelBlobFromTemplate,
@@ -9001,18 +9005,21 @@ async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromS
   const list = printTemplates.value
   const defaultHdTpl =
     list.find(t => t.id === 'MINTL_HOP_DONG') ||
-    list.find(t => isContractPriceTemplate(t)) ||
+    list.find(t => isContractPriceTemplate(t) && !isInternalTemplate(t)) ||
+    list.find(t => !isInternalTemplate(t) && !isDealRegTemplate(t)) ||
     list[0]
   const defaultKhachTpl =
     list.find(
       t =>
-        t.id === 'MINTL_DEFAULT_NTS' ||
-        t.id === 'MINTL_CHUAN_NTS' ||
-        String(t.ten_mau || '').toLowerCase().includes('chuẩn nts') ||
-        String(t.ten_mau || '').toLowerCase().includes('chuan nts')
+        !isInternalTemplate(t) &&
+        (t.id === 'MINTL_DEFAULT_NTS' ||
+          t.id === 'MINTL_CHUAN_NTS' ||
+          String(t.ten_mau || '').toLowerCase().includes('chuẩn nts') ||
+          String(t.ten_mau || '').toLowerCase().includes('chuan nts'))
     ) ||
     list.find(
       t =>
+        !isInternalTemplate(t) &&
         !isContractPriceTemplate(t) &&
         !isListPriceTemplate(t) &&
         !isThreePriceComparisonTemplate(t) &&
@@ -9239,7 +9246,11 @@ async function generateQuoteExcelBlobForMode(mode: 'hd' | 'khach', tplId: string
         contractRows: targetRows || baseCtx.contractRows,
         contractTotals: targetTotals || baseCtx.contractTotals,
         customerRows: targetRows || baseCtx.customerRows,
-        customerTotals: targetTotals || baseCtx.customerTotals
+        customerTotals: targetTotals || baseCtx.customerTotals,
+        saleReport: {
+          ...(baseCtx.saleReport || {}),
+          priceMode: mode
+        }
       }
 
   const blob = await generateExcelBlobFromTemplate(tpl, finalCtx)
@@ -21702,23 +21713,66 @@ async function loadPrintTemplates() {
   if (
     !selectedPrintTemplateId.value ||
     selectedPrintTemplateId.value === 'MINTL_DAI_LY' ||
+    selectedPrintTemplateId.value === 'MINTL_DAI_LY_NOI_BO' ||
     !list.some(t => t.id === selectedPrintTemplateId.value)
   ) {
     const def =
       list.find(
         t =>
-          t.id === 'MINTL_DEFAULT_NTS' ||
-          t.id === 'MINTL_CHUAN_NTS' ||
-          String(t.ten_mau || '').toLowerCase().includes('chuẩn nts') ||
-          String(t.ten_mau || '').toLowerCase().includes('chuan nts')
+          !isInternalTemplate(t) &&
+          (t.id === 'MINTL_DEFAULT_NTS' ||
+            t.id === 'MINTL_CHUAN_NTS' ||
+            String(t.ten_mau || '').toLowerCase().includes('chuẩn nts') ||
+            String(t.ten_mau || '').toLowerCase().includes('chuan nts'))
       ) ||
-      list.find(t => t.mac_dinh && t.id !== 'MINTL_DAI_LY') ||
-      list.find(t => t.id !== 'MINTL_DAI_LY') ||
+      list.find(t => t.mac_dinh && !isInternalTemplate(t) && t.id !== 'MINTL_DAI_LY') ||
+      list.find(t => !isInternalTemplate(t) && t.id !== 'MINTL_DAI_LY') ||
       list[0]
     if (def) selectedPrintTemplateId.value = def.id
   }
   // Không tự động tick chọn mặc định mẫu in (đặc biệt là Mẫu Báo Giá Đại Lý), để người dùng tự chọn
   selectedPrintTemplateIds.value = selectedPrintTemplateIds.value.filter(id => list.some(t => t.id === id))
+}
+
+const exportModalAudienceFilter = ref<'all' | TemplateAudience>('all')
+const customerPrintTemplates = computed<PrintTemplateConfig[]>(() =>
+  printTemplates.value.filter(t => !isInternalTemplate(t))
+)
+const internalPrintTemplates = computed<PrintTemplateConfig[]>(() =>
+  printTemplates.value.filter(t => isInternalTemplate(t))
+)
+const filteredExportPrintTemplates = computed<PrintTemplateConfig[]>(() => {
+  if (exportModalAudienceFilter.value === 'gui_khach') return customerPrintTemplates.value
+  if (exportModalAudienceFilter.value === 'noi_bo') return internalPrintTemplates.value
+  return [...customerPrintTemplates.value, ...internalPrintTemplates.value]
+})
+
+function isTemplateIdInternal(tplId?: string | null): boolean {
+  if (!tplId) return false
+  const found = printTemplates.value.find(t => t.id === tplId)
+  return found ? isInternalTemplate(found) : false
+}
+
+function getExportTemplateAudienceBadge(tpl: PrintTemplateConfig): { label: string; style: string; isInternal: boolean } {
+  if (isDealRegTemplate(tpl)) {
+    return {
+      label: 'DealReg',
+      style: 'background: rgba(99,102,241,0.22); color: #a5b4fc; border: 1px solid rgba(99,102,241,0.42);',
+      isInternal: false
+    }
+  }
+  if (resolveTemplateAudience(tpl) === 'noi_bo') {
+    return {
+      label: 'Nội bộ',
+      style: 'background: rgba(245,158,11,0.22); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45);',
+      isInternal: true
+    }
+  }
+  return {
+    label: 'Gửi khách',
+    style: 'background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.42);',
+    isInternal: false
+  }
 }
 
 const activePrintTemplate = computed<PrintTemplateConfig | null>(() => {
@@ -21783,6 +21837,8 @@ const selectedPrintTemplatesList = computed<PrintTemplateConfig[]>(() => {
 })
 
 function getPrintTemplateFileSuffix(tpl: PrintTemplateConfig): string {
+  if (tpl.id === 'MINTL_NOI_BO_NTS') return 'BaoGiaNoiBo'
+  if (tpl.id === 'MINTL_DAI_LY_NOI_BO') return 'BaoGiaDaiLyNoiBo'
   if (tpl.id === 'MINTL_CHUAN_NTS' || tpl.id === 'MINTL_DEFAULT_NTS') return 'BaoGiaKhach'
   if (tpl.id === 'MINTL_DOI_CHIEU_3_GIA' || isThreePriceComparisonTemplate(tpl)) return 'DoiChieu3Gia'
   if (tpl.id === 'MINTL_HOP_DONG' || isContractPriceTemplate(tpl)) return 'BaoGiaHopDong'
@@ -21821,6 +21877,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     const vat = lineVAT(i)
     const sau = lineSauThue(i)
     const lpVND = listPriceVndKho(i, true)
+    const lpExclNkVND = listPriceVnd(i, false)
     const stdVND = standardPrice(i)
     const nhapVND = giaNhapVnd(i)
 
@@ -21829,6 +21886,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       stt: r.stt,
       item: i,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
+      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
       giaNhap: isUsdExport ? round2(nhapVND / tg) : Number(nhapVND) || 0,
       pctOffHang: displayGiaTieuChuanPct(i),
@@ -21857,6 +21915,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     const vat = lineVATRaw(i)
     const sau = lineSauThueRaw(i)
     const lpVND = listPriceVndKho(i, true)
+    const lpExclNkVND = listPriceVndRaw(i, false)
     const stdVND = standardPriceRaw(i)
     const nhapVND = giaNhapVndRaw(i)
 
@@ -21865,6 +21924,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       stt: r.stt,
       item: i,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
+      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
       giaNhap: isUsdExport ? round2(nhapVND / tg) : Number(nhapVND) || 0,
       pctOffHang: displayGiaTieuChuanPctRaw(i),
@@ -21893,6 +21953,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     const vat = lineVATKho(i)
     const sau = lineSauThueKho(i)
     const lpVND = listPriceVndKho(i, true)
+    const lpExclNkVND = listPriceVndKho(i, false)
     const stdVND = standardPriceKho(i)
     const nhapVND = giaNhapVndKho(i)
     const lp = donGiaLPKho(i)
@@ -21904,6 +21965,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       stt: r.stt,
       item: i,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
+      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
       giaNhap: isUsdExport ? round2(nhapVND / tg) : Number(nhapVND) || 0,
       pctOffHang,
@@ -21987,6 +22049,15 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
   const effectiveCustomerTotals =
     !isSpecialTpl && forcedSlot === 'hd' ? contractTotals : customerTotals
 
+  const srMetrics = buildQuoteSaleReportGoodsAndTotals()
+  const srProductType = Array.from(
+    new Set(
+      selectedItems.value
+        .map(it => String(it?.Ten_nha_cung_cap || '').trim())
+        .filter(Boolean)
+    )
+  ).join(', ')
+
   return {
     khach: effectiveKhach,
     maHopDong: maHopDong.value || '',
@@ -22009,6 +22080,27 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     noTerms: !selectedTermId.value,
     customDefaultFont: previewEditor.value?.getToolbarFont(),
     dealReg: dealRegCtx,
+    saleReport: {
+      mst: String(effectiveKhach.MST || '').trim(),
+      soPO: String(currentPO.value || '').trim(),
+      am: String(drRow?.[22] || 'LÊ PHI SƠN').trim(),
+      mon: new Date().getMonth() + 1,
+      customer: String(effectiveKhach.Ten_cong_ty || effectiveKhach.COMPANY || '').trim(),
+      content: contentOfContractPO.value.trim() || '',
+      productType: srProductType,
+      note: (ghiChuHopDong.value || '').trim(),
+      tongMuaChuaVat: srMetrics.tongMuaChuaVat,
+      tongCpDonHang: srMetrics.tongCpDonHang,
+      grossComVal: srMetrics.grossComVal,
+      grossComPctVal: srMetrics.grossComPctVal,
+      comPctActive: srMetrics.comPctActive,
+      ckTruocThuePct: srMetrics.ckTruocThuePct,
+      taxPct: srMetrics.thueCLPct,
+      truocHD: srMetrics.truocHD,
+      truocKhach: srMetrics.truocKhach,
+      isRatioRounded: Boolean(cmpSrIsRatioRounded.value),
+      priceMode: forcedSlot === 'hd' || forcedSlot === 'khach' ? forcedSlot : undefined
+    },
     previewCellOverrides: { ...previewCellOverridesMap },
     previewColWidthOverrides: { ...previewColWidthOverrides },
     previewRowHeightOverrides: { ...previewRowHeightOverrides }
@@ -22301,9 +22393,9 @@ async function exportAgencyExcel() {
     const agencyTpl =
       printTemplates.value.find(
         t =>
-          t.id === 'MINTL_DAI_LY' ||
-          t.link_file_goc === '/bao_gia_dl_template.xlsx'
-      ) || createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý')
+          !isInternalTemplate(t) &&
+          (t.id === 'MINTL_DAI_LY' || t.link_file_goc === '/bao_gia_dl_template.xlsx')
+      ) || createAgencyTemplateConfig('MINTL_DAI_LY', 'Mẫu Báo Giá Đại Lý', 'gui_khach')
 
     const ctx = buildCurrentQuoteExportContext()
     const blob = await generateExcelBlobFromTemplate(agencyTpl, ctx)
@@ -34692,9 +34784,43 @@ onUnmounted(() => {
               </div>
             </div>
 
+            <!-- Bộ lọc nhanh phân loại Gửi khách / Nội bộ -->
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; flex-shrink: 0;">
+              <button
+                type="button"
+                @click="exportModalAudienceFilter = 'all'"
+                :style="exportModalAudienceFilter === 'all'
+                  ? 'background: rgba(148,163,184,0.28); color: #f8fafc; border: 1px solid rgba(148,163,184,0.6);'
+                  : 'background: rgba(15,23,42,0.6); color: #94a3b8; border: 1px solid rgba(255,255,255,0.12);'"
+                style="padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; width: auto; margin: 0;"
+              >
+                Tất cả ({{ printTemplates.length }})
+              </button>
+              <button
+                type="button"
+                @click="exportModalAudienceFilter = 'gui_khach'"
+                :style="exportModalAudienceFilter === 'gui_khach'
+                  ? 'background: rgba(16,185,129,0.22); color: #34d399; border: 1px solid #10b981;'
+                  : 'background: rgba(15,23,42,0.6); color: #94a3b8; border: 1px solid rgba(255,255,255,0.12);'"
+                style="padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; width: auto; margin: 0;"
+              >
+                Gửi khách ({{ customerPrintTemplates.length }})
+              </button>
+              <button
+                type="button"
+                @click="exportModalAudienceFilter = 'noi_bo'"
+                :style="exportModalAudienceFilter === 'noi_bo'
+                  ? 'background: rgba(245,158,11,0.22); color: #fbbf24; border: 1px solid #f59e0b;'
+                  : 'background: rgba(15,23,42,0.6); color: #94a3b8; border: 1px solid rgba(255,255,255,0.12);'"
+                style="padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; width: auto; margin: 0;"
+              >
+                Nội bộ ({{ internalPrintTemplates.length }})
+              </button>
+            </div>
+
             <div class="export-tpl-list-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-bottom: 12px; flex: 1; min-height: 0; overflow-y: auto; align-content: start; padding-right: 4px;">
               <div
-                v-for="pt in printTemplates"
+                v-for="pt in filteredExportPrintTemplates"
                 :key="pt.id"
                 class="export-tpl-loaded export-tpl-card-item"
                 :class="{ 'is-selected': isPrintTemplateTicked(pt.id) }"
@@ -34703,8 +34829,12 @@ onUnmounted(() => {
                   display: 'flex',
                   flexDirection: 'column',
                   cursor: 'pointer',
-                  border: isPrintTemplateTicked(pt.id) ? '2px solid #10b981' : '1px solid rgba(255,255,255,0.1)',
-                  background: isPrintTemplateTicked(pt.id) ? 'linear-gradient(135deg, rgba(16,185,129,0.16), rgba(15,23,42,0.92))' : 'rgba(15,23,42,0.6)',
+                  border: isPrintTemplateTicked(pt.id)
+                    ? (isInternalTemplate(pt) ? '2px solid #f59e0b' : '2px solid #10b981')
+                    : (isInternalTemplate(pt) ? '1px solid rgba(245,158,11,0.3)' : '1px solid rgba(255,255,255,0.1)'),
+                  background: isPrintTemplateTicked(pt.id)
+                    ? (isInternalTemplate(pt) ? 'linear-gradient(135deg, rgba(245,158,11,0.16), rgba(15,23,42,0.92))' : 'linear-gradient(135deg, rgba(16,185,129,0.16), rgba(15,23,42,0.92))')
+                    : 'rgba(15,23,42,0.6)',
                   boxShadow: isPrintTemplateTicked(pt.id) ? '0 6px 18px rgba(16,185,129,0.22)' : 'none'
                 }"
                 @click="toggleTickPrintTemplate(pt.id)"
@@ -34720,8 +34850,8 @@ onUnmounted(() => {
 
                 <!-- Nội dung chính của Mẫu In -->
                 <div class="export-tpl-card-content" style="width: 100%; min-width: 0; display: flex; flex-direction: column;">
-                  <div class="export-tpl-badges-top" style="display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 8px; gap: 6px;">
-                    <div style="display: inline-flex; align-items: center; gap: 7px;">
+                  <div class="export-tpl-badges-top" style="display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 8px; gap: 6px; flex-wrap: wrap;">
+                    <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                       <!-- Nút Tick Checkbox ở góc trái trên Card Mẫu In -->
                       <div
                         class="export-tpl-tick-box"
@@ -34731,8 +34861,14 @@ onUnmounted(() => {
                       >
                         <svg v-if="isPrintTemplateTicked(pt.id)" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
                       </div>
-                      <span style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;" :style="pt.loai_mau === 'imported_excel' ? 'background: rgba(16,185,129,0.18); color: #34d399;' : 'background: rgba(59,130,246,0.18); color: #60a5fa;'">
-                        {{ pt.loai_mau === 'imported_excel' ? 'Excel Import' : 'Web Studio' }}
+                      <span
+                        style="font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; white-space: nowrap;"
+                        :style="getExportTemplateAudienceBadge(pt).style"
+                      >
+                        {{ getExportTemplateAudienceBadge(pt).label }}
+                      </span>
+                      <span style="font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;" :style="pt.loai_mau === 'imported_excel' ? 'background: rgba(16,185,129,0.14); color: #34d399;' : 'background: rgba(59,130,246,0.16); color: #60a5fa;'">
+                        {{ pt.loai_mau === 'imported_excel' ? 'Excel' : 'Studio' }}
                       </span>
                     </div>
                     <span v-if="pt.mac_dinh" style="font-size: 10px; font-weight: 800; color: #fbbf24; background: rgba(245,158,11,0.18); padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(245,158,11,0.35);">
@@ -39709,9 +39845,16 @@ onUnmounted(() => {
                 <label class="sqfc-field-label">Chọn mẫu in để lưu cho Hợp đồng (Áp dụng Giá Hợp Đồng):</label>
                 <div class="sqfc-select-row">
                   <select v-model="saveQuoteFileConfigModal.hdTemplateId" class="sqfc-select">
-                    <option v-for="pt in printTemplates" :key="'hd-' + pt.id" :value="pt.id">
-                      {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
-                    </option>
+                    <optgroup label="Mẫu Gửi Khách (Khuyên dùng)">
+                      <option v-for="pt in customerPrintTemplates" :key="'hd-k-' + pt.id" :value="pt.id">
+                        {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                      </option>
+                    </optgroup>
+                    <optgroup v-if="internalPrintTemplates.length" label="Mẫu Nội Bộ">
+                      <option v-for="pt in internalPrintTemplates" :key="'hd-nb-' + pt.id" :value="pt.id">
+                        [Nội bộ] {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                      </option>
+                    </optgroup>
                   </select>
                   <button
                     type="button"
@@ -39722,6 +39865,12 @@ onUnmounted(() => {
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                     <span>Xem trước</span>
                   </button>
+                </div>
+                <div
+                  v-if="isTemplateIdInternal(saveQuoteFileConfigModal.hdTemplateId)"
+                  style="margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.4); color: #fbbf24; font-size: 11.5px; font-weight: 600;"
+                >
+                  Lưu ý: Bạn đang chọn mẫu Nội bộ — file xuất có thể gồm dữ liệu/chiết khấu nội bộ.
                 </div>
                 <div class="sqfc-file-preview-note">
                   <span>Tên file sẽ tạo:</span>
@@ -39796,9 +39945,16 @@ onUnmounted(() => {
                 <label class="sqfc-field-label">Chọn mẫu in để lưu cho Khách hàng (Áp dụng Giá Khách):</label>
                 <div class="sqfc-select-row">
                   <select v-model="saveQuoteFileConfigModal.khachTemplateId" class="sqfc-select">
-                    <option v-for="pt in printTemplates" :key="'khach-' + pt.id" :value="pt.id">
-                      {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
-                    </option>
+                    <optgroup label="Mẫu Gửi Khách (Khuyên dùng)">
+                      <option v-for="pt in customerPrintTemplates" :key="'khach-k-' + pt.id" :value="pt.id">
+                        {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                      </option>
+                    </optgroup>
+                    <optgroup v-if="internalPrintTemplates.length" label="Mẫu Nội Bộ">
+                      <option v-for="pt in internalPrintTemplates" :key="'khach-nb-' + pt.id" :value="pt.id">
+                        [Nội bộ] {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                      </option>
+                    </optgroup>
                   </select>
                   <button
                     type="button"
@@ -39809,6 +39965,12 @@ onUnmounted(() => {
                     <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                     <span>Xem trước</span>
                   </button>
+                </div>
+                <div
+                  v-if="isTemplateIdInternal(saveQuoteFileConfigModal.khachTemplateId)"
+                  style="margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.4); color: #fbbf24; font-size: 11.5px; font-weight: 600;"
+                >
+                  Lưu ý: Bạn đang chọn mẫu Nội bộ — file xuất có thể gồm dữ liệu/chiết khấu nội bộ.
                 </div>
                 <div class="sqfc-file-preview-note">
                   <span>Tên file sẽ tạo:</span>
@@ -39906,23 +40068,31 @@ onUnmounted(() => {
               class="export-multi-tpl-select"
               style="min-width: 240px; max-width: 380px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.5); font-weight: 700; font-size: 13px; cursor: pointer; margin: 0;"
             >
-              <option v-for="pt in printTemplates" :key="pt.id" :value="pt.id">
-                {{ isPrintTemplateTicked(pt.id) ? '[Đã chọn] ' : '' }}{{ pt.mac_dinh ? '[Mặc định] ' : '' }}{{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
-              </option>
+              <optgroup label="Mẫu Gửi Khách">
+                <option v-for="pt in customerPrintTemplates" :key="'sel-k-' + pt.id" :value="pt.id">
+                  {{ isPrintTemplateTicked(pt.id) ? '[Đã chọn] ' : '' }}{{ pt.mac_dinh ? '[Mặc định] ' : '' }}{{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                </option>
+              </optgroup>
+              <optgroup v-if="internalPrintTemplates.length" label="Mẫu Nội Bộ">
+                <option v-for="pt in internalPrintTemplates" :key="'sel-nb-' + pt.id" :value="pt.id">
+                  {{ isPrintTemplateTicked(pt.id) ? '[Đã chọn] ' : '' }}[Nội bộ] {{ pt.ten_mau }} ({{ pt.cau_hinh_trang?.kho_giay || 'A4' }} - {{ pt.cau_hinh_trang?.huong_giay === 'portrait' ? 'Dọc' : 'Ngang' }})
+                </option>
+              </optgroup>
             </select>
 
             <!-- THANH TICK CHỌN NHIỀU MẪU IN ĐỂ XUẤT CÙNG LÚC -->
             <div class="export-multi-tpl-chips">
               <span class="export-multi-chips-title">Xuất ({{ selectedPrintTemplatesList.length }}):</span>
               <div
-                v-for="pt in printTemplates"
+                v-for="pt in [...customerPrintTemplates, ...internalPrintTemplates]"
                 :key="'chip-' + pt.id"
                 class="export-multi-tpl-chip"
                 :class="{
                   'is-ticked': isPrintTemplateTicked(pt.id),
                   'is-previewing': selectedPrintTemplateId === pt.id
                 }"
-                :title="`Click ô vuông để tick/bỏ tick xuất • Click tên để xem trước ${pt.ten_mau}`"
+                :style="isInternalTemplate(pt) && !isPrintTemplateTicked(pt.id) ? 'border-color: rgba(245,158,11,0.45);' : ''"
+                :title="`[${getExportTemplateAudienceBadge(pt).label}] Click ô vuông để tick/bỏ tick xuất • Click tên để xem trước ${pt.ten_mau}`"
                 @click="selectedPrintTemplateId = pt.id"
               >
                 <span
@@ -39931,6 +40101,12 @@ onUnmounted(() => {
                   @click.stop="toggleTickPrintTemplate(pt.id)"
                 >
                   <svg v-if="isPrintTemplateTicked(pt.id)" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span
+                  v-if="isInternalTemplate(pt)"
+                  style="font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 999px; background: rgba(245,158,11,0.22); color: #fbbf24; margin-right: 3px;"
+                >
+                  NB
                 </span>
                 <span class="export-multi-chip-name">{{ pt.ten_mau }}</span>
               </div>
