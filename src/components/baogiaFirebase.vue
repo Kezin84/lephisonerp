@@ -5196,9 +5196,12 @@ const contractVersionMetaMap = computed(() => {
   const metaMap = new Map<string, ContractVersionMeta>()
   familyMap.forEach((arr, goc) => {
     arr.sort((a, b) => {
-      const ta = parseDateStr(String(a?.[21] || a?.[4] || ''))
-      const tb = parseDateStr(String(b?.[21] || b?.[4] || ''))
+      const ta = getContractSortTimestamp(a)
+      const tb = getContractSortTimestamp(b)
       if (ta !== tb) return ta - tb
+      const taNgay = parseDateStr(String(a?.[4] ?? ''))
+      const tbNgay = parseDateStr(String(b?.[4] ?? ''))
+      if (taNgay !== tbNgay) return taNgay - tbNgay
       return String(a?.[0] ?? '').localeCompare(String(b?.[0] ?? ''))
     })
     const total = arr.length
@@ -10181,14 +10184,58 @@ function mapHangHoaRow(row: any[]): HangHoa {
 }
 const IDX_TIME = 4
 
-function parseDateStr(str: string) {
+function parseDateStr(str: string): number {
   if (!str) return 0;
-  const parts = str.trim().split(' ');
-  let dPart = parts.length > 1 ? parts[1] : parts[0];
-  const dSplit = dPart.split('/');
-  if (dSplit.length === 3) {
-    const timePart = parts.length > 1 ? parts[0] : '00:00:00';
-    return new Date(`${dSplit[2]}-${dSplit[1]}-${dSplit[0]}T${timePart}`).getTime();
+  const s = String(str).trim();
+  if (!s) return 0;
+
+  if (/^\d{12,13}$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  // Hỗ trợ "HH:mm, DD/MM/YYYY", "HH:mm:ss DD/MM/YYYY", "HH:mm DD/MM/YYYY"
+  const mTimeFirst = s.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?[.,\s]+(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (mTimeFirst) {
+    const t = new Date(
+      +mTimeFirst[6],
+      +mTimeFirst[5] - 1,
+      +mTimeFirst[4],
+      +mTimeFirst[1],
+      +mTimeFirst[2],
+      +(mTimeFirst[3] || 0)
+    ).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  // Hỗ trợ "DD/MM/YYYY", "DD/MM/YYYY HH:mm", "DD/MM/YYYY, HH:mm:ss"
+  const mDateFirst = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[.,\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+  if (mDateFirst) {
+    const t = new Date(
+      +mDateFirst[3],
+      +mDateFirst[2] - 1,
+      +mDateFirst[1],
+      +(mDateFirst[4] || 0),
+      +(mDateFirst[5] || 0),
+      +(mDateFirst[6] || 0)
+    ).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  const parsed = new Date(s).getTime();
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getContractSortTimestamp(row: any): number {
+  const fromCreated = parseDateStr(String(row?.[21] ?? ''));
+  if (fromCreated > 0) return fromCreated;
+  const fromNgay = parseDateStr(String(row?.[4] ?? ''));
+  if (fromNgay > 0) return fromNgay;
+  const ma = String(row?.[0] ?? '').trim();
+  const m = ma.match(/^HD(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})?/);
+  if (m) {
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +(m[7] || 0));
+    if (Number.isFinite(t)) return t;
   }
   return 0;
 }
@@ -10203,9 +10250,13 @@ const contractsSortedDesc = computed(() => {
     }
   })
   return Array.from(uniqueMap.values()).sort((a, b) => {
-    const ta = parseDateStr(String(a?.[21] || a?.[IDX_TIME] || ''))
-    const tb = parseDateStr(String(b?.[21] || b?.[IDX_TIME] || ''))
-    return tb - ta
+    const ta = getContractSortTimestamp(a)
+    const tb = getContractSortTimestamp(b)
+    if (ta !== tb) return tb - ta
+    const taNgay = parseDateStr(String(a?.[IDX_TIME] ?? ''))
+    const tbNgay = parseDateStr(String(b?.[IDX_TIME] ?? ''))
+    if (taNgay !== tbNgay) return tbNgay - taNgay
+    return String(b?.[0] ?? '').localeCompare(String(a?.[0] ?? ''))
   })
 })
 
@@ -10263,7 +10314,7 @@ const filteredContractRowsForCards = computed(() => {
     const fromTime = loadFromDate.value ? new Date(loadFromDate.value + 'T00:00:00').getTime() : 0;
     const toTime = loadToDate.value ? new Date(loadToDate.value + 'T23:59:59').getTime() : Infinity;
     list = list.filter(r => {
-      const t = parseDateStr(String(r?.[4] ?? ''))
+      const t = parseDateStr(String(r?.[4] ?? '')) || parseDateStr(String(r?.[21] ?? ''))
       if (!t) return true;
       return t >= fromTime && t <= toTime;
     })
