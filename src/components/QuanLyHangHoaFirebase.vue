@@ -2022,19 +2022,28 @@
           </div>
         </div>
 
-        <!-- Thanh tự động cập nhật File Gốc / Trung Gian lên Cloudinary khi Import -->
+        <!-- Thanh tự động cập nhật File Gốc / Trung Gian / Calculator lên Cloudinary khi Import -->
         <div
           v-if="pendingImportVendorRef"
-          style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 18px; background: rgba(56, 189, 248, 0.1); border-bottom: 1px solid rgba(56, 189, 248, 0.3);"
+          class="imp-cloud-sync-strip"
         >
-          <label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; color: #bae6fd; font-weight: 700;">
+          <label class="imp-cloud-sync-check">
             <input
               type="checkbox"
               v-model="syncImportFileToCloudinaryRef"
+              :disabled="Boolean(pendingImportVendorRef.skipCloudUpload)"
               style="width: 16px; height: 16px; accent-color: #38bdf8; cursor: pointer;"
             />
-            <span>
-              ☁️ Đồng thời đẩy file <code>{{ pendingImportVendorRef.file?.name }}</code> lên <strong>Cloudinary</strong> làm File Gốc / Trung Gian chuẩn mới cho <strong>{{ pendingImportVendorRef.vendor?.toUpperCase() }}</strong> (Không còn bị dính giá file cũ khi đối chiếu)
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            <span v-if="pendingImportVendorRef.role === 'calc'">
+              Đồng thời đẩy file <code>{{ pendingImportVendorRef.file?.name }}</code>
+              <strong v-if="pendingImportVendorRef.calcVersion"> (v{{ pendingImportVendorRef.calcVersion }})</strong>
+              lên <strong>Cloudinary</strong> làm <strong>File Calculator đối chiếu chuẩn mới</strong> cho <strong>SOPHOS</strong>
+              <span v-if="pendingImportVendorRef.skipCloudUpload" class="imp-calc-inline-tag is-sky">Trùng bản Cloudinary — bỏ qua up lại 23MB</span>
+              <span v-else-if="pendingImportVendorRef.isOlderThanCloud" class="imp-calc-inline-tag is-amber">Cũ hơn bản đang đối chiếu (v{{ pendingImportVendorRef.cloudVersion }})</span>
+            </span>
+            <span v-else>
+              Đồng thời đẩy file <code>{{ pendingImportVendorRef.file?.name }}</code> lên <strong>Cloudinary</strong> làm File Gốc / Trung Gian chuẩn mới cho <strong>{{ pendingImportVendorRef.vendor?.toUpperCase() }}</strong> (Không còn bị dính giá file cũ khi đối chiếu)
             </span>
           </label>
         </div>
@@ -2044,6 +2053,17 @@
           v-if="importData[0]?.Ten_nha_cung_cap === 'SOPHOS'"
           class="imp-sophos-bar"
         >
+          <div v-if="importFromSophosCalcMeta" class="imp-calc-source-banner">
+            <span class="imp-calc-inline-tag is-emerald">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/></svg>
+              NGUỒN FILE CALCULATOR
+            </span>
+            <span>
+              <code>{{ importFromSophosCalcMeta.fileName }}</code>
+              <strong v-if="importFromSophosCalcMeta.version"> (v{{ importFromSophosCalcMeta.version }})</strong>
+              · Chỉ nạp <code>Don_gia</code> = MSRP (USD), <code>Gia_tieu_chuan</code> = 0 cho mã mới và bảo toàn Giá vốn cũ.
+            </span>
+          </div>
           <div class="imp-sophos-bar__top">
             <label class="imp-sophos-clear-check">
               <input
@@ -7050,24 +7070,584 @@
       </div>
     </div>
 
+    <!-- ================== MODAL 0: IMPORT & ĐỒNG BỘ TỪ FILE CALCULATOR SOPHOS ================== -->
+    <div
+      v-if="showSophosCalcImportModal"
+      class="qlhh-modal-backdrop qlhh-calc-overlay"
+      :class="{ 'theme-light-blue': uiTheme === 'light' }"
+      @click.self="!sophosCalcImportLoading && closeSophosCalcImportModal()"
+    >
+      <div
+        class="qlhh-calc-modal"
+        :class="{ 'theme-light-blue': uiTheme === 'light' }"
+      >
+        <!-- Header đồng bộ template Import Hub -->
+        <div class="qlhh-hub-head is-import-hub qlhh-calc-head">
+          <div class="qlhh-hub-head-left qlhh-calc-head-left">
+            <span class="qlhh-hub-head-ico" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8.01" y2="10"/><line x1="12" y1="10" x2="12.01" y2="10"/><line x1="16" y1="10" x2="16.01" y2="10"/><line x1="8" y1="14" x2="8.01" y2="14"/><line x1="12" y1="14" x2="12.01" y2="14"/><line x1="16" y1="14" x2="16.01" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16.01" y2="18"/></svg>
+            </span>
+            <div class="qlhh-calc-head-titles">
+              <div class="qlhh-calc-head-title-row">
+                <h2 class="qlhh-hub-title">Import &amp; Đồng Bộ từ File Calculator Sophos</h2>
+                <span v-if="sophosCalcImportDisplayMeta.version" class="qlhh-calc-head-pill is-ver tabular-nums">
+                  v{{ sophosCalcImportDisplayMeta.version }}
+                </span>
+                <span v-if="sophosCalcImportDisplayMeta.skuCount" class="qlhh-calc-head-pill tabular-nums">
+                  {{ sophosCalcImportDisplayMeta.skuCount.toLocaleString() }} SKU gốc
+                </span>
+                <span
+                  class="qlhh-calc-head-pill"
+                  :class="sophosCalcImportSession?.source === 'local' ? 'is-local' : 'is-cloud'"
+                >
+                  <svg v-if="sophosCalcImportSession?.source === 'local'" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+                  {{ sophosCalcImportSession?.source === 'local' ? 'File vừa chọn từ máy' : 'Bản Cloudinary' }}
+                </span>
+              </div>
+              <div class="qlhh-hub-sub qlhh-calc-head-sub">
+                <code class="qlhh-calc-head-file">{{ sophosCalcImportDisplayMeta.fileName }}</code>
+                <span v-if="sophosCalcImportDisplayMeta.effectiveFrom" class="tabular-nums">
+                  · Hiệu lực: {{ sophosCalcImportDisplayMeta.effectiveFrom }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="qlhh-calc-head-right">
+            <label class="qlhh-calc-head-btn" title="Chọn file calculate_sophos.xlsx khác từ máy">
+              <input
+                type="file"
+                accept=".xlsx,.xlsb,.xls"
+                style="display: none;"
+                @change="handleSophosCalcImportFileSelect"
+              />
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Chọn file Calc khác</span>
+            </label>
+            <button
+              type="button"
+              class="qlhh-hub-close"
+              :disabled="sophosCalcImportLoading"
+              @click="closeSophosCalcImportModal"
+              aria-label="Đóng"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode Tabs + Live Stats & Selection Toolbar -->
+        <div class="qlhh-hub-tabs qlhh-calc-tabs-bar" role="tablist">
+          <div class="qlhh-calc-tabs-left">
+            <button
+              type="button"
+              class="qlhh-hub-tab"
+              :class="{ active: sophosCalcImportTab === 'import' }"
+              @click="sophosCalcImportTab = 'import'"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+              <span>Lọc &amp; Import mã mới vào DB</span>
+              <span class="hub-tab-count tabular-nums">{{ sophosCalcQueryResult.newCount.toLocaleString() }} mã mới</span>
+            </button>
+            <button
+              type="button"
+              class="qlhh-hub-tab"
+              :class="{ active: sophosCalcImportTab === 'sync_db' }"
+              @click="sophosCalcImportTab = 'sync_db'"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Đồng bộ giá mã Sophos đã có</span>
+              <span
+                class="hub-tab-count tabular-nums"
+                :class="{ 'is-amber': sophosCalcDbQuickSummary.needSync > 0 }"
+              >
+                {{ sophosCalcDbQuickSummary.needSync }} cần đồng bộ
+              </span>
+            </button>
+          </div>
+
+          <div v-if="sophosCalcImportTab === 'import' && !sophosCalcImportLoading" class="qlhh-calc-tabs-right">
+            <div class="qlhh-calc-stats-inline tabular-nums">
+              <span>Khớp: <strong>{{ sophosCalcQueryResult.totalMatched.toLocaleString() }}</strong></span>
+              <span class="sep">·</span>
+              <span class="is-emerald">Mới: <strong>{{ sophosCalcQueryResult.newCount.toLocaleString() }}</strong></span>
+              <span class="sep">·</span>
+              <span class="is-sky">Đã có: <strong>{{ sophosCalcQueryResult.existingCount.toLocaleString() }}</strong></span>
+              <span class="sep">·</span>
+              <span class="is-amber">Đang chọn: <strong>{{ sophosCalcSelectedSkus.size.toLocaleString() }}</strong></span>
+            </div>
+            <div class="qlhh-calc-select-acts">
+              <button
+                type="button"
+                class="qlhh-ghost-btn is-xs is-sky-tint"
+                :disabled="!sophosCalcQueryResult.rows.length"
+                @click="selectAllSophosCalcFilteredRows(true)"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span>Chọn tất cả ({{ sophosCalcQueryResult.rows.length.toLocaleString() }})</span>
+              </button>
+              <button
+                type="button"
+                class="qlhh-ghost-btn is-xs"
+                :disabled="sophosCalcSelectedSkus.size === 0"
+                @click="clearSophosCalcSelectedRows"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                <span>Bỏ chọn ({{ sophosCalcSelectedSkus.size }})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Loading state -->
+        <div v-if="sophosCalcImportLoading" class="qlhh-calc-loading-box">
+          <svg class="qlhh-calc-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+          <span>Đang đọc &amp; lập chỉ mục dữ liệu File Calculator Sophos...</span>
+        </div>
+
+        <!-- TAB 1: LỌC & IMPORT MÃ MỚI -->
+        <div v-else-if="sophosCalcImportTab === 'import'" class="qlhh-calc-body">
+          <!-- Preset Chips -->
+          <div class="qlhh-calc-presets">
+            <span class="qlhh-calc-presets__lbl">Nhóm nhanh:</span>
+            <button
+              v-for="preset in SOPHOS_CALC_QUICK_PRESETS"
+              :key="preset.key"
+              type="button"
+              class="qlhh-calc-preset-chip"
+              :class="{ active: sophosCalcImportFilters.family === preset.family }"
+              @click="applySophosCalcQuickPreset(preset.family)"
+            >
+              <svg v-if="preset.icon === 'firewall'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+              <svg v-else-if="preset.icon === 'shield'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <svg v-else-if="preset.icon === 'eye'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg v-else-if="preset.icon === 'zap'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <svg v-else-if="preset.icon === 'globe'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <svg v-else-if="preset.icon === 'briefcase'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+              <svg v-else-if="preset.icon === 'mail'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+              <svg v-else-if="preset.icon === 'switches'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="6" rx="2"/><rect x="2" y="14" width="20" height="6" rx="2"/><line x1="6" y1="7" x2="6.01" y2="7"/><line x1="6" y1="17" x2="6.01" y2="17"/></svg>
+              <svg v-else-if="preset.icon === 'wifi'" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+              <svg v-else width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span>{{ preset.label }}</span>
+            </button>
+          </div>
+
+          <!-- Unified Compact Filter Panel -->
+          <div class="qlhh-calc-filter-panel">
+            <div class="qlhh-calc-filter-grid">
+              <div class="qlhh-calc-field">
+                <label>Nhóm sản phẩm (Family)</label>
+                <select v-model="sophosCalcImportFilters.family" class="qlhh-calc-select" @change="sophosCalcImportFilters.productLine = ''">
+                  <option value="">Tất cả Family ({{ sophosCalcImportCatalog?.families?.length || 0 }})</option>
+                  <option
+                    v-for="f in (sophosCalcImportCatalog?.families || [])"
+                    :key="f.key"
+                    :value="f.key"
+                  >
+                    {{ f.label }} ({{ f.productCount }})
+                  </option>
+                </select>
+              </div>
+
+              <div class="qlhh-calc-field">
+                <label>Dòng / Model (Product Line)</label>
+                <select
+                  v-model="sophosCalcImportFilters.productLine"
+                  class="qlhh-calc-select"
+                  :disabled="!sophosCalcAvailableLines.length"
+                >
+                  <option value="">
+                    {{ sophosCalcAvailableLines.length ? `Tất cả dòng (${sophosCalcAvailableLines.length})` : 'Không có dòng phụ' }}
+                  </option>
+                  <option v-for="ln in sophosCalcAvailableLines" :key="ln.key" :value="ln.key">
+                    {{ ln.label }}
+                  </option>
+                </select>
+              </div>
+
+              <div class="qlhh-calc-field qlhh-calc-field--search">
+                <label>Tìm SKU / Model / Tên / Volume</label>
+                <div class="qlhh-calc-search-wrap">
+                  <svg class="qlhh-calc-search-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input
+                    v-model="sophosCalcImportFilters.search"
+                    type="text"
+                    class="qlhh-calc-input is-with-ico"
+                    placeholder="VD: XGS 2300, Xstream Plus, Intercept X, 10-24..."
+                  />
+                </div>
+              </div>
+
+              <div class="qlhh-calc-field">
+                <label>Ổ cắm / Biến thể (Plug)</label>
+                <select v-model="sophosCalcImportFilters.plugMode" class="qlhh-calc-select">
+                  <option value="eu_std">Chuẩn 1 vùng (Standard + EU/EK/ES)</option>
+                  <option value="us_std">Chuẩn US (Standard + US)</option>
+                  <option value="au_std">Chuẩn AU (Standard + AU)</option>
+                  <option value="std_only">Chỉ Standard (AA / NP / MR)</option>
+                  <option value="all">Tất cả vùng ổ cắm</option>
+                </select>
+              </div>
+
+              <div class="qlhh-calc-field">
+                <label>Trạng thái trong DB</label>
+                <select v-model="sophosCalcImportFilters.dbStatus" class="qlhh-calc-select">
+                  <option value="new_only">Chỉ mã CHƯA có trong DB</option>
+                  <option value="all">Tất cả mã khớp bộ lọc</option>
+                  <option value="existing_only">Chỉ mã ĐÃ có trong DB</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Row 2: Multi-toggle chips + inline price rule -->
+            <div class="qlhh-calc-chips-bar">
+              <div class="qlhh-calc-chip-group">
+                <span class="qlhh-calc-chip-group__lbl">Sector:</span>
+                <button
+                  v-for="s in SOPHOS_CALC_SECTOR_OPTS"
+                  :key="s.code"
+                  type="button"
+                  class="qlhh-calc-toggle-chip"
+                  :class="{ active: sophosCalcImportFilters.sectors.includes(s.code) }"
+                  @click="toggleSophosCalcArrayFilter('sectors', s.code)"
+                >
+                  {{ s.label }}
+                </button>
+              </div>
+
+              <span class="qlhh-calc-bar-div"></span>
+
+              <div class="qlhh-calc-chip-group">
+                <span class="qlhh-calc-chip-group__lbl">Giao dịch:</span>
+                <button
+                  v-for="tx in SOPHOS_CALC_TX_OPTS"
+                  :key="tx.code"
+                  type="button"
+                  class="qlhh-calc-toggle-chip"
+                  :class="{ active: sophosCalcImportFilters.txCodes.includes(tx.code) }"
+                  @click="toggleSophosCalcArrayFilter('txCodes', tx.code)"
+                >
+                  {{ tx.label }}
+                </button>
+              </div>
+
+              <span class="qlhh-calc-bar-div"></span>
+
+              <div class="qlhh-calc-chip-group">
+                <span class="qlhh-calc-chip-group__lbl">Kỳ hạn:</span>
+                <button
+                  v-for="tm in SOPHOS_CALC_TERM_OPTS"
+                  :key="tm.code"
+                  type="button"
+                  class="qlhh-calc-toggle-chip tabular-nums"
+                  :class="{ active: sophosCalcImportFilters.terms.includes(tm.code) }"
+                  @click="toggleSophosCalcArrayFilter('terms', tm.code)"
+                >
+                  {{ tm.label }}
+                </button>
+                <button
+                  type="button"
+                  class="qlhh-calc-toggle-chip"
+                  :class="{ active: sophosCalcImportFilters.terms.length === 0 }"
+                  @click="sophosCalcImportFilters.terms = sophosCalcImportFilters.terms.length === 0 ? ['00', '12', '24', '36'] : []"
+                >
+                  Tất cả (1–60M)
+                </button>
+              </div>
+
+              <label class="qlhh-calc-cu-check">
+                <input type="checkbox" v-model="sophosCalcImportFilters.includeCompetitiveUpgrade" />
+                <span>Kèm CU</span>
+              </label>
+
+              <div class="qlhh-calc-rule-pill" title="Chỉ nạp Don_gia = MSRP (USD). Trường Gia_tieu_chuan (Giá vốn) để 0 cho mã mới và bảo toàn nguyên Giá vốn cũ nếu mã đã tồn tại trong DB.">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                <span>Chỉ nạp <code>Don_gia</code> = MSRP (USD) · Bảo toàn Giá vốn</span>
+              </div>
+
+              <span v-if="sophosCalcQueryResult.truncated" class="qlhh-calc-badge is-amber">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                Giới hạn 3.000 dòng đầu — lọc thêm Model/Kỳ hạn
+              </span>
+            </div>
+          </div>
+
+          <!-- Spacious Table -->
+          <div class="qlhh-calc-table-wrap">
+            <table class="qlhh-calc-table">
+              <thead>
+                <tr>
+                  <th style="width: 42px; text-align: center;">
+                    <input
+                      type="checkbox"
+                      :checked="allVisibleSophosCalcSelected"
+                      :disabled="!sophosCalcQueryResult.rows.length"
+                      @change="selectAllSophosCalcFilteredRows($event.target.checked)"
+                    />
+                  </th>
+                  <th style="text-align: left; width: 175px;">SKU (Mã hàng)</th>
+                  <th style="text-align: left; min-width: 280px;">Tên sản phẩm (Description)</th>
+                  <th style="text-align: left; width: 210px;">Danh mục</th>
+                  <th style="text-align: center; width: 96px;">Kỳ hạn</th>
+                  <th style="text-align: left; width: 145px;">Volume</th>
+                  <th style="text-align: center; width: 135px;">Loại · Vùng</th>
+                  <th style="text-align: right; width: 130px;">Đơn giá (MSRP)</th>
+                  <th style="text-align: center; width: 135px;">Trạng thái DB</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="!sophosCalcQueryResult.rows.length">
+                  <td colspan="9" class="qlhh-calc-empty-cell">
+                    Không có mã SKU nào khớp bộ lọc hiện tại. Hãy đổi Nhóm sản phẩm, bật thêm Kỳ hạn / Renewal hoặc chuyển Trạng thái DB sang <strong>Tất cả</strong>.
+                  </td>
+                </tr>
+                <tr
+                  v-for="row in displayedSophosCalcRows"
+                  :key="row.sku"
+                  class="qlhh-calc-row"
+                  :class="{ 'is-selected': sophosCalcSelectedSkus.has(row.sku) }"
+                  @click="toggleSophosCalcSkuSelection(row.sku)"
+                >
+                  <td style="text-align: center;" @click.stop>
+                    <input
+                      type="checkbox"
+                      :checked="sophosCalcSelectedSkus.has(row.sku)"
+                      @change="toggleSophosCalcSkuSelection(row.sku)"
+                    />
+                  </td>
+                  <td>
+                    <code class="qlhh-calc-sku-code tabular-nums">{{ row.sku }}</code>
+                    <div v-if="row.pc" class="qlhh-calc-sub-txt">{{ row.pc }}</div>
+                  </td>
+                  <td>
+                    <div class="qlhh-calc-desc">{{ row.desc }}</div>
+                    <div class="qlhh-calc-sub-txt">{{ row.familyLabel }}<template v-if="row.productLineLabel"> · {{ row.productLineLabel }}</template></div>
+                  </td>
+                  <td>
+                    <span class="qlhh-calc-cat-pill">{{ row.danhMuc }}</span>
+                  </td>
+                  <td style="text-align: center;" class="tabular-nums qlhh-calc-cell-muted">
+                    {{ row.licenseDuration || '—' }}
+                  </td>
+                  <td class="tabular-nums qlhh-calc-cell-strong">
+                    {{ row.volume || '—' }}
+                  </td>
+                  <td style="text-align: center;">
+                    <span class="qlhh-calc-mini-tag" :class="row.txCode === 'R' ? 'is-amber' : (row.isHardware ? 'is-sky' : 'is-emerald')">
+                      {{ row.txLabel }}
+                    </span>
+                    <span class="qlhh-calc-mini-tag is-slate">{{ row.sectorLabel }}</span>
+                    <span v-if="row.specCode && row.specCode !== 'AA'" class="qlhh-calc-mini-tag is-violet">{{ row.specCode }}</span>
+                  </td>
+                  <td style="text-align: right;" class="qlhh-calc-price tabular-nums">
+                    {{ formatUsdPrice(row.msrp) }}
+                  </td>
+                  <td style="text-align: center;">
+                    <span v-if="!row.existsInDb" class="qlhh-calc-badge is-emerald">Mã mới</span>
+                    <div v-else class="qlhh-calc-db-cell">
+                      <span class="qlhh-calc-badge is-sky">Đã có DB</span>
+                      <div v-if="row.dbOldPrice !== null" class="qlhh-calc-sub-txt tabular-nums">
+                        Cũ: {{ formatUsdPrice(row.dbOldPrice) }}
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div v-if="sophosCalcQueryResult.rows.length > sophosCalcDisplayLimit" class="qlhh-calc-loadmore-wrap">
+              <button
+                type="button"
+                class="qlhh-ghost-btn is-sm is-sky-tint"
+                @click="sophosCalcDisplayLimit += 200"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                <span>Xem thêm 200 dòng (đang hiện {{ displayedSophosCalcRows.length }} / {{ sophosCalcQueryResult.rows.length.toLocaleString() }})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: ĐỒNG BỘ GIÁ MÃ CŨ TRONG DB -->
+        <div v-else class="qlhh-calc-body">
+          <div class="qlhh-calc-kpi-grid">
+            <div class="qlhh-calc-kpi-card is-slate">
+              <div class="qlhh-calc-kpi-label">Tổng hàng Sophos (DB)</div>
+              <div class="qlhh-calc-kpi-val tabular-nums">{{ sophosCalcDbQuickSummary.total }}</div>
+              <div class="qlhh-calc-kpi-sub">Quét toàn bộ node <code>hang_hoa</code></div>
+            </div>
+            <div class="qlhh-calc-kpi-card is-amber">
+              <div class="qlhh-calc-kpi-label">Cần đồng bộ</div>
+              <div class="qlhh-calc-kpi-val tabular-nums">{{ sophosCalcDbQuickSummary.needSync }}</div>
+              <div class="qlhh-calc-kpi-sub">Lệch giá: {{ sophosCalcDbQuickSummary.priceDiff }} · Đổi SKU: {{ sophosCalcDbQuickSummary.skuDiff }}</div>
+            </div>
+            <div class="qlhh-calc-kpi-card is-emerald">
+              <div class="qlhh-calc-kpi-label">Đã khớp giá</div>
+              <div class="qlhh-calc-kpi-val tabular-nums">{{ sophosCalcDbQuickSummary.matched }}</div>
+              <div class="qlhh-calc-kpi-sub">Đúng 100% MSRP File Calculator này</div>
+            </div>
+            <div class="qlhh-calc-kpi-card is-rose">
+              <div class="qlhh-calc-kpi-label">Chưa tìm thấy mã Calc</div>
+              <div class="qlhh-calc-kpi-val tabular-nums">{{ sophosCalcDbQuickSummary.notFound }}</div>
+              <div class="qlhh-calc-kpi-sub">Mã EOL cũ hoặc hàng tự tạo ngoài bảng giá</div>
+            </div>
+          </div>
+
+          <div class="qlhh-calc-sync-card">
+            <div class="qlhh-calc-sync-card__text">
+              <h3>Đồng bộ giá MSRP &amp; SKU 2026 cho toàn bộ hàng Sophos hiện có trong kho</h3>
+              <p>
+                Đối chiếu toàn bộ <strong>{{ sophosCalcDbQuickSummary.total }}</strong> mặt hàng Sophos đang lưu trên Firebase với
+                <code>{{ sophosCalcImportDisplayMeta.fileName }}</code>
+                <strong v-if="sophosCalcImportDisplayMeta.version"> (v{{ sophosCalcImportDisplayMeta.version }})</strong>.
+                Giữ nguyên mô tả báo giá tiếng Việt, tên hàng báo giá và Giá vốn riêng của từng mặt hàng.
+              </p>
+              <p v-if="sophosCalcImportSession?.source === 'local' && sophosCalcImportSyncToCloud && !sophosCalcImportSession.uploadedToCloud && !sophosCalcImportSession.isSameAsCloud" class="qlhh-calc-sync-card__cloud">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px; margin-right: 5px;"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+                Khi bạn xác nhận Đồng bộ trong bảng chi tiết, file Calculator mới này sẽ được <strong>tự động cập nhật lên Cloudinary</strong> làm file đối chiếu chuẩn (không phải up lại 2 lần).
+              </p>
+            </div>
+            <div class="qlhh-calc-sync-card__acts">
+              <button
+                type="button"
+                class="qlhh-btn-primary is-sm"
+                @click="proceedFromCalcModalToDbSync"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                <span>Mở bảng chi tiết &amp; Đồng bộ ({{ sophosCalcDbQuickSummary.needSync }} mã)</span>
+              </button>
+              <button
+                type="button"
+                class="qlhh-ghost-btn is-sm"
+                @click="sophosCalcImportTab = 'import'"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                <span>Chuyển sang Lọc &amp; Import mã mới</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky Footer -->
+        <div class="qlhh-calc-foot">
+          <div class="qlhh-calc-foot__left">
+            <div class="qlhh-calc-foot__info tabular-nums">
+              <template v-if="sophosCalcImportTab === 'import'">
+                <span>
+                  Đã chọn <strong>{{ sophosCalcSelectedSkus.size.toLocaleString() }}</strong> mã SKU · chỉ nạp <code>Don_gia</code> = MSRP
+                </span>
+              </template>
+              <template v-else>
+                <span>Giữ nguyên mô tả báo giá &amp; Giá vốn riêng của các mã Sophos đã có.</span>
+              </template>
+            </div>
+
+            <!-- Toggle cập nhật File Đối Chiếu (chỉ hiện khi chọn file mới từ máy & khác bản hiện tại) -->
+            <label
+              v-if="sophosCalcImportSession?.source === 'local' && !sophosCalcImportSession.uploadedToCloud && !sophosCalcImportSession.isSameAsCloud"
+              class="qlhh-calc-foot-sync"
+              :class="{
+                'is-active': sophosCalcImportSyncToCloud && !sophosCalcImportSession.isOlderThanCloud,
+                'is-warn-active': sophosCalcImportSyncToCloud && sophosCalcImportSession.isOlderThanCloud
+              }"
+              title="Chỉ thực hiện tải lên Cloudinary khi bạn xác nhận Lưu / Đồng bộ ở bước tiếp theo"
+            >
+              <input
+                type="checkbox"
+                v-model="sophosCalcImportSyncToCloud"
+                class="qlhh-calc-switch__input"
+              />
+              <span class="qlhh-calc-switch__track" aria-hidden="true">
+                <span class="qlhh-calc-switch__thumb"></span>
+              </span>
+              <span class="qlhh-calc-foot-sync__text">
+                <strong>{{ sophosCalcImportSession.isOlderThanCloud ? 'Ghi đè file đối chiếu' : 'Cập nhật file đối chiếu' }}</strong>
+                <span
+                  v-if="sophosCalcImportSession.isOlderThanCloud && sophosCalcImportSyncToCloud"
+                  class="qlhh-calc-badge is-amber tabular-nums"
+                >
+                  <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  Sẽ ghi đè bản mới hơn (v{{ sophosCalcImportSession.cloudVersion }})
+                </span>
+                <span
+                  v-else-if="sophosCalcImportSession.isOlderThanCloud"
+                  class="qlhh-calc-foot-sync__hint tabular-nums"
+                >
+                  Đang giữ bản mới hơn (v{{ sophosCalcImportSession.cloudVersion }})
+                </span>
+                <span
+                  v-else-if="sophosCalcImportSession.version"
+                  class="qlhh-calc-badge is-sky tabular-nums"
+                >
+                  <template v-if="sophosCalcImportSession.cloudVersion">v{{ sophosCalcImportSession.cloudVersion }} → </template>v{{ sophosCalcImportSession.version }}
+                </span>
+              </span>
+            </label>
+
+            <span
+              v-else-if="sophosCalcImportSession?.source === 'local' && sophosCalcImportSession.uploadedToCloud"
+              class="qlhh-calc-badge is-emerald"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              Đã cập nhật file đối chiếu
+            </span>
+          </div>
+
+          <div class="qlhh-calc-foot__btns">
+            <button
+              type="button"
+              class="qlhh-ghost-btn is-sm"
+              @click="closeSophosCalcImportModal"
+            >
+              Đóng
+            </button>
+            <button
+              v-if="sophosCalcImportTab === 'import'"
+              type="button"
+              class="qlhh-calc-cta-btn"
+              :disabled="sophosCalcSelectedSkus.size === 0"
+              @click="proceedSophosCalcSelectionToImportPreview"
+            >
+              <span>Tiếp tục xem trước &amp; Import ({{ sophosCalcSelectedSkus.size.toLocaleString() }} mã)</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+            <button
+              v-else
+              type="button"
+              class="qlhh-calc-cta-btn"
+              @click="proceedFromCalcModalToDbSync"
+            >
+              <span>Mở bảng Đồng bộ ListPrice ({{ sophosCalcDbQuickSummary.needSync }})</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- ================== MODAL 1: ĐỒNG BỘ LISTPRICE HÀNG SOPHOS (DB) THEO FILE CALCULATOR ================== -->
-    <div v-if="showSophosDbSyncModal" class="import-overlay" style="z-index: 10255;" @click.self="!syncingSophosDbFromCalc && (showSophosDbSyncModal = false)">
-      <div class="import-modal sophos-sync-modal" style="max-width: 1320px; width: 96vw; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden;">
+    <div v-if="showSophosDbSyncModal" class="import-overlay" style="z-index: 10255;" @click.self="!syncingSophosDbFromCalc && closeSophosDbSyncModal()">
+      <div class="import-modal sophos-sync-modal" style="max-width: 1420px; width: 97vw; max-height: 94vh; display: flex; flex-direction: column; overflow: hidden;">
         <!-- Header -->
         <div class="import-modal__header" style="padding: 14px 20px; border-bottom: 1px solid rgba(148,163,184,0.18);">
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
             <span class="sophos-sync-pill sophos-sync-pill--db">
-              🔄 ĐỒNG BỘ LISTPRICE DB
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -2px; margin-right: 4px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              ĐỒNG BỘ LISTPRICE DB
             </span>
             <h2 class="import-modal__title" style="margin: 0; font-size: 16px;">
               Đồng Bộ List Price Hàng Sophos Theo File Calculator
-              <code style="margin-left: 6px; font-size: 12.5px; color: #5eead4;">{{ vendorRefFilesMeta.sophos?.calc_file_name || 'calculate_sophos.xlsx' }}</code>
+              <code style="margin-left: 6px; font-size: 12.5px; color: #5eead4;">{{ activeSophosDbSyncCalcMeta.fileName }}</code>
             </h2>
-            <span v-if="vendorRefFilesMeta.sophos?.calc_version" class="sophos-sync-ver-badge">
-              v{{ vendorRefFilesMeta.sophos.calc_version }}
+            <span v-if="activeSophosDbSyncCalcMeta.version" class="sophos-sync-ver-badge tabular-nums">
+              v{{ activeSophosDbSyncCalcMeta.version }}
             </span>
-            <span v-if="vendorRefFilesMeta.sophos?.calc_effective_from" style="font-size: 11.5px; color: #94a3b8;">
-              • Hiệu lực: <strong style="color: #cbd5e1;">{{ vendorRefFilesMeta.sophos.calc_effective_from }}</strong>
+            <span v-if="activeSophosDbSyncCalcMeta.isLocalPending" class="imp-calc-inline-tag is-amber">
+              File mới từ máy (chưa đẩy Cloudinary)
+            </span>
+            <span v-if="activeSophosDbSyncCalcMeta.effectiveFrom" style="font-size: 11.5px; color: #94a3b8;">
+              • Hiệu lực: <strong style="color: #cbd5e1;">{{ activeSophosDbSyncCalcMeta.effectiveFrom }}</strong>
             </span>
           </div>
           <div style="display: flex; align-items: center; gap: 8px;">
@@ -7079,9 +7659,38 @@
               @click="refreshSophosDbSyncModal"
               title="Quét lại dữ liệu mới nhất từ Database và File Calculator"
             >
-              ↻ Làm mới
+              Làm mới
             </button>
-            <button type="button" class="import-modal__close" :disabled="syncingSophosDbFromCalc" @click="showSophosDbSyncModal = false">✕</button>
+            <button type="button" class="import-modal__close" :disabled="syncingSophosDbFromCalc" @click="closeSophosDbSyncModal">✕</button>
+          </div>
+        </div>
+
+        <!-- Cloud Sync Strip khi đang đồng bộ từ File Calculator mới chọn ở máy -->
+        <div
+          v-if="sophosDbSyncPendingLocalCalc && !sophosDbSyncPendingLocalCalc.uploadedToCloud"
+          class="imp-cloud-sync-strip"
+        >
+          <div style="display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0;">
+            <label class="imp-cloud-sync-check">
+              <input
+                type="checkbox"
+                v-model="sophosCalcImportSyncToCloud"
+                :disabled="sophosDbSyncPendingLocalCalc.isSameAsCloud"
+                style="width: 16px; height: 16px; accent-color: #38bdf8; cursor: pointer;"
+              />
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>
+              <span>
+                Đồng thời cập nhật <code>{{ sophosDbSyncPendingLocalCalc.file?.name }}</code>
+                <strong v-if="sophosDbSyncPendingLocalCalc.version"> (v{{ sophosDbSyncPendingLocalCalc.version }})</strong>
+                làm <strong>File Calculator đối chiếu chuẩn trên Cloudinary</strong> khi bấm Đồng bộ vào DB
+              </span>
+            </label>
+            <div v-if="sophosDbSyncPendingLocalCalc.isSameAsCloud" style="padding-left: 24px;">
+              <span class="imp-calc-inline-tag is-sky">Trùng bản hiện có trên Cloudinary — tự bỏ qua upload lại 23MB</span>
+            </div>
+            <div v-else-if="sophosDbSyncPendingLocalCalc.isOlderThanCloud" style="padding-left: 24px;">
+              <span class="imp-calc-inline-tag is-amber">Cũ hơn bản đang đối chiếu (v{{ sophosDbSyncPendingLocalCalc.cloudVersion }})</span>
+            </div>
           </div>
         </div>
 
@@ -7205,7 +7814,7 @@
 
           <!-- Rule Banner -->
           <div class="sophos-sync-rule-note">
-            <span>💡 <strong>Quy tắc bảo toàn Giá vốn:</strong> Cột <code>Don_gia</code> cập nhật theo Giá mới (MSRP). Trường <code>Gia_tieu_chuan</code> chỉ cập nhật theo Giá mới nếu trước đó đang bằng List Price cũ (hoặc = 0); nếu mặt hàng đã có Giá vốn riêng sẽ được giữ nguyên.</span>
+            <span>💡 <strong>Quy tắc bảo toàn Giá vốn:</strong> Cột <code>Don_gia</code> cập nhật theo Giá mới (MSRP). Trường <code>Gia_tieu_chuan</code> chỉ cập nhật theo Giá mới nếu trước đó đang bằng đúng List Price cũ (&gt; 0); các mã có Giá vốn riêng hoặc chưa đặt Giá vốn (= 0) sẽ được giữ nguyên.</span>
           </div>
 
           <!-- Loading state -->
@@ -7979,14 +8588,22 @@
               <div class="hub-sec-head">
                 <div>
                   <h4>Import &amp; Chuẩn hóa Danh mục Sophos</h4>
-                  <p>Nạp dữ liệu từ <code>file_trung_gian_SOPHOS.xlsx</code> hoặc chuẩn hóa theo <code>SKU_List</code></p>
+                  <p>Nạp dữ liệu từ <code>calculate_sophos.xlsx</code>, <code>file_trung_gian_SOPHOS.xlsx</code> hoặc chuẩn hóa theo <code>SKU_List</code></p>
                 </div>
                 <div class="hub-sec-actions">
                   <label class="qlhh-btn-primary is-sm" style="cursor: pointer;">
-                    <input type="file" accept=".xlsx,.xlsb" style="display: none" @change="handleFileUpload" />
+                    <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleFileUpload" />
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Import Sophos</span>
                   </label>
+                  <button
+                    type="button"
+                    class="qlhh-ghost-btn is-sm is-emerald-tint"
+                    @click="showImportHubModal = false; openSophosCalcImportFromCloud('import')"
+                    title="Lọc chọn &amp; Import mã mới hoặc Đồng bộ giá từ File Calculator Sophos hiện có trên Cloudinary"
+                  >
+                    <span>Import từ Calculator</span>
+                  </button>
                   <a
                     href="/template_excel/file_trung_gian_SOPHOS.xlsx"
                     download="file_trung_gian_SOPHOS.xlsx"
@@ -8005,6 +8622,36 @@
                     <span>Chuẩn hóa DB Sophos (SKU)</span>
                   </button>
                 </div>
+              </div>
+
+              <div class="hub-file-slot-row">
+                <span class="hub-slot-label">File Calculator hiện tại:</span>
+                <template v-if="getVendorCompareFileMeta('sophos', 'calc')">
+                  <a
+                    :href="getVendorOfficeViewUrl(getVendorCompareFileMeta('sophos', 'calc'))"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="hub-file-link"
+                    @click="handleOpenVendorOfficeView($event, 'sophos', 'calc', getVendorCompareFileMeta('sophos', 'calc'))"
+                  >
+                    {{ getVendorCompareFileMeta('sophos', 'calc').name }}
+                  </a>
+                  <span
+                    v-if="getVendorCompareFileMeta('sophos', 'calc')?.version"
+                    class="sophos-sync-ver-badge tabular-nums"
+                  >
+                    v{{ getVendorCompareFileMeta('sophos', 'calc').version }}
+                  </span>
+                  <span class="hub-file-time tabular-nums">{{ formatRefTimestamp(getVendorCompareFileMeta('sophos', 'calc').updatedAt) }}</span>
+                  <button
+                    type="button"
+                    class="vendor-file-download-btn"
+                    @click.stop.prevent="showImportHubModal = false; openSophosCalcImportFromCloud('sync_db')"
+                  >
+                    Đồng bộ giá DB
+                  </button>
+                </template>
+                <span v-else class="hub-file-empty">Chưa có — chọn trực tiếp file calculate_sophos.xlsx ở nút Import Sophos</span>
               </div>
 
               <div class="hub-file-slot-row">
@@ -8301,6 +8948,14 @@
                       @click="showCompareHubModal = false; openSophosDbListPriceSyncModal()"
                     >
                       Đồng bộ ListPrice (DB)
+                    </button>
+                    <button
+                      type="button"
+                      class="qlhh-ghost-btn is-xs is-sky-tint"
+                      @click="showCompareHubModal = false; openSophosCalcImportFromCloud('import')"
+                      title="Lọc chọn &amp; Import thêm mã sản phẩm mới từ File Calculator vào kho hàng hóa"
+                    >
+                      Import mã mới (Calc)
                     </button>
                   </div>
                 </div>
@@ -9645,12 +10300,15 @@ import {
 } from '../utils/vendorRefCloudinary'
 import {
   buildPopulatedSophosCalcViewOfficeWorkbook,
+  buildSophosCalcImportCatalogIndex,
+  compareSophosCalcVersionStrings,
   evaluateFirewallCalculator,
   evaluateProductCalculator,
   extractValidatedEmbeddedCalcSku,
   extractVolumeRangeFromSophosItem,
   inferSophosCalculatorContext,
   overlayCalculatedSheetAoa,
+  querySophosCalcImportRows,
   resolvePartnerUnitCost,
   resolveSheetContextForWorkbook
 } from '../utils/sophosCalculatorEngine'
@@ -11161,6 +11819,7 @@ const openSophosStandardizedReimportModal = async (mode = 'bom') => {
     importDisplayLimit.value = 150
     clearOldSophosBeforeImport.value = true
     pendingImportVendorRef.value = null
+    importFromSophosCalcMeta.value = null
     activeImportSheet.value = [...new Set(products.map(p => p.Sheet_name).filter(Boolean))][0] || ''
     asyncResultModal.value.show = false
     showImportModal.value = true
@@ -11175,16 +11834,32 @@ const handleFileUpload = async (e) => {
   if (!file) return
 
   showAsyncLoading('Đang đọc file Excel Sophos...', `File: ${file.name}`)
-  await loadSophosRefData()
-  const refObj = sophosRefData.value || {}
-  const gocMap = refObj.gocSkus || {}
-
   const reader = new FileReader()
   reader.onload = (evt) => {
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
-        const data = evt.target.result
-        const workbook = XLSX.read(data, { type: 'array', cellStyles: true, cellHTML: true })
+        const rawBytes = new Uint8Array(evt.target.result)
+        const isLargeOrCalcNamed = rawBytes.byteLength > 5 * 1024 * 1024 || /calc/i.test(file.name)
+        let workbook = XLSX.read(
+          rawBytes,
+          isLargeOrCalcNamed ? { type: 'array' } : { type: 'array', cellStyles: true, cellHTML: true }
+        )
+
+        // Trường hợp 0: Người dùng chọn trực tiếp File Calculator Sophos (calculate_sophos.xlsx có sheet MSRPs&BuyCost)
+        const hasMsrpCalcSheet = workbook.SheetNames.some(n => n.trim().toLowerCase() === 'msrps&buycost')
+        if (hasMsrpCalcSheet && !workbook.SheetNames.includes('SKU_Tab')) {
+          await openSophosCalcImportFromLocalFile(file, workbook, rawBytes)
+          return
+        }
+
+        // Nếu không phải Calculator / SKU_Tab mà đọc nhanh không có style trước đó -> đọc lại có style để giữ Rich HTML cho File Trung Gian
+        if (isLargeOrCalcNamed && !workbook.SheetNames.includes('SKU_Tab')) {
+          workbook = XLSX.read(rawBytes, { type: 'array', cellStyles: true, cellHTML: true })
+        }
+
+        await loadSophosRefData().catch(() => null)
+        const refObj = sophosRefData.value || {}
+        const gocMap = refObj.gocSkus || {}
         const products = []
         const seenSkus = new Set()
 
@@ -11483,6 +12158,7 @@ const handleFileUpload = async (e) => {
         asyncResultModal.value.show = false
         if (products.length > 0) {
           lastPurchaseUploadMeta.value = null
+          importFromSophosCalcMeta.value = null
           pendingImportVendorRef.value = { vendor: 'sophos', file, workbook, uploadedAt: new Date().toISOString() }
           syncImportFileToCloudinaryRef.value = true
           pendingImportUploadPromise = uploadAndPersistVendorRefWorkbook('sophos', file, workbook, 'import').catch(err => {
@@ -11839,6 +12515,7 @@ const handleKasperskyUpload = (e) => {
           })
 
           lastPurchaseUploadMeta.value = null
+          importFromSophosCalcMeta.value = null
           pendingImportVendorRef.value = { vendor: 'kaspersky', file, workbook: wb, uploadedAt: new Date().toISOString() }
           syncImportFileToCloudinaryRef.value = true
           pendingImportUploadPromise = uploadAndPersistVendorRefWorkbook('kaspersky', file, wb, 'import').catch(err => {
@@ -12024,6 +12701,7 @@ const handleAcronisUpload = (e) => {
           })
 
           lastPurchaseUploadMeta.value = null
+          importFromSophosCalcMeta.value = null
           pendingImportVendorRef.value = { vendor: 'acronis', file, workbook: wb, uploadedAt: new Date().toISOString() }
           syncImportFileToCloudinaryRef.value = true
           pendingImportUploadPromise = uploadAndPersistVendorRefWorkbook('acronis', file, wb, 'import').catch(err => {
@@ -12532,39 +13210,92 @@ const confirmImport = async () => {
     let importSessionFileMeta = null
 
     if (syncImportFileToCloudinaryRef.value && pendingImportVendorRef.value) {
-      const { vendor, file, workbook, uploadedAt } = pendingImportVendorRef.value
-      showAsyncLoading(
-        '☁️ Đang cập nhật File Đã Up lên Cloudinary...',
-        `File: ${file.name} (${vendor.toUpperCase()})`
-      )
-      try {
-        const refRes = pendingImportUploadPromise
-          ? (await pendingImportUploadPromise) || (await uploadAndPersistVendorRefWorkbook(vendor, file, workbook, 'import'))
-          : await uploadAndPersistVendorRefWorkbook(vendor, file, workbook, 'import')
-        if (refRes?.summaryText) {
-          cloudRefMsg = ` · ☁️ ${refRes.summaryText}`
-        }
-        const m = refRes?.meta || {}
+      const {
+        vendor,
+        file,
+        workbook,
+        role = 'import',
+        rawBytes = null,
+        uploadedAt,
+        skipCloudUpload = false,
+        calcVersion = ''
+      } = pendingImportVendorRef.value
+
+      if (role === 'calc' && skipCloudUpload) {
+        const curMeta = vendorRefFilesMeta.value?.sophos || {}
+        const verStr = calcVersion || curMeta.calc_version || ''
         importSessionFileMeta = {
-          file_name: file.name,
-          file_url: m.import_file_url || m.goc_file_url || m.mau_file_url || m.tg_file_url || '',
-          file_type: 'excel_import',
+          file_name: file?.name || curMeta.calc_file_name || 'calculate_sophos.xlsx',
+          file_url: curMeta.calc_file_url || '',
+          file_type: 'sophos_calculator_import',
           file_uploaded_at: uploadedAt || new Date().toISOString(),
-          ghi_chu_file: `Import Excel ${vendor.toUpperCase()}`
+          ghi_chu_file: `Import từ File Calculator Sophos${verStr ? ' (v' + verStr + ')' : ''}`
         }
-      } catch (cloudErr) {
-        console.error('Lỗi cập nhật file tham chiếu lên Cloudinary khi import:', cloudErr)
-        cloudRefMsg = ` (⚠️ Lưu ý: Chưa đẩy được file tham chiếu lên Cloudinary: ${cloudErr.message})`
-        importSessionFileMeta = {
-          file_name: file.name,
-          file_url: '',
-          file_type: 'excel_import',
-          file_uploaded_at: uploadedAt || new Date().toISOString(),
-          ghi_chu_file: `Import Excel ${vendor.toUpperCase()}`
+      } else {
+        showAsyncLoading(
+          role === 'calc'
+            ? '☁️ Đang đẩy File Calculator Sophos lên Cloudinary...'
+            : '☁️ Đang cập nhật File Đã Up lên Cloudinary...',
+          `File: ${file.name} (${vendor.toUpperCase()})`
+        )
+        try {
+          const refRes = pendingImportUploadPromise
+            ? (await pendingImportUploadPromise) || (await uploadAndPersistVendorRefWorkbook(vendor, file, workbook, role, rawBytes))
+            : await uploadAndPersistVendorRefWorkbook(vendor, file, workbook, role, rawBytes)
+          if (refRes?.summaryText) {
+            cloudRefMsg = ` · ☁️ ${refRes.summaryText}`
+          }
+          const m = refRes?.meta || {}
+          if (role === 'calc') {
+            if (sophosCalcImportSession.value?.file === file) {
+              sophosCalcImportSession.value = { ...sophosCalcImportSession.value, uploadedToCloud: true }
+            }
+            const verStr = m.calc_version || calcVersion || ''
+            importSessionFileMeta = {
+              file_name: file.name,
+              file_url: m.calc_file_url || '',
+              file_type: 'sophos_calculator_import',
+              file_uploaded_at: uploadedAt || new Date().toISOString(),
+              ghi_chu_file: `Import từ File Calculator Sophos${verStr ? ' (v' + verStr + ')' : ''}`
+            }
+          } else {
+            importSessionFileMeta = {
+              file_name: file.name,
+              file_url: m.import_file_url || m.goc_file_url || m.mau_file_url || m.tg_file_url || '',
+              file_type: 'excel_import',
+              file_uploaded_at: uploadedAt || new Date().toISOString(),
+              ghi_chu_file: `Import Excel ${vendor.toUpperCase()}`
+            }
+          }
+        } catch (cloudErr) {
+          console.error('Lỗi cập nhật file tham chiếu lên Cloudinary khi import:', cloudErr)
+          cloudRefMsg = ` (⚠️ Lưu ý: Chưa đẩy được file tham chiếu lên Cloudinary: ${cloudErr.message})`
+          importSessionFileMeta = {
+            file_name: file.name,
+            file_url: '',
+            file_type: role === 'calc' ? 'sophos_calculator_import' : 'excel_import',
+            file_uploaded_at: uploadedAt || new Date().toISOString(),
+            ghi_chu_file: role === 'calc'
+              ? `Import từ File Calculator Sophos${calcVersion ? ' (v' + calcVersion + ')' : ''}`
+              : `Import Excel ${vendor.toUpperCase()}`
+          }
         }
       }
       pendingImportVendorRef.value = null
       pendingImportUploadPromise = null
+      importFromSophosCalcMeta.value = null
+    } else if (importFromSophosCalcMeta.value) {
+      const cMeta = importFromSophosCalcMeta.value
+      importSessionFileMeta = {
+        file_name: cMeta.fileName || 'calculate_sophos.xlsx',
+        file_url: cMeta.fileUrl || '',
+        file_type: 'sophos_calculator_import',
+        file_uploaded_at: cMeta.updatedAt || new Date().toISOString(),
+        ghi_chu_file: `Import từ File Calculator Sophos${cMeta.version ? ' (v' + cMeta.version + ')' : ''}`
+      }
+      pendingImportVendorRef.value = null
+      pendingImportUploadPromise = null
+      importFromSophosCalcMeta.value = null
     } else if (lastPurchaseUploadMeta.value) {
       const pMeta = lastPurchaseUploadMeta.value
       let pUrl = ''
@@ -12638,6 +13369,20 @@ const confirmImport = async () => {
         }
         if (!payloadObj.Dien_giai_bao_gia && existingDgBg) {
           payloadObj.Dien_giai_bao_gia = existingDgBg
+        }
+        // Bảo toàn Giá vốn / Giá nhập / Ảnh hiện có khi import từ File Calculator (chỉ nạp Don_gia)
+        if (p._preserveExistingCalcFields) {
+          const existingCost = toNum(existingRow.Gia_tieu_chuan, 0)
+          if (toNum(payloadObj.Gia_tieu_chuan, 0) === 0 && existingCost > 0) {
+            payloadObj.Gia_tieu_chuan = existingCost
+          }
+          const existingNhap = toNum(existingRow.gia_nhap, 0)
+          if (toNum(payloadObj.gia_nhap, 0) === 0 && existingNhap > 0) {
+            payloadObj.gia_nhap = existingNhap
+          }
+          if (!payloadObj.Main_img && existingRow.Main_img) {
+            payloadObj.Main_img = existingRow.Main_img
+          }
         }
       }
       const prevFileHistory = existingRow?.danh_sach_file || p.danh_sach_file || []
@@ -14497,6 +15242,7 @@ const handlePurchaseQuoteUpload = async (e) => {
 
   lastPurchaseUploadFile.value = file
   pendingImportVendorRef.value = null
+  importFromSophosCalcMeta.value = null
   const purchaseUploadedAt = new Date().toISOString()
   lastPurchaseUploadMeta.value = {
     file,
@@ -19693,6 +20439,583 @@ const resolveSophosItemAgainstCalculator = (calcObj, rawCandidates = [], pseudoI
 }
 
 // ---------------------------------------------------------------------------
+// TÍNH NĂNG 0: IMPORT & LỌC MÃ MỚI + ĐỒNG BỘ TỪ FILE CALCULATOR SOPHOS
+// ---------------------------------------------------------------------------
+const showSophosCalcImportModal = ref(false)
+const sophosCalcImportLoading = ref(false)
+const sophosCalcImportSession = shallowRef(null)
+const sophosCalcImportCatalog = shallowRef(null)
+const sophosCalcImportSyncToCloud = ref(true)
+const sophosCalcImportTab = ref('import')
+const importFromSophosCalcMeta = ref(null)
+const sophosDbSyncPendingLocalCalc = shallowRef(null)
+
+const SOPHOS_CALC_QUICK_PRESETS = [
+  { key: 'fw', icon: 'firewall', label: 'Firewall (XGS / Virtual)', family: 'Firewall' },
+  { key: 'ep', icon: 'shield', label: 'Endpoint & Server', family: 'Endpoint_Security' },
+  { key: 'mdr', icon: 'eye', label: 'MDR (Managed Services)', family: 'Managed_Services' },
+  { key: 'secops', icon: 'zap', label: 'XDR / SIEM', family: 'Security_Operations' },
+  { key: 'ndr', icon: 'globe', label: 'NDR', family: 'Network_Detection_and_Response' },
+  { key: 'ws', icon: 'briefcase', label: 'Workspace / ZTNA', family: 'Workspace__Protection' },
+  { key: 'email', icon: 'mail', label: 'Email Security', family: 'Email_Security' },
+  { key: 'sw', icon: 'switches', label: 'Switches', family: 'Switches' },
+  { key: 'ap', icon: 'wifi', label: 'Access Points', family: 'Access_Points' },
+  { key: 'all', icon: 'grid', label: 'Tất cả Family', family: '' }
+]
+
+const SOPHOS_CALC_SECTOR_OPTS = [
+  { code: 'C', label: 'CORP (C)' },
+  { code: 'E', label: 'EDU (E)' },
+  { code: 'G', label: 'GOV (G)' }
+]
+
+const SOPHOS_CALC_TX_OPTS = [
+  { code: 'N', label: 'New (N)' },
+  { code: 'P', label: 'HW / Perpetual (P)' },
+  { code: 'R', label: 'Renewal (R)' }
+]
+
+const SOPHOS_CALC_TERM_OPTS = [
+  { code: '00', label: 'HW / 0M' },
+  { code: '12', label: '12 MOS' },
+  { code: '24', label: '24 MOS' },
+  { code: '36', label: '36 MOS' },
+  { code: '60', label: '60 MOS' }
+]
+
+const createDefaultSophosCalcFilters = () => ({
+  family: 'Firewall',
+  productLine: '',
+  sectors: ['C'],
+  txCodes: ['N', 'P'],
+  terms: ['00', '12', '24', '36'],
+  plugMode: 'eu_std',
+  includeCompetitiveUpgrade: false,
+  dbStatus: 'new_only',
+  search: ''
+})
+
+const sophosCalcImportFilters = ref(createDefaultSophosCalcFilters())
+const sophosCalcDisplayLimit = ref(150)
+const sophosCalcSelectedSkus = shallowRef(new Map())
+
+watch(
+  sophosCalcImportFilters,
+  () => {
+    sophosCalcDisplayLimit.value = 150
+  },
+  { deep: true }
+)
+
+const sophosCalcImportDisplayMeta = computed(() => {
+  const sess = sophosCalcImportSession.value
+  const cloudMeta = vendorRefFilesMeta.value?.sophos || {}
+  if (sess) {
+    return {
+      fileName: sess.file?.name || sess.hydratedCalc?.fileName || cloudMeta.calc_file_name || 'calculate_sophos.xlsx',
+      version: sess.version || sess.hydratedCalc?.version || cloudMeta.calc_version || '',
+      effectiveFrom: sess.effectiveFrom || sess.hydratedCalc?.effectiveFrom || cloudMeta.calc_effective_from || '',
+      skuCount: sess.skuCount || sess.hydratedCalc?.skuCount || cloudMeta.calc_sku_count || 0
+    }
+  }
+  return {
+    fileName: cloudMeta.calc_file_name || 'calculate_sophos.xlsx',
+    version: cloudMeta.calc_version || '',
+    effectiveFrom: cloudMeta.calc_effective_from || '',
+    skuCount: cloudMeta.calc_sku_count || 0
+  }
+})
+
+const sophosCalcAvailableLines = computed(() => {
+  const fam = sophosCalcImportFilters.value.family
+  if (!fam || !sophosCalcImportCatalog.value?.linesByFamily) return []
+  return sophosCalcImportCatalog.value.linesByFamily[fam] || []
+})
+
+const existingSophosDbSkuMap = computed(() => {
+  const map = new Map()
+  const dd = sophosCalcImportSession.value?.hydratedCalc?.engineRuntime?.dropDowns || sophosCalcRefData.value?.engineRuntime?.dropDowns
+  const newByOld = dd?.newSkuByOldSku || {}
+  const oldByNew = dd?.oldSkuByNewSku || {}
+
+  const sophosItems = (items.value || []).filter(it => getCardVendorType(it) === 'sophos')
+  for (const it of sophosItems) {
+    const maHang = String(it.Ma_hang || '').trim()
+    const mhUpper = maHang.toUpperCase()
+    const skuCode = String(it.sku_code || '').trim().toUpperCase()
+    const skuFromNote = ((String(it.Ghi_chu || '').match(/SKU:\s*([A-Z0-9]+)/i) || [])[1] || '').toUpperCase()
+    const oldPrice = Number(it.Don_gia) || 0
+    const info = { maHang, oldPrice }
+
+    const keys = [skuCode, mhUpper, skuFromNote].filter(Boolean)
+    for (const k of keys) {
+      if (!map.has(k)) map.set(k, info)
+      if (newByOld[k] && !map.has(newByOld[k])) map.set(newByOld[k], info)
+      if (oldByNew[k] && !map.has(oldByNew[k])) map.set(oldByNew[k], info)
+    }
+  }
+  return map
+})
+
+const sophosCalcQueryResult = computed(() => {
+  const calcData = sophosCalcImportSession.value?.hydratedCalc
+  const catalog = sophosCalcImportCatalog.value
+  if (!calcData || !catalog) {
+    return { rows: [], totalMatched: 0, newCount: 0, existingCount: 0, truncated: false }
+  }
+  const f = sophosCalcImportFilters.value
+  return querySophosCalcImportRows(
+    calcData,
+    catalog,
+    {
+      family: f.family,
+      productLine: f.productLine,
+      sectors: f.sectors,
+      txCodes: f.txCodes,
+      terms: f.terms,
+      plugMode: f.plugMode,
+      includeCompetitiveUpgrade: f.includeCompetitiveUpgrade,
+      dbStatus: f.dbStatus,
+      search: f.search,
+      maxRows: 3000
+    },
+    existingSophosDbSkuMap.value
+  )
+})
+
+const displayedSophosCalcRows = computed(() =>
+  sophosCalcQueryResult.value.rows.slice(0, sophosCalcDisplayLimit.value)
+)
+
+const allVisibleSophosCalcSelected = computed(() => {
+  const rows = sophosCalcQueryResult.value.rows
+  if (!rows.length) return false
+  const sel = sophosCalcSelectedSkus.value
+  for (let i = 0; i < rows.length; i++) {
+    if (!sel.has(rows[i].sku)) return false
+  }
+  return true
+})
+
+const sophosCalcDbQuickSummary = computed(() => {
+  const calcObj = sophosCalcImportSession.value?.hydratedCalc
+  if (!calcObj) {
+    return { total: 0, needSync: 0, priceDiff: 0, skuDiff: 0, matched: 0, notFound: 0 }
+  }
+  const tgList = sophosRefData.value?.trungGianItems || []
+  const sophosItems = (items.value || []).filter(it => getCardVendorType(it) === 'sophos')
+  let priceDiff = 0
+  let skuDiff = 0
+  let needSync = 0
+  let matched = 0
+  let notFound = 0
+
+  for (const it of sophosItems) {
+    const currentSku = String(it.sku_code || '').trim().toUpperCase()
+    const maHang = String(it.Ma_hang || '').trim()
+    const mhUpper = maHang.toUpperCase()
+    const skuFromNote = ((String(it.Ghi_chu || '').match(/SKU:\s*([A-Z0-9]+)/i) || [])[1] || '').toUpperCase()
+    const cands = [
+      currentSku,
+      /^[A-Z0-9]{8,16}$/.test(mhUpper) && /\d/.test(mhUpper) ? mhUpper : '',
+      skuFromNote
+    ].filter(Boolean)
+
+    const match = resolveSophosItemAgainstCalculator(calcObj, cands, it, tgList)
+    if (!match.found || !(match.msrp > 0)) {
+      notFound++
+      continue
+    }
+    const oldCurrency = String(it.Don_vi_tien_te || 'USD').trim().toUpperCase()
+    const oldPrice = Number(it.Don_gia) || 0
+    const newPrice = Number(match.msrp.toFixed(2))
+    const hasPriceDiff = oldCurrency !== 'USD' || Math.abs(newPrice - oldPrice) >= 0.01
+    const hasSkuUpgrade = Boolean(match.resolvedSku && currentSku !== match.resolvedSku)
+    if (hasPriceDiff) priceDiff++
+    if (hasSkuUpgrade) skuDiff++
+    if (hasPriceDiff || (sophosDbSyncUpdateSku2026.value && hasSkuUpgrade)) {
+      needSync++
+    } else {
+      matched++
+    }
+  }
+
+  return {
+    total: sophosItems.length,
+    needSync,
+    priceDiff,
+    skuDiff,
+    matched,
+    notFound
+  }
+})
+
+const applySophosCalcQuickPreset = (familyKey) => {
+  sophosCalcImportFilters.value.family = familyKey
+  sophosCalcImportFilters.value.productLine = ''
+}
+
+const toggleSophosCalcArrayFilter = (field, code) => {
+  const arr = [...(sophosCalcImportFilters.value[field] || [])]
+  const idx = arr.indexOf(code)
+  if (idx >= 0) {
+    // Giữ lại ít nhất 1 lựa chọn cho Sector và Giao dịch (riêng Kỳ hạn có thể để rỗng = Tất cả 1-60M)
+    if ((field === 'sectors' || field === 'txCodes') && arr.length === 1) return
+    arr.splice(idx, 1)
+  } else {
+    arr.push(code)
+  }
+  sophosCalcImportFilters.value[field] = arr
+}
+
+const toggleSophosCalcSkuSelection = (sku) => {
+  const next = new Map(sophosCalcSelectedSkus.value)
+  if (next.has(sku)) {
+    next.delete(sku)
+  } else {
+    const hit = sophosCalcQueryResult.value.rows.find(r => r.sku === sku)
+    if (hit) next.set(sku, hit)
+  }
+  sophosCalcSelectedSkus.value = next
+}
+
+const selectAllSophosCalcFilteredRows = (checked) => {
+  const rows = sophosCalcQueryResult.value.rows
+  const next = new Map(sophosCalcSelectedSkus.value)
+  if (checked) {
+    for (const r of rows) {
+      next.set(r.sku, r)
+    }
+  } else {
+    for (const r of rows) {
+      next.delete(r.sku)
+    }
+  }
+  sophosCalcSelectedSkus.value = next
+}
+
+const clearSophosCalcSelectedRows = () => {
+  sophosCalcSelectedSkus.value = new Map()
+}
+
+const closeSophosCalcImportModal = () => {
+  showSophosCalcImportModal.value = false
+}
+
+const openSophosCalcImportFromLocalFile = async (file, workbook, rawBytes) => {
+  sophosCalcImportLoading.value = true
+  try {
+    showAsyncLoading('Đang phân tích File Calculator Sophos...', `File: ${file.name}`)
+    await Promise.all([
+      fetchVendorRefFilesMeta(true).catch(() => null),
+      loadSophosRefData().catch(() => null),
+      !items.value.length ? fetchData() : Promise.resolve()
+    ])
+
+    const parsedCalc = parseSophosCalculatorWorkbook(workbook, file.name, rawBytes)
+    const hydratedCalc = hydrateSophosCalcRefData(parsedCalc.compactIndex)
+    const catalog = buildSophosCalcImportCatalogIndex(hydratedCalc)
+
+    const cloudMeta = vendorRefFilesMeta.value?.sophos || {}
+    const cloudFileName = String(cloudMeta.calc_file_name || '').trim()
+    const cloudVersion = String(cloudMeta.calc_version || '').trim()
+    const localVersion = String(parsedCalc.version || '').trim()
+
+    const isSameAsCloud = Boolean(
+      cloudMeta.calc_index_url &&
+      cloudFileName &&
+      cloudFileName.toLowerCase() === String(file.name || '').trim().toLowerCase() &&
+      (!localVersion || !cloudVersion || localVersion === cloudVersion)
+    )
+    const verCmp = localVersion && cloudVersion ? compareSophosCalcVersionStrings(localVersion, cloudVersion) : 0
+    const isOlderThanCloud = Boolean(cloudMeta.calc_index_url && verCmp < 0)
+
+    sophosCalcImportSession.value = {
+      source: 'local',
+      file,
+      workbook: markRaw(workbook),
+      rawBytes,
+      parsedCalc: markRaw(parsedCalc),
+      hydratedCalc: markRaw(hydratedCalc),
+      version: localVersion,
+      effectiveFrom: parsedCalc.effectiveFrom || '',
+      skuCount: parsedCalc.skuCount || 0,
+      cloudVersion,
+      isSameAsCloud,
+      isOlderThanCloud,
+      uploadedToCloud: false
+    }
+    sophosCalcImportCatalog.value = markRaw(catalog)
+    sophosCalcImportSyncToCloud.value = !isSameAsCloud && !isOlderThanCloud
+    sophosCalcSelectedSkus.value = new Map()
+    sophosCalcImportFilters.value = createDefaultSophosCalcFilters()
+    sophosCalcImportTab.value = 'import'
+
+    asyncResultModal.value.show = false
+    showImportHubModal.value = false
+    showCompareHubModal.value = false
+    showSophosCalcImportModal.value = true
+  } catch (err) {
+    console.error('Lỗi đọc File Calculator Sophos:', err)
+    showAsyncError('Lỗi đọc File Calculator', err.message || String(err))
+  } finally {
+    sophosCalcImportLoading.value = false
+  }
+}
+
+const openSophosCalcImportFromCloud = async (initialTab = 'import') => {
+  sophosCalcImportTab.value = initialTab === 'sync_db' ? 'sync_db' : 'import'
+  sophosCalcImportLoading.value = true
+  showSophosCalcImportModal.value = true
+  try {
+    await Promise.all([
+      fetchVendorRefFilesMeta(true),
+      !items.value.length ? fetchData() : Promise.resolve(),
+      loadSophosRefData().catch(() => null)
+    ])
+    await loadSophosCalcRefData()
+    const calcObj = sophosCalcRefData.value
+    if (!calcObj?.calcSkus || !Object.keys(calcObj.calcSkus).length) {
+      showSophosCalcImportModal.value = false
+      showAsyncError(
+        'Chưa có File Calculator Sophos trên Cloudinary',
+        'Vui lòng chọn trực tiếp file calculate_sophos.xlsx ở nút "Import Sophos" hoặc tải lên trong Đối chiếu Hãng → File Calculator!'
+      )
+      return
+    }
+    const cloudMeta = vendorRefFilesMeta.value?.sophos || {}
+    const catalog = buildSophosCalcImportCatalogIndex(calcObj)
+
+    sophosCalcImportSession.value = {
+      source: 'cloud',
+      file: null,
+      workbook: null,
+      rawBytes: null,
+      parsedCalc: null,
+      hydratedCalc: markRaw(calcObj),
+      version: cloudMeta.calc_version || calcObj.version || '',
+      effectiveFrom: cloudMeta.calc_effective_from || calcObj.effectiveFrom || '',
+      skuCount: cloudMeta.calc_sku_count || calcObj.skuCount || 0,
+      cloudVersion: cloudMeta.calc_version || calcObj.version || '',
+      isSameAsCloud: true,
+      isOlderThanCloud: false,
+      uploadedToCloud: true
+    }
+    sophosCalcImportCatalog.value = markRaw(catalog)
+    sophosCalcImportSyncToCloud.value = false
+    sophosCalcSelectedSkus.value = new Map()
+    sophosCalcImportFilters.value = createDefaultSophosCalcFilters()
+  } catch (err) {
+    console.error('Lỗi mở Import từ File Calculator trên Cloudinary:', err)
+    showSophosCalcImportModal.value = false
+    showAsyncError('Lỗi tải File Calculator', err.message || String(err))
+  } finally {
+    sophosCalcImportLoading.value = false
+  }
+}
+
+const handleSophosCalcImportFileSelect = (e) => {
+  const file = e.target.files && e.target.files[0]
+  if (!file) return
+  e.target.value = ''
+
+  showAsyncLoading('Đang đọc File Calculator Sophos...', `File: ${file.name}`)
+  const reader = new FileReader()
+  reader.onload = (evt) => {
+    setTimeout(async () => {
+      try {
+        const rawBytes = new Uint8Array(evt.target.result)
+        const wb = XLSX.read(rawBytes, { type: 'array' })
+        const hasMsrp = wb.SheetNames.some(n => n.trim().toLowerCase() === 'msrps&buycost')
+        if (!hasMsrp) {
+          showAsyncError(
+            'Không phải File Calculator Sophos',
+            `File "${file.name}" không chứa sheet "MSRPs&BuyCost". Hãy dùng nút Import Sophos nếu đây là file trung gian hoặc SKU_List.`
+          )
+          return
+        }
+        await openSophosCalcImportFromLocalFile(file, wb, rawBytes)
+      } catch (err) {
+        console.error('Lỗi đọc file Calc mới:', err)
+        showAsyncError('Lỗi đọc file Excel', err.message || String(err))
+      }
+    }, 50)
+  }
+  reader.readAsArrayBuffer(file)
+}
+
+const proceedSophosCalcSelectionToImportPreview = () => {
+  const selectedRows = Array.from(sophosCalcSelectedSkus.value.values())
+  if (!selectedRows.length) return
+
+  if (selectedRows.length > 2000) {
+    const okMany = confirm(
+      `Bạn đang chọn ${selectedRows.length.toLocaleString()} mã SKU để đưa vào bảng xem trước Import.\nSố lượng lớn có thể khiến thao tác lưu lên Firebase lâu hơn. Bạn vẫn muốn tiếp tục chứ?`
+    )
+    if (!okMany) return
+  }
+
+  const sess = sophosCalcImportSession.value
+  const tiGia = currentSystemUsdRate.value || sophosRefData.value?.tiGiaTrungGian || 26200
+  const lpNhapMap = new Map()
+  if (Array.isArray(sophosRefData.value?.lpSophos)) {
+    sophosRefData.value.lpSophos.forEach(lp => {
+      if (lp && lp.model && lp.nhapKhauUsd) {
+        lpNhapMap.set(String(lp.model).trim().toUpperCase().replace(/\s+/g, ' '), Number(lp.nhapKhauUsd) || 0)
+      }
+    })
+  }
+
+  const products = selectedRows.map(row => {
+    let parsedGiaNhap = 0
+    if (row.isHardware && row.sku.startsWith('XG')) {
+      const mMatch = `${row.danhMuc} ${row.desc}`.match(/\b(XGS\s*\d{2,4}W?)\b/i)
+      if (mMatch) {
+        const mKey = mMatch[1].toUpperCase().replace(/\s+/g, ' ')
+        parsedGiaNhap = lpNhapMap.get(mKey) || 0
+      }
+    }
+
+    const noteParts = []
+    if (row.oldSku) noteParts.push(`Old SKU: ${row.oldSku}`)
+    if (row.specCode && row.specCode !== 'AA') noteParts.push(`Attr: ${row.specCode}`)
+    if (row.sectorLabel && row.sectorLabel !== 'CORP') noteParts.push(`Sector: ${row.sectorLabel}`)
+
+    const sheetLabel = row.productLineLabel
+      ? `${row.familyLabel} • ${row.productLineLabel}`
+      : row.familyLabel
+
+    return {
+      Sheet_name: sheetLabel,
+      Ma_hang: row.existsInDb && row.dbItemMaHang ? row.dbItemMaHang : row.sku,
+      sku_code: row.sku,
+      Ten_hang: row.desc,
+      Ten_hang_bao_gia: '',
+      Description: row.desc,
+      Main_img: '',
+      Ma_nha_cung_cap: 'SOPHOS',
+      Ten_nha_cung_cap: 'SOPHOS',
+      Mo_ta_chung: '',
+      Mo_ta_chi_tiet: '',
+      Features: formatFeaturesHtml(row.features || row.desc),
+      Dien_giai_bao_gia: '',
+      Danh_muc: row.danhMuc,
+      License_duration: row.licenseDuration,
+      DVT: row.dvt,
+      // Quy tắc đã chốt: chỉ nạp Don_gia = MSRP (USD); Gia_tieu_chuan = 0 cho mã mới & bảo toàn Giá vốn cũ nếu mã đã tồn tại trong DB
+      Gia_tieu_chuan: 0,
+      Don_gia: row.msrp,
+      Trang_thai: 'Còn hàng',
+      Don_vi_tien_te: 'USD',
+      Ti_gia: tiGia,
+      Thue_VAT: 10,
+      Ma_hang_lien_ket: '',
+      Ten_hang_lien_ket: '',
+      Ghi_chu: noteParts.join(' | '),
+      gia_hardware: 0,
+      gia_nhap: parsedGiaNhap,
+      muc_phan_tram_off: 0,
+      Type: row.txLabel,
+      thoi_han_bao_hanh: '',
+      volume: row.volume,
+      _preserveExistingCalcFields: true
+    }
+  })
+
+  linkRelatedSophosProducts(products)
+
+  const cloudMeta = vendorRefFilesMeta.value?.sophos || {}
+  const nowIso = new Date().toISOString()
+
+  lastPurchaseUploadMeta.value = null
+  pendingImportUploadPromise = null
+
+  if (sess?.source === 'local' && sess.file && sess.workbook && !sess.uploadedToCloud) {
+    pendingImportVendorRef.value = {
+      vendor: 'sophos',
+      role: 'calc',
+      file: sess.file,
+      workbook: sess.workbook,
+      rawBytes: sess.rawBytes,
+      uploadedAt: nowIso,
+      skipCloudUpload: Boolean(sess.isSameAsCloud),
+      isOlderThanCloud: Boolean(sess.isOlderThanCloud),
+      calcVersion: sess.version || '',
+      cloudVersion: sess.cloudVersion || ''
+    }
+    syncImportFileToCloudinaryRef.value = Boolean(sophosCalcImportSyncToCloud.value && !sess.isSameAsCloud)
+    importFromSophosCalcMeta.value = {
+      fileName: sess.file.name,
+      version: sess.version || '',
+      fileUrl: sess.isSameAsCloud ? (cloudMeta.calc_file_url || '') : '',
+      updatedAt: nowIso
+    }
+  } else {
+    pendingImportVendorRef.value = null
+    syncImportFileToCloudinaryRef.value = false
+    importFromSophosCalcMeta.value = {
+      fileName: sophosCalcImportDisplayMeta.value.fileName,
+      version: sophosCalcImportDisplayMeta.value.version,
+      fileUrl: cloudMeta.calc_file_url || '',
+      updatedAt: cloudMeta.calc_updated_at ? new Date(cloudMeta.calc_updated_at).toISOString() : nowIso
+    }
+  }
+
+  importData.value = products
+  importDisplayLimit.value = 150
+  // Tuyệt đối KHÔNG tự tick xóa hàng Sophos cũ khi import chọn lọc từ Calculator
+  clearOldSophosBeforeImport.value = false
+  activeImportSheet.value = [...new Set(products.map(p => p.Sheet_name).filter(Boolean))][0] || ''
+  showSophosCalcImportModal.value = false
+  showImportModal.value = true
+}
+
+const proceedFromCalcModalToDbSync = async () => {
+  const sess = sophosCalcImportSession.value
+  if (sess?.source === 'local' && sess.hydratedCalc) {
+    sophosDbSyncPendingLocalCalc.value = sess
+  } else {
+    sophosDbSyncPendingLocalCalc.value = null
+  }
+  showSophosCalcImportModal.value = false
+  sophosDbSyncSearch.value = ''
+  showSophosDbSyncModal.value = true
+  sophosDbSyncLoading.value = true
+  try {
+    if (!items.value.length) await fetchData()
+    await loadSophosRefData().catch(() => null)
+    buildSophosDbSyncPreviewRows(sess?.hydratedCalc || null)
+    sophosDbSyncFilter.value = sophosDbSyncSummary.value.needSync > 0 ? 'need_sync' : 'all'
+  } finally {
+    sophosDbSyncLoading.value = false
+  }
+}
+
+const activeSophosDbSyncCalcMeta = computed(() => {
+  const localSess = sophosDbSyncPendingLocalCalc.value
+  const cloudMeta = vendorRefFilesMeta.value?.sophos || {}
+  if (localSess && !localSess.uploadedToCloud) {
+    return {
+      fileName: localSess.file?.name || 'calculate_sophos.xlsx',
+      version: localSess.version || '',
+      effectiveFrom: localSess.effectiveFrom || '',
+      isLocalPending: true
+    }
+  }
+  return {
+    fileName: cloudMeta.calc_file_name || 'calculate_sophos.xlsx',
+    version: cloudMeta.calc_version || '',
+    effectiveFrom: cloudMeta.calc_effective_from || '',
+    isLocalPending: false
+  }
+})
+
+const closeSophosDbSyncModal = () => {
+  showSophosDbSyncModal.value = false
+  sophosDbSyncPendingLocalCalc.value = null
+}
+
+// ---------------------------------------------------------------------------
 // TÍNH NĂNG 1: ĐỒNG BỘ LIST PRICE HÀNG SOPHOS TRONG DB THEO FILE CALCULATOR
 // ---------------------------------------------------------------------------
 const rowNeedsDbSync = (row) => {
@@ -19702,8 +21025,8 @@ const rowNeedsDbSync = (row) => {
   return false
 }
 
-const buildSophosDbSyncPreviewRows = () => {
-  const calcObj = sophosCalcRefData.value
+const buildSophosDbSyncPreviewRows = (overrideCalcObj = null) => {
+  const calcObj = overrideCalcObj || sophosDbSyncPendingLocalCalc.value?.hydratedCalc || sophosCalcRefData.value
   const tgList = sophosRefData.value?.trungGianItems || []
   const sophosItems = (items.value || []).filter(it => getCardVendorType(it) === 'sophos')
 
@@ -19862,6 +21185,13 @@ const refreshSophosDbSyncModal = async () => {
     if (!items.value.length) {
       await fetchData()
     }
+    const pendingLocal = sophosDbSyncPendingLocalCalc.value
+    if (pendingLocal?.hydratedCalc && !pendingLocal.uploadedToCloud) {
+      await loadSophosRefData().catch(() => null)
+      buildSophosDbSyncPreviewRows(pendingLocal.hydratedCalc)
+      sophosDbSyncFilter.value = sophosDbSyncSummary.value.needSync > 0 ? 'need_sync' : 'all'
+      return
+    }
     await Promise.all([
       loadSophosCalcRefData(),
       loadSophosRefData().catch(() => null)
@@ -19884,6 +21214,7 @@ const refreshSophosDbSyncModal = async () => {
 }
 
 const openSophosDbListPriceSyncModal = async () => {
+  sophosDbSyncPendingLocalCalc.value = null
   sophosDbSyncSearch.value = ''
   showSophosDbSyncModal.value = true
   await refreshSophosDbSyncModal()
@@ -19896,9 +21227,9 @@ const buildUpdatedHangHoaPayloadForSophosCalcSync = (row, calcFileMeta) => {
   const oldStd = Number(existing.Gia_tieu_chuan) || 0
   const oldCurrency = String(existing.Don_vi_tien_te || 'USD').trim().toUpperCase()
 
-  // Quy tắc A1 đã chốt: nếu Gia_tieu_chuan trước đó đang bằng Don_gia cũ (hoặc <= 0) thì cập nhật theo Giá mới;
-  // nếu mặt hàng đã có Giá vốn riêng khác Don_gia cũ thì giữ nguyên hoàn toàn Gia_tieu_chuan.
-  const preserveCost = oldCurrency === 'USD' && oldStd > 0 && Math.abs(oldStd - oldPrice) >= 0.01
+  // Quy tắc bảo toàn Giá vốn: chỉ cập nhật Gia_tieu_chuan nếu trước đó đang bằng đúng Don_gia cũ (> 0);
+  // các mã có Giá vốn riêng hoặc chưa đặt Giá vốn (= 0, VD mã mới import chỉ lấy Don_gia) sẽ được giữ nguyên.
+  const preserveCost = oldStd === 0 || (oldCurrency === 'USD' && oldStd > 0 && Math.abs(oldStd - oldPrice) >= 0.01)
   const nextGiaTieuChuan = preserveCost ? oldStd : newPrice
 
   let nextSkuCode = String(existing.sku_code || '').trim()
@@ -19953,6 +21284,16 @@ const buildUpdatedHangHoaPayloadForSophosCalcSync = (row, calcFileMeta) => {
 }
 
 const getActiveCalcHistoryFileMeta = () => {
+  const localSess = sophosDbSyncPendingLocalCalc.value
+  if (localSess && !localSess.uploadedToCloud) {
+    return {
+      file_name: localSess.file?.name || 'calculate_sophos.xlsx',
+      file_url: '',
+      file_type: 'sophos_calculator_sync',
+      file_uploaded_at: new Date().toISOString(),
+      ghi_chu_file: `Đồng bộ List Price từ File Calculator Sophos${localSess.version ? ' (v' + localSess.version + ')' : ''}`
+    }
+  }
   const sMeta = vendorRefFilesMeta.value?.sophos || {}
   const fName = sMeta.calc_file_name || sophosCalcRefData.value?.fileName || 'calculate_sophos.xlsx'
   return {
@@ -19966,10 +21307,43 @@ const getActiveCalcHistoryFileMeta = () => {
   }
 }
 
+const ensurePendingLocalCalcSyncedToCloudBeforeDbWrite = async () => {
+  const localSess = sophosDbSyncPendingLocalCalc.value
+  if (
+    !localSess ||
+    localSess.source !== 'local' ||
+    localSess.uploadedToCloud ||
+    localSess.isSameAsCloud ||
+    !sophosCalcImportSyncToCloud.value ||
+    !localSess.file ||
+    !localSess.workbook
+  ) {
+    return ''
+  }
+  showAsyncLoading(
+    '☁️ Đang cập nhật File Calculator Sophos lên Cloudinary...',
+    `File: ${localSess.file.name}`
+  )
+  const res = await uploadAndPersistVendorRefWorkbook(
+    'sophos',
+    localSess.file,
+    localSess.workbook,
+    'calc',
+    localSess.rawBytes
+  )
+  const updatedSess = { ...localSess, uploadedToCloud: true, isSameAsCloud: true, isOlderThanCloud: false }
+  sophosDbSyncPendingLocalCalc.value = null
+  if (sophosCalcImportSession.value?.file === localSess.file) {
+    sophosCalcImportSession.value = updatedSess
+  }
+  return res?.summaryText ? ` · ☁️ ${res.summaryText}` : ''
+}
+
 const syncSingleSophosDbRow = async (row) => {
   if (!row?.dbItem?._firebaseKey || !row.calcFound || !(row.newPrice > 0)) return
   syncingSophosDbFromCalc.value = true
   try {
+    const cloudMsg = await ensurePendingLocalCalcSyncedToCloudBeforeDbWrite()
     const calcFileMeta = getActiveCalcHistoryFileMeta()
     const payload = buildUpdatedHangHoaPayloadForSophosCalcSync(row, calcFileMeta)
     await update(dbRef(database, `hang_hoa/${row.dbItem._firebaseKey}`), payload)
@@ -19978,7 +21352,7 @@ const syncSingleSophosDbRow = async (row) => {
     buildSophosDbSyncPreviewRows()
     showAsyncSuccess(
       'Đã đồng bộ List Price vào DB!',
-      `${row.name} → ${formatUsdPrice(payload.Don_gia)}`
+      `${row.name} → ${formatUsdPrice(payload.Don_gia)}${cloudMsg}`
     )
   } catch (err) {
     console.error('Lỗi đồng bộ dòng Sophos vào DB:', err)
@@ -20000,6 +21374,11 @@ const applySophosDbListPriceSync = async () => {
     `Đang cập nhật ${selectedRows.length} mặt hàng theo File Calculator...`
   )
   try {
+    const cloudMsg = await ensurePendingLocalCalcSyncedToCloudBeforeDbWrite()
+    showAsyncLoading(
+      'Đang đồng bộ List Price hàng Sophos vào Database...',
+      `Đang cập nhật ${selectedRows.length} mặt hàng theo File Calculator...`
+    )
     const calcFileMeta = getActiveCalcHistoryFileMeta()
     const CHUNK_SIZE = 250
     for (let i = 0; i < selectedRows.length; i += CHUNK_SIZE) {
@@ -20018,9 +21397,10 @@ const applySophosDbListPriceSync = async () => {
       sophosDbSyncFilter.value = 'all'
     }
 
+    const activeVer = activeSophosDbSyncCalcMeta.value.version || vendorRefFilesMeta.value.sophos?.calc_version || ''
     showAsyncSuccess(
       'Đồng bộ List Price Sophos vào DB thành công!',
-      `Đã cập nhật ${selectedRows.length} mặt hàng Sophos theo File Calculator${vendorRefFilesMeta.value.sophos?.calc_version ? ' (v' + vendorRefFilesMeta.value.sophos.calc_version + ')' : ''}.`
+      `Đã cập nhật ${selectedRows.length} mặt hàng Sophos theo File Calculator${activeVer ? ' (v' + activeVer + ')' : ''}${cloudMsg}.`
     )
   } catch (err) {
     console.error('Lỗi đồng bộ hàng loạt List Price Sophos vào DB:', err)
@@ -21286,6 +22666,7 @@ watch(
     showImageCheckModal,
     showKasImageCheckModal,
     showAcronisCompareModal,
+    showSophosCalcImportModal,
     showSophosDbSyncModal,
     showSophosTgSyncModal,
     showUsdRateModal,
@@ -22074,6 +23455,7 @@ const isAnyPrimaryOverlayOpen = computed(() =>
     showExcelNavModal.value ||
     showCardRefCompareModal.value ||
     showAcronisCompareModal.value ||
+    showSophosCalcImportModal.value ||
     showSophosDbSyncModal.value ||
     showSophosTgSyncModal.value ||
     asyncResultModal.value?.show ||
@@ -26714,6 +28096,32 @@ onUnmounted(() => {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+.qlhh-hub-modal.theme-light-blue .sophos-sync-ver-badge,
+.qlhh-fm-modal.theme-light-blue .sophos-sync-ver-badge,
+.qlhh-cmp-modal.theme-light-blue .sophos-sync-ver-badge,
+.qlhh-calc-modal.theme-light-blue .sophos-sync-ver-badge {
+  background: #ccfbf1;
+  border-color: #2dd4bf;
+  color: #0f766e;
+  font-weight: 800;
+}
+.qlhh-hub-modal.theme-light-blue .vendor-file-download-btn,
+.qlhh-fm-modal.theme-light-blue .vendor-file-download-btn,
+.qlhh-cmp-modal.theme-light-blue .vendor-file-download-btn,
+.qlhh-calc-modal.theme-light-blue .vendor-file-download-btn {
+  background: #d1fae5;
+  border-color: #34d399;
+  color: #047857;
+  font-weight: 800;
+}
+.qlhh-hub-modal.theme-light-blue .vendor-file-download-btn:hover,
+.qlhh-fm-modal.theme-light-blue .vendor-file-download-btn:hover,
+.qlhh-cmp-modal.theme-light-blue .vendor-file-download-btn:hover,
+.qlhh-calc-modal.theme-light-blue .vendor-file-download-btn:hover {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
 
 .sophos-sync-kpi-grid {
   display: grid;
@@ -27929,6 +29337,7 @@ onUnmounted(() => {
 }
 .qlhh-page.theme-light-blue .qlhh-btn-primary,
 .qlhh-hub-modal.theme-light-blue .qlhh-btn-primary,
+.qlhh-calc-modal.theme-light-blue .qlhh-btn-primary,
 .qlhh-fm-modal.theme-light-blue .qlhh-btn-primary {
   background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
   border-color: #38bdf8;
@@ -32869,6 +34278,7 @@ label.hub-choice-card:hover {
   /* ─── CHUẨN HÓA KHOẢNG CÁCH ĐẦU MODAL MOBILE NÉ THANH PIN / TAI THỎ / DYNAMIC ISLAND (PHƯƠNG ÁN A — ĐỒNG BỘ SALEREPORT) ─── */
   .qlhh-fm-overlay,
   .qlhh-cmp-overlay,
+  .qlhh-calc-overlay,
   .qlhh-hub-overlay:not(.qlhh-usd-overlay),
   .qlhh-bulk-overlay,
   .qlhh-modal-backdrop:has(> .qlhh-hub-modal:not(.qlhh-usd-modal)),
@@ -32879,6 +34289,7 @@ label.hub-choice-card:hover {
   }
 
   .qlhh-fm-modal,
+  .qlhh-calc-modal,
   .qlhh-hub-modal:not(.qlhh-usd-modal),
   .qlhh-bulk-modal,
   .import-modal,
@@ -32900,6 +34311,7 @@ label.hub-choice-card:hover {
 
   /* Đẩy nội dung Header tất cả Modal Fullscreen & Drawer Giỏ hàng xuống dưới vùng thanh pin / đồng hồ (tối thiểu 52px) */
   .qlhh-fm-modal > .qlhh-fm-head,
+  .qlhh-calc-modal > .qlhh-calc-head,
   .qlhh-hub-modal:not(.qlhh-usd-modal) > .qlhh-hub-head,
   .qlhh-bulk-modal > .qlhh-bulk-head,
   .import-modal > .import-modal__header,
@@ -32912,13 +34324,16 @@ label.hub-choice-card:hover {
   }
 
   /* Đẩy nút đóng (X) dạng absolute xuống ngang hàng tiêu đề bên dưới vùng Pin */
-  .qlhh-fm-head .qlhh-fm-close {
+  .qlhh-fm-head .qlhh-fm-close,
+  .qlhh-calc-head .qlhh-hub-close {
+    position: absolute !important;
     top: max(calc(env(safe-area-inset-top, 0px) + 8px), 52px) !important;
     right: 12px !important;
   }
 
   /* Khoảng đệm an toàn đáy modal (tránh vướng thanh Home Indicator trên iPhone) */
   .qlhh-fm-modal > .qlhh-fm-foot,
+  .qlhh-calc-modal > .qlhh-calc-foot,
   .qlhh-bulk-modal > .qlhh-bulk-foot,
   .import-modal > .import-modal__footer {
     padding-bottom: max(calc(env(safe-area-inset-bottom, 0px) + 10px), 14px) !important;
@@ -32928,7 +34343,7 @@ label.hub-choice-card:hover {
   .qlhh-usd-overlay,
   .qlhh-bulk-del-overlay,
   .import-overlay:not(:has(> .import-modal)),
-  .qlhh-modal-backdrop:not(.qlhh-fm-overlay):not(.qlhh-cmp-overlay):not(.qlhh-bulk-overlay):not(.qlhh-hub-overlay):not(:has(> .qlhh-hub-modal:not(.qlhh-usd-modal))) {
+  .qlhh-modal-backdrop:not(.qlhh-fm-overlay):not(.qlhh-cmp-overlay):not(.qlhh-calc-overlay):not(.qlhh-bulk-overlay):not(.qlhh-hub-overlay):not(:has(> .qlhh-hub-modal:not(.qlhh-usd-modal))) {
     padding-top: max(calc(env(safe-area-inset-top, 0px) + 12px), 56px) !important;
     padding-bottom: max(calc(env(safe-area-inset-bottom, 0px) + 12px), 24px) !important;
     padding-left: 12px !important;
@@ -32940,6 +34355,996 @@ label.hub-choice-card:hover {
   .qlhh-bulk-del-modal,
   .custom-alert-modal {
     max-height: calc(100dvh - max(calc(env(safe-area-inset-top, 0px) + 24px), 80px)) !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SOPHOS CALCULATOR IMPORT MODAL — ĐỒNG BỘ 100% TEMPLATE DARK & LIGHT BLUE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Banner trong legacy .import-modal / .sophos-sync-modal (luôn nền tối) */
+.imp-cloud-sync-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  background: rgba(56, 189, 248, 0.1);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+}
+.imp-cloud-sync-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #bae6fd;
+  font-weight: 700;
+}
+.imp-calc-source-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #a7f3d0;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed rgba(16, 185, 129, 0.3);
+}
+.imp-calc-source-banner code {
+  color: #5eead4;
+  background: rgba(16, 185, 129, 0.14);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.imp-calc-inline-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  margin-left: 6px;
+}
+.imp-calc-inline-tag.is-sky {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+}
+.imp-calc-inline-tag.is-emerald {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  margin-left: 0;
+}
+.imp-calc-inline-tag.is-amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+/* Modal chính: dùng hoàn toàn CSS variables của .qlhh-modal-backdrop (Dark Navy & Light Blue) */
+.qlhh-calc-overlay {
+  z-index: 10252;
+  padding: 12px;
+}
+.qlhh-calc-modal {
+  width: min(98vw, 1580px);
+  max-width: 1580px;
+  height: min(95vh, calc(100dvh - 24px));
+  max-height: calc(100dvh - 24px);
+  background: var(--bg-modal);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  color: var(--ink-primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}
+.qlhh-calc-modal.theme-light-blue {
+  color-scheme: light;
+}
+
+/* Header */
+.qlhh-calc-head {
+  padding: 13px 20px;
+  flex-shrink: 0;
+}
+.qlhh-calc-head-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qlhh-calc-head-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.qlhh-calc-head-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-head-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-head-file {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+}
+.qlhh-calc-head-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+.qlhh-calc-head-pill.is-ver {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(110, 231, 183, 0.55);
+  color: #ecfdf5;
+}
+.qlhh-calc-head-pill.is-local {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(252, 211, 77, 0.55);
+  color: #fef3c7;
+}
+.qlhh-calc-head-pill.is-cloud {
+  background: rgba(56, 189, 248, 0.26);
+  border-color: rgba(125, 211, 252, 0.52);
+  color: #e0f2fe;
+}
+.qlhh-calc-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.qlhh-calc-head-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+.qlhh-calc-head-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.qlhh-calc-head .qlhh-hub-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Badges */
+.qlhh-calc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.qlhh-calc-badge.is-sky {
+  background: var(--sky-bg);
+  color: var(--sky-text);
+  border: 1px solid var(--sky-border);
+}
+.qlhh-calc-badge.is-emerald {
+  background: var(--emerald-bg);
+  color: var(--emerald-text);
+  border: 1px solid var(--emerald-border);
+}
+.qlhh-calc-badge.is-amber {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+.qlhh-calc-badge.is-slate {
+  background: var(--slate-bg);
+  color: var(--slate-text);
+  border: 1px solid var(--slate-border);
+}
+
+/* Mode Tabs + Inline Stats Toolbar */
+.qlhh-calc-tabs-bar {
+  padding: 8px 20px;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.qlhh-calc-tabs-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-tabs-bar .hub-tab-count.is-amber {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+.qlhh-calc-tabs-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-stats-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.qlhh-calc-stats-inline strong {
+  color: var(--ink-strong);
+  font-weight: 800;
+}
+.qlhh-calc-stats-inline .sep {
+  color: var(--ink-faint);
+}
+.qlhh-calc-stats-inline .is-emerald strong { color: var(--emerald-text); }
+.qlhh-calc-stats-inline .is-sky strong { color: var(--sky-text); }
+.qlhh-calc-stats-inline .is-amber strong { color: var(--amber-text); }
+.qlhh-calc-select-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Loading */
+.qlhh-calc-loading-box {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 20px;
+  color: var(--ink-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+@keyframes qlhhCalcSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.qlhh-calc-spin {
+  animation: qlhhCalcSpin 0.9s linear infinite;
+  color: var(--sky-text);
+}
+
+/* Body */
+.qlhh-calc-body {
+  padding: 12px 20px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+/* Quick Presets */
+.qlhh-calc-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.qlhh-calc-presets__lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-right: 2px;
+}
+.qlhh-calc-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto !important;
+  margin: 0 !important;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.qlhh-calc-preset-chip:hover {
+  border-color: var(--sky-border);
+  color: var(--ink-strong);
+  background: var(--bg-card-hover);
+}
+.qlhh-calc-preset-chip.active {
+  background: var(--sky-bg);
+  border-color: var(--sky-border);
+  color: var(--sky-text);
+  font-weight: 700;
+}
+
+/* Unified Filter Panel */
+.qlhh-calc-filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.qlhh-calc-filter-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1.55fr 1.15fr 1fr;
+  gap: 8px;
+}
+.qlhh-calc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.qlhh-calc-field label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.qlhh-calc-select,
+.qlhh-calc-input {
+  width: 100%;
+  height: 33px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-family: var(--font-sans);
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.qlhh-calc-select:focus,
+.qlhh-calc-input:focus {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px var(--sky-bg);
+}
+.qlhh-calc-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.qlhh-calc-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.qlhh-calc-search-ico {
+  position: absolute;
+  left: 10px;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.qlhh-calc-input.is-with-ico {
+  padding-left: 31px;
+}
+
+/* Chips Row inside Filter Panel */
+.qlhh-calc-chips-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.qlhh-calc-chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-chip-group__lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin-right: 1px;
+}
+.qlhh-calc-bar-div {
+  width: 1px;
+  height: 16px;
+  background: var(--border-control);
+}
+.qlhh-calc-toggle-chip {
+  width: auto !important;
+  margin: 0 !important;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.qlhh-calc-toggle-chip:hover {
+  color: var(--ink-strong);
+  border-color: var(--border-strong);
+}
+.qlhh-calc-toggle-chip.active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+  font-weight: 700;
+}
+.qlhh-calc-cu-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+.qlhh-calc-cu-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+.qlhh-calc-rule-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sky-bg);
+  border: 1px solid var(--sky-border);
+  color: var(--sky-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Spacious High-Density Data Table */
+.qlhh-calc-table-wrap {
+  flex: 1 1 auto;
+  min-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+.qlhh-calc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.qlhh-calc-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 10px 12px;
+  background: var(--bg-table-head);
+  border-bottom: 1px solid var(--border-control);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.qlhh-calc-table tbody td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--ink-primary);
+  vertical-align: middle;
+}
+.qlhh-calc-table input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #0284c7;
+  cursor: pointer;
+}
+.qlhh-calc-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.qlhh-calc-row:hover {
+  background: var(--bg-row-hover);
+}
+.qlhh-calc-row.is-selected {
+  background: var(--emerald-bg);
+}
+.qlhh-calc-empty-cell {
+  text-align: center;
+  padding: 40px 16px !important;
+  color: var(--ink-muted) !important;
+  font-size: 13px;
+}
+.qlhh-calc-sku-code {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--sky-bg);
+  color: var(--sky-text);
+  border: 1px solid var(--sky-border);
+}
+.qlhh-calc-desc {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-strong);
+  line-height: 1.35;
+}
+.qlhh-calc-sub-txt {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+.qlhh-calc-cell-muted {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+.qlhh-calc-cell-strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.qlhh-calc-cat-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--slate-bg);
+  color: var(--slate-text);
+  border: 1px solid var(--slate-border);
+  line-height: 1.3;
+}
+.qlhh-calc-mini-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin: 1px 2px;
+  white-space: nowrap;
+}
+.qlhh-calc-mini-tag.is-emerald { background: var(--emerald-bg); color: var(--emerald-text); border: 1px solid var(--emerald-border); }
+.qlhh-calc-mini-tag.is-sky { background: var(--sky-bg); color: var(--sky-text); border: 1px solid var(--sky-border); }
+.qlhh-calc-mini-tag.is-amber { background: var(--amber-bg); color: var(--amber-text); border: 1px solid var(--amber-border); }
+.qlhh-calc-mini-tag.is-violet { background: var(--violet-bg); color: var(--violet-text); border: 1px solid var(--violet-border); }
+.qlhh-calc-mini-tag.is-slate { background: var(--slate-bg); color: var(--slate-text); border: 1px solid var(--slate-border); }
+
+.qlhh-calc-price {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--emerald-text) !important;
+  font-family: var(--font-mono);
+}
+.qlhh-calc-db-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.qlhh-calc-loadmore-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+/* Tab 2 KPI Grid & Sync Card */
+.qlhh-calc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.qlhh-calc-kpi-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qlhh-calc-kpi-card.is-amber { border-color: var(--amber-border); background: var(--amber-bg); }
+.qlhh-calc-kpi-card.is-emerald { border-color: var(--emerald-border); background: var(--emerald-bg); }
+.qlhh-calc-kpi-card.is-rose { border-color: var(--rose-border); background: var(--rose-bg); }
+.qlhh-calc-kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+.qlhh-calc-kpi-val {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--ink-strong);
+  line-height: 1.15;
+}
+.qlhh-calc-kpi-card.is-amber .qlhh-calc-kpi-val { color: var(--amber-text); }
+.qlhh-calc-kpi-card.is-emerald .qlhh-calc-kpi-val { color: var(--emerald-text); }
+.qlhh-calc-kpi-card.is-rose .qlhh-calc-kpi-val { color: var(--rose-text); }
+.qlhh-calc-kpi-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.qlhh-calc-sync-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+.qlhh-calc-sync-card__text {
+  flex: 1;
+  min-width: 260px;
+}
+.qlhh-calc-sync-card__text h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink-strong);
+}
+.qlhh-calc-sync-card__text p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  line-height: 1.48;
+}
+.qlhh-calc-sync-card__cloud {
+  color: var(--sky-text) !important;
+  font-size: 12.5px !important;
+  font-weight: 600;
+}
+.qlhh-calc-sync-card__acts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Sticky Footer */
+.qlhh-calc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  background: var(--bg-modal-head);
+  border-top: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.qlhh-calc-foot__left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.qlhh-calc-foot__info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+.qlhh-calc-foot__info strong {
+  color: var(--ink-strong);
+}
+
+/* Custom Toggle Switch cho Cập nhật File Đối Chiếu ở Footer */
+.qlhh-calc-foot-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-control);
+  background: var(--bg-surface);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.qlhh-calc-foot-sync:hover {
+  border-color: var(--sky-border);
+}
+.qlhh-calc-foot-sync.is-active {
+  background: var(--sky-bg);
+  border-color: var(--sky-border);
+}
+.qlhh-calc-foot-sync.is-warn-active {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+}
+.qlhh-calc-switch__input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.qlhh-calc-switch__track {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: var(--border-control);
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+.qlhh-calc-switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  transition: transform 0.18s ease;
+}
+.qlhh-calc-switch__input:checked + .qlhh-calc-switch__track {
+  background: #0284c7;
+}
+.qlhh-calc-foot-sync.is-warn-active .qlhh-calc-switch__input:checked + .qlhh-calc-switch__track {
+  background: #d97706;
+}
+.qlhh-calc-switch__input:checked + .qlhh-calc-switch__track .qlhh-calc-switch__thumb {
+  transform: translateX(15px);
+}
+.qlhh-calc-foot-sync__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink-primary);
+}
+.qlhh-calc-foot-sync__text strong {
+  color: var(--ink-strong);
+  font-weight: 700;
+}
+.qlhh-calc-foot-sync__hint {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+.qlhh-calc-foot__btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qlhh-calc-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 18px;
+  width: auto !important;
+  margin: 0 !important;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px -3px rgba(16, 185, 129, 0.45);
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.qlhh-calc-cta-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.qlhh-calc-cta-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* Mobile Responsive */
+@media (max-width: 1100px) {
+  .qlhh-calc-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qlhh-calc-field--search {
+    grid-column: span 2;
+  }
+  .qlhh-calc-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qlhh-calc-rule-pill {
+    margin-left: 0;
+  }
+}
+@media (max-width: 768px) {
+  .qlhh-calc-head {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .qlhh-calc-head-left {
+    padding-right: 40px;
+    align-items: flex-start;
+    gap: 9px;
+  }
+  .qlhh-calc-head .qlhh-hub-head-ico {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+  .qlhh-calc-head .qlhh-hub-title {
+    font-size: 14.5px;
+    line-height: 1.25;
+  }
+  .qlhh-calc-head-title-row {
+    gap: 5px;
+  }
+  .qlhh-calc-head-pill {
+    font-size: 10.5px;
+    padding: 1.5px 7px;
+  }
+  .qlhh-calc-head-sub {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .qlhh-calc-head-file {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .qlhh-calc-head-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .qlhh-calc-head-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .qlhh-calc-foot__left {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .qlhh-calc-foot-sync {
+    width: 100%;
+    padding: 7px 10px;
+  }
+  .qlhh-calc-foot-sync .qlhh-calc-badge {
+    white-space: normal;
+    line-height: 1.3;
+  }
+
+  .qlhh-calc-tabs-bar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .qlhh-calc-tabs-left {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .qlhh-calc-tabs-left .qlhh-hub-tab {
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+  .qlhh-calc-tabs-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .qlhh-calc-presets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .qlhh-calc-presets__lbl {
+    flex-shrink: 0;
+  }
+
+  .qlhh-calc-body {
+    padding: 10px 12px;
+    overflow-y: auto;
+  }
+  .qlhh-calc-table-wrap {
+    min-height: 280px;
+  }
+  .qlhh-calc-filter-grid {
+    grid-template-columns: 1fr;
+  }
+  .qlhh-calc-field--search {
+    grid-column: span 1;
+  }
+  .qlhh-calc-bar-div {
+    display: none;
+  }
+  .qlhh-calc-rule-pill {
+    white-space: normal;
+    border-radius: 8px;
+    line-height: 1.35;
+  }
+  .qlhh-calc-foot {
+    padding: 10px 12px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .qlhh-calc-foot__btns {
+    display: grid;
+    grid-template-columns: auto 1fr;
   }
 }
 </style>

@@ -3891,3 +3891,596 @@ export function buildPopulatedSophosCalcViewOfficeWorkbook(
     activeCellRef
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SELECTIVE IMPORT ENGINE CHO FILE CALCULATOR SOPHOS (calculate_sophos.xlsx)
+   - Giải mã chuẩn 100% 234,000+ SKU 14 ký tự (và mã cũ qua newSkuByOldSku)
+   - Lọc nhanh O(N) theo Family / Product Line / Sector / Deal / Term / Plug / DB
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+export interface SophosCalcImportFilterOptions {
+  family?: string
+  productLine?: string
+  sectors?: string[]
+  txCodes?: string[]
+  terms?: string[]
+  plugMode?: 'eu_std' | 'us_std' | 'au_std' | 'std_only' | 'all'
+  includeCompetitiveUpgrade?: boolean
+  dbStatus?: 'new_only' | 'all' | 'existing_only'
+  search?: string
+  maxRows?: number
+}
+
+export interface SophosCalcDecodedSkuRow {
+  sku: string
+  newSku14: string
+  oldSku: string
+  pc: string
+  desc: string
+  prodType: string
+  family: string
+  familyLabel: string
+  productLine: string
+  productLineLabel: string
+  danhMuc: string
+  termCode: string
+  termMonths: number
+  licenseDuration: string
+  bandCode: string
+  volume: string
+  txCode: string
+  txLabel: string
+  sectorCode: string
+  sectorLabel: string
+  specCode: string
+  isHardware: boolean
+  dvt: string
+  msrp: number
+  features: string
+  rowNum: number
+  existsInDb: boolean
+  dbOldPrice: number | null
+  dbItemMaHang: string
+}
+
+export interface SophosCalcCatalogPcMeta {
+  desc: string
+  prodType: string
+  family: string
+  familyLabel: string
+  productLine: string
+  productLineLabel: string
+  danhMuc: string
+  features: string
+  isHardware: boolean
+  volUnit: string
+}
+
+export interface SophosCalcCatalogIndex {
+  families: { key: string; label: string; productCount: number }[]
+  linesByFamily: Record<string, { key: string; label: string }[]>
+  pcMetaMap: Record<string, SophosCalcCatalogPcMeta>
+  partIdMetaMap: Record<string, SophosCalcCatalogPcMeta>
+  volBandLookup: Record<string, { min: number; max: number }>
+}
+
+const SOPHOS_CALC_FAMILY_LABELS: Record<string, string> = {
+  Firewall: 'Firewall (XGS / Virtual / CFR)',
+  Endpoint_Security: 'Endpoint Security',
+  Security_Operations: 'Security Operations (XDR / SIEM)',
+  Managed_Services: 'Managed Services (MDR)',
+  Advisory_Services: 'Advisory Services',
+  ProServices_and_Training: 'ProServices & Training',
+  Identity_Security: 'Identity Security (ITDR)',
+  Email_Security: 'Email Security',
+  Switches: 'Switches',
+  Access_Points: 'Access Points',
+  SD_WAN: 'SD-WAN',
+  Modules_and_Transceivers: 'Modules & Transceivers',
+  Accessories: 'Accessories',
+  Network_Detection_and_Response: 'Network Detection & Response (NDR)',
+  Backup_and_Recovery: 'Backup & Recovery',
+  Workspace__Protection: 'Workspace Protection',
+  __LEGACY_FW__: 'Firewall (Legacy XG / SG)',
+  __OTHER__: 'Khác (Other)'
+}
+
+export function formatSophosCalcFamilyLabel(rawKey: string): string {
+  const k = String(rawKey || '').trim()
+  if (!k) return 'Khác'
+  if (SOPHOS_CALC_FAMILY_LABELS[k]) return SOPHOS_CALC_FAMILY_LABELS[k]
+  return k.replace(/_+/g, ' ').trim()
+}
+
+export function formatSophosCalcLineLabel(rawKey: string): string {
+  const k = String(rawKey || '').trim()
+  if (!k) return ''
+  return k.replace(/_+/g, ' ').replace(/\bSFv\b/i, 'SFv').trim()
+}
+
+function inferSophosCalcVolUnit(desc: string, family: string): string {
+  const d = `${desc || ''} ${family || ''}`.toLowerCase()
+  if (/100\s*gb|cfr|central\s+firewall\s+reporting|storage|terabyte|tb\b/.test(d)) return '100GB blocks'
+  if (/\bserver\b/.test(d) && !/\buser/.test(d)) return 'servers'
+  if (/\bmobile\b|\bdevice/.test(d) && !/\buser/.test(d)) return 'devices'
+  if (/\bmailbox/.test(d)) return 'mailboxes'
+  if (/\bworkload/.test(d)) return 'workloads'
+  if (/\bsensor/.test(d)) return 'sensors'
+  return 'users'
+}
+
+function inferSophosCalcDanhMuc(desc: string, familyLabel: string, productLineLabel: string): string {
+  const d = String(desc || '').trim()
+  const dNoCompatNote = d.replace(/\([^)]*\bfor\b[^)]*\)/gi, ' ').trim()
+  const xgsMatch = dNoCompatNote.match(/\b(XGS?\s*\d{2,4}w?)\b/i)
+  if (xgsMatch) {
+    return `SOPHOS ${xgsMatch[1].toUpperCase().replace(/\bXGS(\d)/i, 'XGS $1').replace(/\s+/g, ' ')}`
+  }
+  const sgMatch = dNoCompatNote.match(/\b(SG\s*\d{2,4}w?)\b/i)
+  if (sgMatch) {
+    return `SOPHOS ${sgMatch[1].toUpperCase().replace(/\s+/g, ' ')}`
+  }
+  if (/SF\s+SW\/Virtual|\bSFv\b/i.test(d)) return 'SOPHOS VIRTUAL FIREWALL'
+  if (/Central\s+Firewall\s+Reporting/i.test(d)) return 'SOPHOS CENTRAL FIREWALL REPORTING (CFR)'
+  if (/Zero\s+Trust|ZTNA/i.test(d)) return 'SOPHOS CENTRAL ZERO TRUST NETWORK ACCESS (ZTNA)'
+  if (/Network\s+Detection\s+and\s+Response|\bNDR\b/i.test(d)) return 'SOPHOS NETWORK DETECTION & RESPONSE (NDR)'
+  if (productLineLabel) {
+    const cleanLine = productLineLabel.toUpperCase()
+    return cleanLine.startsWith('SOPHOS') ? cleanLine : `SOPHOS ${cleanLine}`
+  }
+  if (familyLabel) {
+    const cleanFam = familyLabel.replace(/\s*\([^)]*\)\s*/g, ' ').trim().toUpperCase()
+    return cleanFam.startsWith('SOPHOS') ? cleanFam : `SOPHOS ${cleanFam}`
+  }
+  return 'SOPHOS OTHER'
+}
+
+function classifyFallbackSophosFamily(desc: string, prodType: string): { family: string; productLine: string } {
+  const d = String(desc || '').trim()
+  if (/^(XG|SG)\s+\d{2,4}w?\b/i.test(d)) {
+    const m = d.match(/^((?:XG|SG)\s+\d{2,4}w?)/i)
+    return { family: '__LEGACY_FW__', productLine: m ? m[1].replace(/\s+/g, '_') : 'Legacy_Firewall' }
+  }
+  if (/^XGS\s+\d{2,4}w?\b/i.test(d)) {
+    const m = d.match(/^(XGS\s+\d{2,4}w?)/i)
+    return { family: 'Firewall', productLine: m ? m[1].replace(/\s+/g, '_') : '' }
+  }
+  if (/power\s+supply|rack\s+mount|rail\s+kit|transceiver|sfp|cable|antenna|fleXi\s*port|module/i.test(d)) {
+    return { family: 'Accessories', productLine: '' }
+  }
+  if (/switch|cs\d{3}/i.test(d)) return { family: 'Switches', productLine: '' }
+  if (/apx|ap6|access\s+point/i.test(d)) return { family: 'Access_Points', productLine: '' }
+  if (/\bmdr\b/i.test(d)) return { family: 'Managed_Services', productLine: '' }
+  if (/\bndr\b/i.test(d)) return { family: 'Network_Detection_and_Response', productLine: '' }
+  if (/endpoint|intercept\s+x|server\s+protection/i.test(d)) return { family: 'Endpoint_Security', productLine: '' }
+  if (/email|phish\s+threat/i.test(d)) return { family: 'Email_Security', productLine: '' }
+  if (/backup|recovery/i.test(d)) return { family: 'Backup_and_Recovery', productLine: '' }
+  if (/workspace|ztna|dns\s+protection/i.test(d)) return { family: 'Workspace__Protection', productLine: '' }
+  if (/proservices|training|workshop/i.test(prodType || d)) return { family: 'ProServices_and_Training', productLine: '' }
+  return { family: '__OTHER__', productLine: '' }
+}
+
+/**
+ * Xây dựng bảng tra cứu danh mục (Family -> Line -> Product2/PC -> Features/VolumeBand)
+ * chạy O(Product2) ~2ms trên RAM sau khi hydrate calculate_sophos.
+ */
+export function buildSophosCalcImportCatalogIndex(calcData: any): SophosCalcCatalogIndex {
+  const runtime = calcData?.engineRuntime
+  const dd: SophosDropDownsMeta | undefined = runtime?.dropDowns
+  const cat = dd?.universalCatalog
+  const prodToHier: Record<string, { family: string; productLine: string }> = runtime?.productToHierarchy || {}
+  const featuresMap: Record<string, string> = runtime?.featuresByProduct || {}
+
+  const pcMetaMap: Record<string, SophosCalcCatalogPcMeta> = {}
+  const partIdMetaMap: Record<string, SophosCalcCatalogPcMeta> = {}
+  const familyProdCounts: Record<string, number> = {}
+  const linesByFamilySet: Record<string, Set<string>> = {}
+
+  const registerLine = (fam: string, ln: string) => {
+    if (!fam) return
+    if (!linesByFamilySet[fam]) linesByFamilySet[fam] = new Set()
+    if (ln) linesByFamilySet[fam].add(ln)
+  }
+
+  if (cat) {
+    for (const fam of cat.families || []) {
+      if (!linesByFamilySet[fam]) linesByFamilySet[fam] = new Set()
+      for (const ln of cat.linesByFamily?.[fam] || []) {
+        registerLine(fam, ln)
+      }
+    }
+  }
+
+  const product2List: SophosProduct2Item[] = Array.isArray(runtime?.product2List) ? runtime.product2List : []
+  for (const p of product2List) {
+    const desc = String(p.desc || '').trim()
+    const pcUpper = String(p.pc || '').trim().toUpperCase()
+    const partUpper = String(p.partId || '').trim().toUpperCase()
+    const prodType = String(p.prodType || '').trim()
+
+    let fam = prodToHier[desc]?.family || ''
+    let ln = prodToHier[desc]?.productLine || ''
+    if (!fam) {
+      const fb = classifyFallbackSophosFamily(desc, prodType)
+      fam = fb.family
+      if (!ln) ln = fb.productLine
+    }
+
+    const familyLabel = formatSophosCalcFamilyLabel(fam)
+    const productLineLabel = formatSophosCalcLineLabel(ln)
+    const isHardware =
+      /hardware|appliance|switch|access\s*point/i.test(prodType) ||
+      /security\s+appliance|hardware\s+appliance|power\s+supply|rack\s+mount|transceiver|module/i.test(desc) ||
+      fam === 'Accessories' ||
+      fam === 'Modules_and_Transceivers'
+
+    const meta: SophosCalcCatalogPcMeta = {
+      desc: desc || pcUpper,
+      prodType,
+      family: fam,
+      familyLabel,
+      productLine: ln,
+      productLineLabel,
+      danhMuc: inferSophosCalcDanhMuc(desc, familyLabel, productLineLabel),
+      features: featuresMap[desc] || '',
+      isHardware,
+      volUnit: inferSophosCalcVolUnit(desc, fam)
+    }
+
+    if (pcUpper && !pcMetaMap[pcUpper]) {
+      pcMetaMap[pcUpper] = meta
+    }
+    if (partUpper && !partIdMetaMap[partUpper]) {
+      partIdMetaMap[partUpper] = meta
+    }
+    familyProdCounts[fam] = (familyProdCounts[fam] || 0) + 1
+    registerLine(fam, ln)
+  }
+
+  // Fallback bổ sung cho các productByCode có trong Product2 nén nhưng không nằm trong runtime.product2List
+  const rawPbc: Record<string, [string, string]> = calcData?.productByCode || {}
+  for (const [pcRaw, tup] of Object.entries(rawPbc)) {
+    const pcUpper = String(pcRaw || '').trim().toUpperCase()
+    if (!pcUpper || pcMetaMap[pcUpper]) continue
+    const desc = String(tup?.[0] || '').trim()
+    const prodType = String(tup?.[1] || '').trim()
+    let fam = prodToHier[desc]?.family || ''
+    let ln = prodToHier[desc]?.productLine || ''
+    if (!fam) {
+      const fb = classifyFallbackSophosFamily(desc, prodType)
+      fam = fb.family
+      if (!ln) ln = fb.productLine
+    }
+    const familyLabel = formatSophosCalcFamilyLabel(fam)
+    const productLineLabel = formatSophosCalcLineLabel(ln)
+    const isHardware =
+      /hardware|appliance/i.test(prodType) ||
+      /security\s+appliance|hardware\s+appliance|power\s+supply|rack\s+mount/i.test(desc)
+    pcMetaMap[pcUpper] = {
+      desc: desc || pcUpper,
+      prodType,
+      family: fam,
+      familyLabel,
+      productLine: ln,
+      productLineLabel,
+      danhMuc: inferSophosCalcDanhMuc(desc, familyLabel, productLineLabel),
+      features: featuresMap[desc] || '',
+      isHardware,
+      volUnit: inferSophosCalcVolUnit(desc, fam)
+    }
+    familyProdCounts[fam] = (familyProdCounts[fam] || 0) + 1
+    registerLine(fam, ln)
+  }
+
+  // Sắp xếp danh sách Family ưu tiên Firewall & các dòng phổ biến lên đầu
+  const orderedFamKeys: string[] = []
+  const priorityFams = [
+    'Firewall',
+    'Endpoint_Security',
+    'Managed_Services',
+    'Security_Operations',
+    'Network_Detection_and_Response',
+    'Workspace__Protection',
+    'Email_Security',
+    'Backup_and_Recovery',
+    'Switches',
+    'Access_Points',
+    'Modules_and_Transceivers',
+    'Accessories'
+  ]
+  const allFamSet = new Set<string>([...(cat?.families || []), ...Object.keys(familyProdCounts)])
+  for (const pf of priorityFams) {
+    if (allFamSet.has(pf)) {
+      orderedFamKeys.push(pf)
+      allFamSet.delete(pf)
+    }
+  }
+  for (const rem of Array.from(allFamSet)) {
+    if (rem === '__LEGACY_FW__' || rem === '__OTHER__') continue
+    orderedFamKeys.push(rem)
+  }
+  if (familyProdCounts.__LEGACY_FW__) orderedFamKeys.push('__LEGACY_FW__')
+  if (familyProdCounts.__OTHER__) orderedFamKeys.push('__OTHER__')
+
+  const families = orderedFamKeys
+    .filter(k => (familyProdCounts[k] || 0) > 0 || (cat?.linesByFamily?.[k]?.length || 0) > 0)
+    .map(k => ({
+      key: k,
+      label: formatSophosCalcFamilyLabel(k),
+      productCount: familyProdCounts[k] || 0
+    }))
+
+  const linesByFamily: Record<string, { key: string; label: string }[]> = {}
+  for (const famObj of families) {
+    const rawOrder = cat?.linesByFamily?.[famObj.key] || []
+    const extraSet = linesByFamilySet[famObj.key] || new Set<string>()
+    const merged: string[] = []
+    const seen = new Set<string>()
+    for (const l of rawOrder) {
+      if (l && !seen.has(l)) {
+        seen.add(l)
+        merged.push(l)
+      }
+    }
+    for (const l of Array.from(extraSet).sort()) {
+      if (l && !seen.has(l)) {
+        seen.add(l)
+        merged.push(l)
+      }
+    }
+    linesByFamily[famObj.key] = merged.map(l => ({ key: l, label: formatSophosCalcLineLabel(l) }))
+  }
+
+  // Bảng tra cứu nhanh Volume Band Code (AA, AB, IA, IB...) -> { min, max }
+  const volBandLookup: Record<string, { min: number; max: number }> = {}
+  const tables = dd?.volBandTables || {}
+  for (const entries of Object.values(tables)) {
+    if (!Array.isArray(entries)) continue
+    for (const [bMin, bMax, bCode] of entries) {
+      const codeUpper = String(bCode || '').trim().toUpperCase()
+      if (codeUpper && codeUpper !== 'ZZ') {
+        volBandLookup[codeUpper] = { min: Number(bMin) || 1, max: Number(bMax) || 9999999 }
+      }
+    }
+  }
+
+  return {
+    families,
+    linesByFamily,
+    pcMetaMap,
+    partIdMetaMap,
+    volBandLookup
+  }
+}
+
+const SOPHOS_STANDARD_NON_REGION_SPECS = new Set(['AA', 'NP', 'MR', 'MS', 'CH', 'CA', 'CE', 'CS', 'DA', 'DE', 'DS'])
+const SOPHOS_EU_PLUG_SPECS = new Set(['EU', 'EK', 'ES'])
+const SOPHOS_US_PLUG_SPECS = new Set(['US', 'ES'])
+const SOPHOS_AU_PLUG_SPECS = new Set(['AU', 'AN'])
+
+function matchesSophosCalcPlugMode(
+  specCode: string,
+  plugMode: SophosCalcImportFilterOptions['plugMode'],
+  includeCU: boolean
+): boolean {
+  const sp = String(specCode || 'AA').toUpperCase()
+  if (plugMode === 'all') {
+    return includeCU ? true : sp !== 'CU'
+  }
+  if (sp === 'CU') return Boolean(includeCU)
+  if (SOPHOS_STANDARD_NON_REGION_SPECS.has(sp)) return true
+  if (plugMode === 'eu_std') return SOPHOS_EU_PLUG_SPECS.has(sp)
+  if (plugMode === 'us_std') return SOPHOS_US_PLUG_SPECS.has(sp)
+  if (plugMode === 'au_std') return SOPHOS_AU_PLUG_SPECS.has(sp)
+  if (plugMode === 'std_only') return sp === 'AA' || sp === 'NP' || sp === 'MR' || sp === 'MS'
+  return true
+}
+
+/**
+ * Lọc siêu tốc danh sách SKU từ File Calculator Sophos (234k+ dòng) theo bộ lọc người dùng.
+ * Trả về các dòng đã giải mã đầy đủ: Danh mục, Term, Volume Band, Sector, Type, MSRP & trạng thái DB.
+ */
+export function querySophosCalcImportRows(
+  calcData: any,
+  catalogIndex: SophosCalcCatalogIndex,
+  filters: SophosCalcImportFilterOptions,
+  existingDbSkuMap: Map<string, { maHang: string; oldPrice: number }>
+): {
+  rows: SophosCalcDecodedSkuRow[]
+  totalMatched: number
+  newCount: number
+  existingCount: number
+  truncated: boolean
+} {
+  const allRows: any[] = Array.isArray(calcData?.sortedCalcMsrpRows) ? calcData.sortedCalcMsrpRows : []
+  if (!allRows.length || !catalogIndex) {
+    return { rows: [], totalMatched: 0, newCount: 0, existingCount: 0, truncated: false }
+  }
+
+  const dd: SophosDropDownsMeta | undefined = calcData?.engineRuntime?.dropDowns
+  const newByOld: Record<string, string> = dd?.newSkuByOldSku || {}
+  const oldByNew: Record<string, string> = dd?.oldSkuByNewSku || {}
+
+  const famFilter = String(filters.family || '').trim()
+  const lineFilter = String(filters.productLine || '').trim()
+  const sectorSet = Array.isArray(filters.sectors) && filters.sectors.length
+    ? new Set(filters.sectors.map(s => String(s).toUpperCase()))
+    : null
+  const txSet = Array.isArray(filters.txCodes) && filters.txCodes.length
+    ? new Set(filters.txCodes.map(t => String(t).toUpperCase()))
+    : null
+  const termSet = Array.isArray(filters.terms) && filters.terms.length
+    ? new Set(filters.terms.map(t => String(t).padStart(2, '0')))
+    : null
+  const plugMode = filters.plugMode || 'eu_std'
+  const includeCU = Boolean(filters.includeCompetitiveUpgrade)
+  const dbStatus = filters.dbStatus || 'new_only'
+  const searchTokens = String(filters.search || '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+  const maxRows = Math.max(100, Number(filters.maxRows) || 3000)
+
+  const seenSkus = new Set<string>()
+  const outRows: SophosCalcDecodedSkuRow[] = []
+  let totalMatched = 0
+  let newCount = 0
+  let existingCount = 0
+  let truncated = false
+
+  for (let i = 0; i < allRows.length; i++) {
+    const entry = allRows[i]
+    if (!entry || !entry.sku) continue
+    const msrp = Number(entry.msrp) || 0
+    if (msrp <= 0) continue
+
+    const sku = String(entry.sku).trim().toUpperCase()
+    if (!sku || seenSkus.has(sku)) continue
+
+    const pcUpper = String(entry.pc || '').trim().toUpperCase()
+    const sku14 = newByOld[sku] || (sku.length === 14 ? sku : '')
+    const partId6 = sku14 ? sku14.slice(0, 6) : ''
+
+    const pcMeta =
+      catalogIndex.pcMetaMap[pcUpper] ||
+      (partId6 ? catalogIndex.partIdMetaMap[partId6] : undefined)
+
+    const fam = pcMeta?.family || '__OTHER__'
+    if (famFilter && fam !== famFilter) continue
+
+    const prodLine = pcMeta?.productLine || ''
+    if (lineFilter && prodLine !== lineFilter) continue
+
+    const termCode = sku14 ? sku14.slice(6, 8) : '00'
+    if (termSet && !termSet.has(termCode)) continue
+
+    const txCode = sku14 ? sku14.slice(10, 11) : 'P'
+    if (txSet && !txSet.has(txCode)) continue
+
+    const sectorCode = sku14 ? sku14.slice(11, 12) : 'C'
+    if (sectorSet && !sectorSet.has(sectorCode)) continue
+
+    const specCode = sku14 ? sku14.slice(12, 14) : 'AA'
+    if (!matchesSophosCalcPlugMode(specCode, plugMode, includeCU)) continue
+
+    const bandCode = sku14 ? sku14.slice(8, 10) : 'ZZ'
+    const bandInfo = bandCode !== 'ZZ' ? catalogIndex.volBandLookup[bandCode] : undefined
+    const volUnit = pcMeta?.volUnit || 'users'
+    let volume = ''
+    if (bandInfo) {
+      volume = bandInfo.max >= 999999
+        ? `${bandInfo.min}+ ${volUnit}`
+        : `${bandInfo.min}-${bandInfo.max} ${volUnit}`
+    }
+
+    const termMonths = /^\d{2}$/.test(termCode) ? parseInt(termCode, 10) : 0
+    const licenseDuration = termMonths > 0 ? `${termMonths} months` : ''
+    const txLabel = txCode === 'R' ? 'Renewal' : (txCode === 'N' ? 'New' : (pcMeta?.isHardware ? 'Hardware' : 'Perpetual'))
+    const sectorLabel = sectorCode === 'E' ? 'EDU' : (sectorCode === 'G' ? 'GOV' : 'CORP')
+
+    const desc = pcMeta?.desc || String(entry.desc || '').trim() || pcUpper || sku
+    const danhMuc = pcMeta?.danhMuc || inferSophosCalcDanhMuc(desc, pcMeta?.familyLabel || '', pcMeta?.productLineLabel || '')
+
+    if (searchTokens.length > 0) {
+      const hay = `${sku} ${sku14} ${pcUpper} ${desc} ${danhMuc} ${volume} ${licenseDuration} ${txLabel} ${specCode}`.toLowerCase()
+      let ok = true
+      for (let t = 0; t < searchTokens.length; t++) {
+        if (!hay.includes(searchTokens[t])) {
+          ok = false
+          break
+        }
+      }
+      if (!ok) continue
+    }
+
+    seenSkus.add(sku)
+
+    const oldSku = oldByNew[sku] || (newByOld[sku] ? sku : '')
+    const dbHit =
+      existingDbSkuMap.get(sku) ||
+      (sku14 && sku14 !== sku ? existingDbSkuMap.get(sku14) : undefined) ||
+      (oldSku && oldSku !== sku ? existingDbSkuMap.get(oldSku) : undefined)
+    const existsInDb = Boolean(dbHit)
+
+    totalMatched++
+    if (existsInDb) existingCount++
+    else newCount++
+
+    if (dbStatus === 'new_only' && existsInDb) continue
+    if (dbStatus === 'existing_only' && !existsInDb) continue
+
+    if (outRows.length >= maxRows) {
+      truncated = true
+      continue
+    }
+
+    const isHardware =
+      Boolean(pcMeta?.isHardware) ||
+      sku.startsWith('XG') ||
+      sku.startsWith('AP') ||
+      sku.startsWith('CS') ||
+      sku.startsWith('HM')
+
+    outRows.push({
+      sku,
+      newSku14: sku14,
+      oldSku: oldSku && oldSku !== sku ? oldSku : '',
+      pc: pcUpper,
+      desc,
+      prodType: pcMeta?.prodType || String(entry.prodType || '').trim(),
+      family: fam,
+      familyLabel: pcMeta?.familyLabel || formatSophosCalcFamilyLabel(fam),
+      productLine: prodLine,
+      productLineLabel: pcMeta?.productLineLabel || formatSophosCalcLineLabel(prodLine),
+      danhMuc,
+      termCode,
+      termMonths,
+      licenseDuration,
+      bandCode,
+      volume,
+      txCode,
+      txLabel,
+      sectorCode,
+      sectorLabel,
+      specCode,
+      isHardware,
+      dvt: isHardware ? 'Thiết bị' : 'Gói',
+      msrp: round2(msrp),
+      features: pcMeta?.features || '',
+      rowNum: Number(entry.rowNum) || 0,
+      existsInDb,
+      dbOldPrice: dbHit ? Number(dbHit.oldPrice) || 0 : null,
+      dbItemMaHang: dbHit?.maHang || ''
+    })
+  }
+
+  return {
+    rows: outRows,
+    totalMatched,
+    newCount,
+    existingCount,
+    truncated
+  }
+}
+
+/**
+ * So sánh 2 chuỗi phiên bản Sophos Calculator (VD: "2026-4.0.2" vs "2026-3.0")
+ * Trả về > 0 nếu a mới hơn b, < 0 nếu a cũ hơn b, 0 nếu ngang nhau / không so được.
+ */
+export function compareSophosCalcVersionStrings(a: string, b: string): number {
+  const parseNums = (v: string) =>
+    String(v || '')
+      .match(/\d+/g)
+      ?.map(n => parseInt(n, 10)) || []
+  const na = parseNums(a)
+  const nb = parseNums(b)
+  if (!na.length || !nb.length) return 0
+  const len = Math.max(na.length, nb.length)
+  for (let i = 0; i < len; i++) {
+    const va = na[i] ?? 0
+    const vb = nb[i] ?? 0
+    if (va !== vb) return va - vb
+  }
+  return 0
+}
