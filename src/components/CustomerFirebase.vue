@@ -203,6 +203,16 @@
             </span>
             <h3 class="sr-sb-title">Tổng Công Nợ Phải Thu</h3>
           </div>
+          <button
+            type="button"
+            class="sr-sb-view-debt-btn"
+            :class="{ 'is-active': customerViewMode === 'debt_table' }"
+            @click.stop="customerViewMode = customerViewMode === 'debt_table' ? 'cards' : 'debt_table'"
+            :title="customerViewMode === 'debt_table' ? 'Quay lại danh sách thẻ khách hàng' : 'Mở bảng tổng quan công nợ chi tiết'"
+          >
+            <i :class="customerViewMode === 'debt_table' ? 'ri-layout-grid-line' : 'ri-table-2'"></i>
+            <span>{{ customerViewMode === 'debt_table' ? 'Thẻ KH' : 'Xem bảng' }}</span>
+          </button>
         </div>
 
         <div class="sr-sb-main">
@@ -213,7 +223,7 @@
           <button
             type="button"
             class="sr-sb-po-badge tabular-nums"
-            :class="{ 'is-active': filters.debt === 'debt' }"
+            :class="{ 'is-active': customerViewMode === 'debt_table' ? debtTableFilter === 'unpaid' : filters.debt === 'debt' }"
             @click.stop="toggleKpiFilter('debt', 'debt')"
             title="Click để lọc nhanh khách hàng đang còn nợ"
           >
@@ -224,16 +234,21 @@
         <div class="sr-sb-foot">
           <div
             class="sr-sb-foot-row"
-            :class="{ 'is-active': filters.debt === 'debt' }"
+            :class="{ 'is-active': customerViewMode === 'debt_table' ? debtTableFilter === 'unpaid' : filters.debt === 'debt' }"
             @click="toggleKpiFilter('debt', 'debt')"
             title="Lọc khách hàng đang còn công nợ"
           >
-            <span class="sr-sb-foot-label">Khách đang còn nợ</span>
+            <span class="sr-sb-foot-label">
+              Khách đang còn nợ
+              <span v-if="debtOverviewStats.overdueCount > 0" class="cf-sb-overdue-inline">
+                ({{ debtOverviewStats.overdueCount }} HĐ quá hạn)
+              </span>
+            </span>
             <strong class="sr-sb-foot-val tabular-nums">{{ allDebtCustomerCount }} <small>KH</small></strong>
           </div>
           <div
             class="sr-sb-foot-row"
-            :class="{ 'is-active': filters.debt === 'no_debt' }"
+            :class="{ 'is-active': customerViewMode === 'debt_table' ? debtTableFilter === 'paid' : filters.debt === 'no_debt' }"
             @click="toggleKpiFilter('debt', 'no_debt')"
             title="Lọc khách hàng không còn nợ"
           >
@@ -254,48 +269,88 @@
     <!-- ================== 3. UNIFIED 1-ROW TOOLBAR & FILTER DECK ================== -->
     <section class="cf-toolbar-shell">
       <div class="cf-toolbar-row">
-        <!-- 3-Mode Theme Switcher (Dark / Light / Custom Glassify) -->
-        <div class="cf-theme-seg cf-hide-mob" role="group" aria-label="Chế độ hiển thị">
-          <button
-            type="button"
-            class="cf-theme-btn"
-            :class="{ 'is-active': uiTheme === 'dark' }"
-            @click="setUiTheme('dark')"
-            title="Giao diện Tối (Dark Navy)"
-          >
-            <i class="ri-moon-clear-line"></i>
-            <span class="hide-sm">Dark</span>
-          </button>
-          <button
-            type="button"
-            class="cf-theme-btn"
-            :class="{ 'is-active': uiTheme === 'light' }"
-            @click="setUiTheme('light')"
-            title="Giao diện Sáng (Light Blue)"
-          >
-            <i class="ri-sun-line"></i>
-            <span class="hide-sm">Light</span>
-          </button>
-          <button
-            type="button"
-            class="cf-theme-btn"
-            :class="{ 'is-active': uiTheme === 'custom' }"
-            @click="onClickCustomThemeBtn($event)"
-            title="Giao diện Kính mờ tùy biến (Glassify)"
-          >
-            <i class="ri-sparkling-2-line"></i>
-            <span class="hide-sm">Glass</span>
-          </button>
-          <button
-            v-if="uiTheme === 'custom'"
-            type="button"
-            class="cf-theme-gear"
-            :class="{ 'is-open': showCustomGlassTuner }"
-            @click.stop="toggleCustomGlassTuner($event)"
-            title="Tùy chỉnh thông số kính mờ"
-          >
-            <i class="ri-equalizer-line"></i>
-          </button>
+        <div class="cf-toolbar-left-group">
+          <!-- View Mode Switcher (Thẻ Khách Hàng | Bảng Công Nợ) -->
+          <div class="cf-view-mode-seg" role="tablist" aria-label="Chế độ xem Khách hàng">
+            <button
+              type="button"
+              role="tab"
+              class="cf-vm-btn"
+              :class="{ 'is-active': customerViewMode === 'cards' }"
+              :aria-selected="customerViewMode === 'cards'"
+              @click="customerViewMode = 'cards'"
+              title="Xem dạng danh sách thẻ Khách hàng"
+            >
+              <i class="ri-layout-grid-line"></i>
+              <span>Thẻ KH</span>
+              <span class="cf-vm-count tabular-nums">{{ customers.length }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="cf-vm-btn is-debt-tab"
+              :class="{
+                'is-active': customerViewMode === 'debt_table',
+                'has-overdue': debtOverviewStats.overdueCount > 0
+              }"
+              :aria-selected="customerViewMode === 'debt_table'"
+              @click="customerViewMode = 'debt_table'"
+              title="Xem bảng tổng quan công nợ theo hóa đơn / khách hàng"
+            >
+              <i class="ri-table-2"></i>
+              <span>Bảng Công Nợ</span>
+              <span
+                class="cf-vm-count tabular-nums"
+                :class="debtOverviewStats.overdueCount > 0 ? 'is-danger' : (debtOverviewStats.unpaidCount > 0 ? 'is-amber' : 'is-emerald')"
+              >
+                {{ debtOverviewStats.unpaidCount }}
+              </span>
+            </button>
+          </div>
+
+          <!-- 3-Mode Theme Switcher (Dark / Light / Custom Glassify) -->
+          <div class="cf-theme-seg cf-hide-mob" role="group" aria-label="Chế độ hiển thị">
+            <button
+              type="button"
+              class="cf-theme-btn"
+              :class="{ 'is-active': uiTheme === 'dark' }"
+              @click="setUiTheme('dark')"
+              title="Giao diện Tối (Dark Navy)"
+            >
+              <i class="ri-moon-clear-line"></i>
+              <span class="hide-sm">Dark</span>
+            </button>
+            <button
+              type="button"
+              class="cf-theme-btn"
+              :class="{ 'is-active': uiTheme === 'light' }"
+              @click="setUiTheme('light')"
+              title="Giao diện Sáng (Light Blue)"
+            >
+              <i class="ri-sun-line"></i>
+              <span class="hide-sm">Light</span>
+            </button>
+            <button
+              type="button"
+              class="cf-theme-btn"
+              :class="{ 'is-active': uiTheme === 'custom' }"
+              @click="onClickCustomThemeBtn($event)"
+              title="Giao diện Kính mờ tùy biến (Glassify)"
+            >
+              <i class="ri-sparkling-2-line"></i>
+              <span class="hide-sm">Glass</span>
+            </button>
+            <button
+              v-if="uiTheme === 'custom'"
+              type="button"
+              class="cf-theme-gear"
+              :class="{ 'is-open': showCustomGlassTuner }"
+              @click.stop="toggleCustomGlassTuner($event)"
+              title="Tùy chỉnh thông số kính mờ"
+            >
+              <i class="ri-equalizer-line"></i>
+            </button>
+          </div>
         </div>
 
         <!-- Unified Search Shell -->
@@ -305,13 +360,13 @@
             type="text"
             v-model="filters.search"
             class="bg-search-input"
-            placeholder="Tìm công ty, người liên hệ, MST, SĐT, email, mã KH, nhóm..."
+            :placeholder="customerViewMode === 'debt_table' ? 'Tìm tên khách hàng, số HĐ, số PO, mặt hàng, ngày hạn...' : 'Tìm công ty, người liên hệ, MST, SĐT, email, mã KH, nhóm...'"
             @focus="isSearchFocused = true"
             @keydown.esc="onSearchEscape"
             @keydown.enter="commitRecentSearch(filters.search)"
           />
           <span v-if="filters.search" class="bg-search-match tabular-nums">
-            {{ totalFilteredCount }} KQ
+            {{ customerViewMode === 'debt_table' ? filteredDebtOverviewRows.length : totalFilteredCount }} KQ
           </span>
           <button
             v-if="filters.search"
@@ -357,6 +412,7 @@
         <!-- Action Controls -->
         <div class="cf-toolbar-actions">
           <button
+            v-if="customerViewMode === 'cards'"
             type="button"
             class="cf-btn cf-btn-slate cf-btn-filter-toggle"
             :class="{ 'is-active-filter': showFilterPanel || activeFilterCount > 0 }"
@@ -400,7 +456,7 @@
 
       <!-- Expandable Filter Panel -->
       <Transition name="cf-slide-fade">
-        <div v-if="showFilterPanel" class="cf-filter-panel">
+        <div v-if="customerViewMode === 'cards' && showFilterPanel" class="cf-filter-panel">
           <div class="cf-filter-grid">
             <div
               v-for="picker in cfFilterPickers"
@@ -552,7 +608,7 @@
       </Transition>
 
       <!-- Active Filter Chips Strip -->
-      <div v-if="activeFilterChips.length > 0" class="cf-active-chips-row">
+      <div v-if="customerViewMode === 'cards' && activeFilterChips.length > 0" class="cf-active-chips-row">
         <span class="cf-chips-label">Đang lọc:</span>
         <button
           v-for="chip in activeFilterChips"
@@ -591,6 +647,670 @@
           </div>
         </div>
       </div>
+
+      <!-- A2. DEBT OVERVIEW TABLE WORKSPACE -->
+      <section v-else-if="customerViewMode === 'debt_table'" class="cf-debt-overview-shell" aria-label="Bảng tổng quan công nợ khách hàng">
+        <!-- Control Bar: Status Filter Pills + Group Toggle + Sort -->
+        <div class="cf-do-controls">
+          <div class="cf-do-pills" role="tablist" aria-label="Lọc trạng thái công nợ">
+            <button
+              type="button"
+              class="cf-do-pill"
+              :class="{ 'is-active is-sky': debtTableFilter === 'unpaid' }"
+              @click="debtTableFilter = 'unpaid'"
+            >
+              <span>Đang nợ</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.unpaidCount }}</strong>
+              <span v-if="debtOverviewStats.unpaidAmount > 0" class="cf-do-pill-amt tabular-nums">
+                {{ formatCurrency(debtOverviewStats.unpaidAmount) }} đ
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="cf-do-pill is-rose-pill"
+              :class="{ 'is-active is-rose': debtTableFilter === 'overdue' }"
+              @click="debtTableFilter = 'overdue'"
+            >
+              <i class="ri-alarm-warning-line"></i>
+              <span>Quá hạn</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.overdueCount }}</strong>
+              <span v-if="debtOverviewStats.overdueAmount > 0" class="cf-do-pill-amt tabular-nums">
+                {{ formatCurrency(debtOverviewStats.overdueAmount) }} đ
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="cf-do-pill is-amber-pill"
+              :class="{ 'is-active is-amber': debtTableFilter === 'due_soon' }"
+              @click="debtTableFilter = 'due_soon'"
+            >
+              <span>Sắp đến hạn ≤7d</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.dueSoonCount }}</strong>
+              <span v-if="debtOverviewStats.dueSoonAmount > 0" class="cf-do-pill-amt tabular-nums">
+                {{ formatCurrency(debtOverviewStats.dueSoonAmount) }} đ
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="cf-do-pill"
+              :class="{ 'is-active is-slate': debtTableFilter === 'in_term' }"
+              @click="debtTableFilter = 'in_term'"
+            >
+              <span>Trong hạn</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.inTermCount }}</strong>
+            </button>
+
+            <button
+              type="button"
+              class="cf-do-pill is-emerald-pill"
+              :class="{ 'is-active is-emerald': debtTableFilter === 'paid' }"
+              @click="debtTableFilter = 'paid'"
+            >
+              <span>Đã tất toán</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.paidCount }}</strong>
+            </button>
+
+            <button
+              type="button"
+              class="cf-do-pill"
+              :class="{ 'is-active is-slate': debtTableFilter === 'all' }"
+              @click="debtTableFilter = 'all'"
+            >
+              <span>Tất cả</span>
+              <strong class="cf-do-pill-cnt tabular-nums">{{ debtOverviewStats.allCount }}</strong>
+            </button>
+          </div>
+
+          <div class="cf-do-right-tools">
+            <!-- Group Mode Toggle -->
+            <div class="cf-do-seg" role="group" aria-label="Kiểu gom nhóm">
+              <button
+                type="button"
+                class="cf-do-seg-btn"
+                :class="{ 'is-active': debtTableGroupMode === 'flat' }"
+                @click="debtTableGroupMode = 'flat'"
+                title="Hiển thị phẳng từng hóa đơn / PO"
+              >
+                <i class="ri-list-check-2"></i>
+                <span>Theo HĐ</span>
+              </button>
+              <button
+                type="button"
+                class="cf-do-seg-btn"
+                :class="{ 'is-active': debtTableGroupMode === 'by_customer' }"
+                @click="debtTableGroupMode = 'by_customer'"
+                title="Gom nhóm các hóa đơn theo từng Khách hàng"
+              >
+                <i class="ri-building-line"></i>
+                <span>Gom KH</span>
+              </button>
+            </div>
+
+            <!-- Sort Select -->
+            <div class="cf-do-sort-wrap">
+              <i class="ri-sort-desc"></i>
+              <select v-model="debtTableSort" class="cf-do-sort-select" aria-label="Sắp xếp bảng công nợ">
+                <option value="overdue_desc">Quá hạn nhiều nhất</option>
+                <option value="due_asc">Hạn thanh toán gần nhất</option>
+                <option value="debt_desc">Số dư công nợ lớn nhất</option>
+                <option value="customer_asc">Tên khách hàng (A → Z)</option>
+                <option value="date_desc">Ngày hóa đơn mới nhất</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Empty State -->
+        <div v-if="filteredDebtOverviewRows.length === 0" class="cf-empty-state cf-do-empty">
+          <div class="cf-empty-icon">
+            <i class="ri-checkbox-circle-line"></i>
+          </div>
+          <h3>Không có hóa đơn công nợ phù hợp</h3>
+          <p v-if="filters.search">
+            Không tìm thấy dòng công nợ nào khớp từ khóa "{{ filters.search }}".
+          </p>
+          <p v-else-if="debtTableFilter === 'overdue'">
+            Tuyệt vời! Hiện không có hóa đơn nào bị quá hạn thanh toán.
+          </p>
+          <p v-else>
+            Không có bản ghi nào trong nhóm lọc đang chọn.
+          </p>
+          <div class="cf-empty-actions">
+            <button
+              v-if="filters.search || debtTableFilter !== 'all'"
+              type="button"
+              class="cf-btn cf-btn-slate"
+              @click="filters.search = ''; debtTableFilter = 'all'"
+            >
+              <i class="ri-refresh-line"></i>
+              <span>Xem tất cả hóa đơn</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PC 2-TIER ACCOUNTING TABLE (> 1100px) -->
+        <div
+          v-else-if="!isMobileViewport"
+          class="cf-do-table-card"
+        >
+          <div class="cf-do-table-scroll">
+            <table class="cf-do-table">
+              <thead>
+                <tr class="cf-do-th-tier1">
+                  <th rowspan="2" class="col-stt text-center">STT</th>
+                  <th rowspan="2" class="col-cust">TÊN KHÁCH HÀNG</th>
+                  <th colspan="4" class="col-grp-delivery text-center">PHẦN GIAO HÀNG</th>
+                  <th colspan="2" class="col-grp-payment text-center">PHẦN THANH TOÁN</th>
+                  <th colspan="4" class="col-grp-debt text-center">THEO DÕI CÔNG NỢ</th>
+                  <th rowspan="2" class="col-act text-center">THAO TÁC</th>
+                </tr>
+                <tr class="cf-do-th-tier2">
+                  <th class="col-hd text-center">Số HĐ</th>
+                  <th class="col-date text-center">Ngày</th>
+                  <th class="col-item">Mặt hàng</th>
+                  <th class="col-money text-right">Số tiền</th>
+                  <th class="col-date text-center">Ngày TT</th>
+                  <th class="col-money text-right">Đã thu</th>
+                  <th class="col-money text-right">Số dư công nợ</th>
+                  <th class="col-date text-center">Ngày đến hạn</th>
+                  <th class="col-overdue text-center">Quá hạn (Ngày)</th>
+                  <th class="col-money text-right">Đến hạn TT</th>
+                </tr>
+              </thead>
+
+              <!-- FLAT MODE -->
+              <tbody v-if="debtTableGroupMode === 'flat'">
+                <tr
+                  v-for="(row, rIdx) in filteredDebtOverviewRows"
+                  :key="row.uid"
+                  class="cf-do-row"
+                  :class="['is-status-' + row.statusKey]"
+                  @click="openDebtRowPaymentModal(row)"
+                  title="Nhấp để ghi nhận thanh toán hoặc cập nhật hạn"
+                >
+                  <td class="col-stt text-center tabular-nums cf-do-muted">{{ rIdx + 1 }}</td>
+                  <td class="col-cust">
+                    <div class="cf-do-cust-name" :title="row.customerName" v-html="highlightMatch(row.customerName)"></div>
+                  </td>
+                  <td class="col-hd text-center">
+                    <div class="cf-do-hd-stack tabular-nums">
+                      <span class="cf-do-hd-main" v-html="highlightMatch(row.invoiceNo || row.poNo || '—')"></span>
+                      <span v-if="row.showSecondaryPo" class="cf-do-po-sub">PO {{ row.poNo }}</span>
+                    </div>
+                  </td>
+                  <td class="col-date text-center tabular-nums cf-do-date">{{ row.invoiceDate || '—' }}</td>
+                  <td class="col-item">
+                    <div class="cf-do-item-text" :title="row.fullItemName" v-html="highlightMatch(row.itemName)"></div>
+                  </td>
+                  <td class="col-money text-right tabular-nums cf-do-num-base">
+                    {{ formatCurrency(row.totalAmount) || '0' }}
+                  </td>
+                  <td class="col-date text-center tabular-nums cf-do-date">
+                    <span v-if="row.paidDate">{{ row.paidDate }}</span>
+                    <span v-else class="cf-do-dash">—</span>
+                  </td>
+                  <td class="col-money text-right tabular-nums">
+                    <template v-if="row.paidAmount > 0">
+                      <span class="cf-do-num-paid">{{ formatCurrency(row.paidAmount) }}</span>
+                      <span v-if="row.paymentCount > 1" class="cf-do-mini-tag">{{ row.paymentCount }} đợt</span>
+                    </template>
+                    <span v-else class="cf-do-dash">—</span>
+                  </td>
+                  <td class="col-money text-right tabular-nums">
+                    <strong :class="row.remainingDebt > 0 ? 'cf-do-num-debt' : 'cf-do-num-settled'">
+                      {{ row.remainingDebt > 0 ? formatCurrency(row.remainingDebt) : '0' }}
+                    </strong>
+                  </td>
+                  <td class="col-date text-center tabular-nums cf-do-date">
+                    <div class="cf-do-due-stack">
+                      <span v-if="row.dueDate">{{ row.dueDate }}</span>
+                      <span v-else class="cf-do-dash">—</span>
+                      <span v-if="row.isMultiInstallment" class="cf-do-dot-pill">Đợt {{ row.currentDot }}/{{ row.totalDots }}</span>
+                    </div>
+                  </td>
+                  <td class="col-overdue text-center tabular-nums">
+                    <span v-if="row.statusKey === 'paid'" class="cf-do-status-pill is-paid">Đã thu</span>
+                    <span
+                      v-else-if="row.statusKey === 'overdue'"
+                      class="cf-do-status-pill is-overdue"
+                      :title="`Quá hạn ${row.overdueDays} ngày`"
+                    >
+                      +{{ row.overdueDays }}
+                    </span>
+                    <span
+                      v-else-if="row.statusKey === 'due_soon' && row.overdueDays === 0"
+                      class="cf-do-status-pill is-soon"
+                      title="Đến hạn hôm nay"
+                    >
+                      0 (Hôm nay)
+                    </span>
+                    <span
+                      v-else-if="row.statusKey === 'due_soon'"
+                      class="cf-do-status-pill is-soon"
+                      :title="`Sắp đến hạn: còn ${Math.abs(row.overdueDays)} ngày`"
+                    >
+                      {{ row.overdueDays }}
+                    </span>
+                    <span
+                      v-else-if="row.statusKey === 'in_term'"
+                      class="cf-do-status-pill is-term"
+                      :title="`Trong hạn: còn ${Math.abs(row.overdueDays)} ngày`"
+                    >
+                      {{ row.overdueDays }}
+                    </span>
+                    <span v-else class="cf-do-status-pill is-nodue">Chưa hạn</span>
+                  </td>
+                  <td class="col-money text-right tabular-nums">
+                    <strong v-if="row.dueNowAmount > 0" class="cf-do-num-due-now">
+                      {{ formatCurrency(row.dueNowAmount) }}
+                    </strong>
+                    <span v-else class="cf-do-dash">—</span>
+                  </td>
+                  <td class="col-act text-center" @click.stop>
+                    <button
+                      type="button"
+                      class="cf-do-act-btn"
+                      :class="row.remainingDebt > 0 ? 'is-collect' : 'is-view'"
+                      @click="openDebtRowPaymentModal(row)"
+                      :title="row.remainingDebt > 0 ? 'Ghi nhận thanh toán / Đặt hạn' : 'Xem lịch sử thanh toán'"
+                    >
+                      <i :class="row.remainingDebt > 0 ? 'ri-money-dollar-circle-line' : 'ri-history-line'"></i>
+                      <span>{{ row.remainingDebt > 0 ? 'Thu tiền' : 'Lịch sử' }}</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+
+              <!-- GROUPED BY CUSTOMER MODE -->
+              <tbody v-else>
+                <template v-for="(grp, gIdx) in groupedDebtOverviewRows" :key="grp.groupKey">
+                  <tr
+                    class="cf-do-group-row"
+                    :class="{ 'is-collapsed': Boolean(collapsedDebtGroups[grp.groupKey]), 'has-overdue': grp.overdueCount > 0 }"
+                    @click="toggleDebtGroupCollapse(grp.groupKey)"
+                  >
+                    <td class="col-stt text-center tabular-nums">
+                      <i :class="collapsedDebtGroups[grp.groupKey] ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'" class="cf-do-grp-chev"></i>
+                    </td>
+                    <td colspan="4" class="cf-do-grp-title-cell">
+                      <div class="cf-do-grp-title-wrap">
+                        <span class="cf-do-grp-idx tabular-nums">{{ gIdx + 1 }}.</span>
+                        <strong class="cf-do-grp-name" v-html="highlightMatch(grp.customerName)"></strong>
+                        <span class="cf-do-grp-badge tabular-nums">{{ grp.items.length }} HĐ</span>
+                        <span v-if="grp.overdueCount > 0" class="cf-do-grp-badge is-danger tabular-nums">
+                          {{ grp.overdueCount }} quá hạn
+                        </span>
+                      </div>
+                    </td>
+                    <td class="col-money text-right tabular-nums cf-do-grp-sum">
+                      {{ formatCurrency(grp.totalAmount) || '0' }}
+                    </td>
+                    <td class="col-date text-center"></td>
+                    <td class="col-money text-right tabular-nums cf-do-grp-sum is-paid">
+                      {{ grp.paidAmount > 0 ? formatCurrency(grp.paidAmount) : '—' }}
+                    </td>
+                    <td class="col-money text-right tabular-nums cf-do-grp-sum" :class="grp.remainingDebt > 0 ? 'is-debt' : 'is-paid'">
+                      {{ grp.remainingDebt > 0 ? formatCurrency(grp.remainingDebt) : '0' }}
+                    </td>
+                    <td colspan="2"></td>
+                    <td class="col-money text-right tabular-nums cf-do-grp-sum is-due-now">
+                      {{ grp.dueNowAmount > 0 ? formatCurrency(grp.dueNowAmount) : '—' }}
+                    </td>
+                    <td class="col-act text-center" @click.stop>
+                      <button
+                        type="button"
+                        class="cf-do-act-btn is-group-open"
+                        @click="openDebtRowPaymentModal(grp.items[0])"
+                        title="Mở sổ công nợ khách hàng"
+                      >
+                        <i class="ri-wallet-3-line"></i>
+                        <span>Sổ nợ</span>
+                      </button>
+                    </td>
+                  </tr>
+
+                  <template v-if="!collapsedDebtGroups[grp.groupKey]">
+                    <tr
+                      v-for="(row, cIdx) in grp.items"
+                      :key="row.uid"
+                      class="cf-do-row is-child-row"
+                      :class="['is-status-' + row.statusKey]"
+                      @click="openDebtRowPaymentModal(row)"
+                    >
+                      <td class="col-stt text-center tabular-nums cf-do-muted">{{ gIdx + 1 }}.{{ cIdx + 1 }}</td>
+                      <td class="col-cust cf-do-child-indent">
+                        <span class="cf-do-child-branch" aria-hidden="true">└</span>
+                        <span class="cf-do-child-sub">{{ row.invoiceNo ? `Hóa đơn #${row.invoiceNo}` : `PO ${row.poNo}` }}</span>
+                      </td>
+                      <td class="col-hd text-center">
+                        <div class="cf-do-hd-stack tabular-nums">
+                          <span class="cf-do-hd-main" v-html="highlightMatch(row.invoiceNo || row.poNo || '—')"></span>
+                          <span v-if="row.showSecondaryPo" class="cf-do-po-sub">PO {{ row.poNo }}</span>
+                        </div>
+                      </td>
+                      <td class="col-date text-center tabular-nums cf-do-date">{{ row.invoiceDate || '—' }}</td>
+                      <td class="col-item">
+                        <div class="cf-do-item-text" :title="row.fullItemName" v-html="highlightMatch(row.itemName)"></div>
+                      </td>
+                      <td class="col-money text-right tabular-nums cf-do-num-base">
+                        {{ formatCurrency(row.totalAmount) || '0' }}
+                      </td>
+                      <td class="col-date text-center tabular-nums cf-do-date">
+                        <span v-if="row.paidDate">{{ row.paidDate }}</span>
+                        <span v-else class="cf-do-dash">—</span>
+                      </td>
+                      <td class="col-money text-right tabular-nums">
+                        <span v-if="row.paidAmount > 0" class="cf-do-num-paid">{{ formatCurrency(row.paidAmount) }}</span>
+                        <span v-else class="cf-do-dash">—</span>
+                      </td>
+                      <td class="col-money text-right tabular-nums">
+                        <strong :class="row.remainingDebt > 0 ? 'cf-do-num-debt' : 'cf-do-num-settled'">
+                          {{ row.remainingDebt > 0 ? formatCurrency(row.remainingDebt) : '0' }}
+                        </strong>
+                      </td>
+                      <td class="col-date text-center tabular-nums cf-do-date">
+                        <div class="cf-do-due-stack">
+                          <span v-if="row.dueDate">{{ row.dueDate }}</span>
+                          <span v-else class="cf-do-dash">—</span>
+                          <span v-if="row.isMultiInstallment" class="cf-do-dot-pill">Đợt {{ row.currentDot }}/{{ row.totalDots }}</span>
+                        </div>
+                      </td>
+                      <td class="col-overdue text-center tabular-nums">
+                        <span v-if="row.statusKey === 'paid'" class="cf-do-status-pill is-paid">Đã thu</span>
+                        <span v-else-if="row.statusKey === 'overdue'" class="cf-do-status-pill is-overdue">+{{ row.overdueDays }}</span>
+                        <span v-else-if="row.statusKey === 'due_soon' && row.overdueDays === 0" class="cf-do-status-pill is-soon">0 (Hôm nay)</span>
+                        <span v-else-if="row.statusKey === 'due_soon'" class="cf-do-status-pill is-soon">{{ row.overdueDays }}</span>
+                        <span v-else-if="row.statusKey === 'in_term'" class="cf-do-status-pill is-term">{{ row.overdueDays }}</span>
+                        <span v-else class="cf-do-status-pill is-nodue">Chưa hạn</span>
+                      </td>
+                      <td class="col-money text-right tabular-nums">
+                        <strong v-if="row.dueNowAmount > 0" class="cf-do-num-due-now">{{ formatCurrency(row.dueNowAmount) }}</strong>
+                        <span v-else class="cf-do-dash">—</span>
+                      </td>
+                      <td class="col-act text-center" @click.stop>
+                        <button
+                          type="button"
+                          class="cf-do-act-btn"
+                          :class="row.remainingDebt > 0 ? 'is-collect' : 'is-view'"
+                          @click="openDebtRowPaymentModal(row)"
+                        >
+                          <i :class="row.remainingDebt > 0 ? 'ri-money-dollar-circle-line' : 'ri-history-line'"></i>
+                          <span>{{ row.remainingDebt > 0 ? 'Thu tiền' : 'Lịch sử' }}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  </template>
+                </template>
+              </tbody>
+
+              <!-- STICKY GRAND TOTAL FOOTER -->
+              <tfoot>
+                <tr class="cf-do-total-row">
+                  <td colspan="5" class="cf-do-total-label">
+                    <span>TỔNG CỘNG</span>
+                    <span class="cf-do-total-meta tabular-nums">
+                      ({{ debtOverviewTotals.rowCount }} HĐ • {{ debtOverviewTotals.customerCount }} KH)
+                    </span>
+                  </td>
+                  <td class="col-money text-right tabular-nums cf-do-tot-base">
+                    {{ formatCurrency(debtOverviewTotals.totalAmount) || '0' }}
+                  </td>
+                  <td class="col-date text-center"></td>
+                  <td class="col-money text-right tabular-nums cf-do-tot-paid">
+                    {{ debtOverviewTotals.paidAmount > 0 ? formatCurrency(debtOverviewTotals.paidAmount) : '0' }}
+                  </td>
+                  <td class="col-money text-right tabular-nums cf-do-tot-debt">
+                    {{ formatCurrency(debtOverviewTotals.remainingDebt) || '0' }}
+                  </td>
+                  <td colspan="2"></td>
+                  <td class="col-money text-right tabular-nums cf-do-tot-due-now">
+                    {{ debtOverviewTotals.dueNowAmount > 0 ? formatCurrency(debtOverviewTotals.dueNowAmount) : '—' }}
+                  </td>
+                  <td class="col-act"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <!-- MOBILE NATIVE DEBT CARDS (<= 1100px — 100% Card-first Fintech UI) -->
+        <div v-else class="cf-do-mob-wrap">
+          <!-- Mobile 2-Column Summary Banner -->
+          <div class="cf-do-mob-summary">
+            <div class="cf-do-mob-sum-cell">
+              <span>Tổng công nợ ({{ debtOverviewTotals.rowCount }} HĐ • {{ debtOverviewTotals.customerCount }} KH)</span>
+              <strong class="tabular-nums is-debt">{{ formatCurrency(debtOverviewTotals.remainingDebt) || '0' }} đ</strong>
+            </div>
+            <div class="cf-do-mob-sum-div"></div>
+            <div class="cf-do-mob-sum-cell is-right">
+              <span>Đến hạn TT</span>
+              <strong class="tabular-nums" :class="debtOverviewTotals.dueNowAmount > 0 ? 'is-due-now' : 'is-settled'">
+                {{ debtOverviewTotals.dueNowAmount > 0 ? (formatCurrency(debtOverviewTotals.dueNowAmount) + ' đ') : '0 đ' }}
+              </strong>
+            </div>
+          </div>
+
+          <!-- Mobile Flat 4-Tier Fintech Cards -->
+          <div v-if="debtTableGroupMode === 'flat'" class="cf-do-mob-list">
+            <article
+              v-for="row in filteredDebtOverviewRows"
+              :key="'mob-' + row.uid"
+              class="cf-do-mcard"
+              :class="['is-status-' + row.statusKey]"
+              @click="openDebtRowPaymentModal(row)"
+            >
+              <!-- Tier 1: Customer Name + Status Badge -->
+              <div class="cf-do-mcard-top">
+                <div class="cf-do-mcard-cust" v-html="highlightMatch(row.customerName)"></div>
+                <span v-if="row.statusKey === 'paid'" class="cf-do-status-pill is-paid">Đã thu đủ</span>
+                <span v-else-if="row.statusKey === 'overdue'" class="cf-do-status-pill is-overdue tabular-nums">Quá +{{ row.overdueDays }} ngày</span>
+                <span v-else-if="row.statusKey === 'due_soon'" class="cf-do-status-pill is-soon tabular-nums">
+                  {{ row.overdueDays === 0 ? 'Hôm nay' : `Còn ${Math.abs(row.overdueDays)} ngày` }}
+                </span>
+                <span v-else-if="row.statusKey === 'in_term'" class="cf-do-status-pill is-term tabular-nums">Còn {{ Math.abs(row.overdueDays) }} ngày</span>
+                <span v-else class="cf-do-status-pill is-nodue">Chưa đặt hạn</span>
+              </div>
+
+              <!-- Tier 2: Hero Remaining Debt + Progress Bar + Due-Now Alert -->
+              <div class="cf-do-mcard-hero">
+                <div class="cf-do-mcard-hero-row">
+                  <span class="cf-do-mcard-hero-lbl">
+                    {{ row.remainingDebt > 0 ? 'Số dư công nợ' : 'Trạng thái công nợ' }}
+                  </span>
+                  <strong
+                    class="cf-do-mcard-hero-val tabular-nums"
+                    :class="row.remainingDebt > 0 ? 'is-debt' : 'is-paid'"
+                  >
+                    {{ row.remainingDebt > 0 ? (formatCurrency(row.remainingDebt) + ' đ') : '0 đ' }}
+                  </strong>
+                </div>
+
+                <div class="cf-do-mcard-prog-track" aria-hidden="true">
+                  <div
+                    class="cf-do-mcard-prog-fill"
+                    :class="{ 'is-full': row.remainingDebt <= 0 }"
+                    :style="{ width: row.paidPct + '%' }"
+                  ></div>
+                </div>
+
+                <div v-if="row.dueNowAmount > 0" class="cf-do-mcard-due-banner tabular-nums">
+                  <i class="ri-alarm-warning-line"></i>
+                  <span>Đến hạn thanh toán:</span>
+                  <strong>{{ formatCurrency(row.dueNowAmount) }} đ</strong>
+                </div>
+              </div>
+
+              <!-- Tier 3: Airy 2-Column Detail Grid (Never Truncates Amounts) -->
+              <div class="cf-do-mcard-grid2">
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Số HĐ / PO</span>
+                  <div class="cf-do-mcard-v-chips tabular-nums">
+                    <span class="cf-do-mcard-chip" v-html="highlightMatch(row.invoiceNo ? `HĐ ${row.invoiceNo}` : `PO ${row.poNo}`)"></span>
+                    <span v-if="row.showSecondaryPo" class="cf-do-mcard-chip is-soft">PO {{ row.poNo }}</span>
+                  </div>
+                </div>
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Mặt hàng</span>
+                  <strong class="cf-do-mcard-v" :title="row.fullItemName" v-html="highlightMatch(row.itemName)"></strong>
+                </div>
+
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Giá trị HĐ</span>
+                  <strong class="cf-do-mcard-v is-num tabular-nums">{{ formatCurrency(row.totalAmount) || '0' }} đ</strong>
+                </div>
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Đã thu</span>
+                  <strong class="cf-do-mcard-v is-num is-paid tabular-nums">
+                    {{ row.paidAmount > 0 ? (formatCurrency(row.paidAmount) + ' đ') : '0 đ' }}
+                  </strong>
+                </div>
+
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Ngày HĐ</span>
+                  <strong class="cf-do-mcard-v is-num tabular-nums">{{ row.invoiceDate || '—' }}</strong>
+                </div>
+                <div class="cf-do-mcard-kv">
+                  <span class="cf-do-mcard-k">Ngày đến hạn</span>
+                  <strong class="cf-do-mcard-v is-num tabular-nums" :class="{ 'is-debt': row.statusKey === 'overdue' }">
+                    {{ row.dueDate || 'Chưa đặt' }}
+                    <span v-if="row.isMultiInstallment" class="cf-do-dot-pill">Đợt {{ row.currentDot }}/{{ row.totalDots }}</span>
+                  </strong>
+                </div>
+              </div>
+
+              <!-- Tier 4: Thumb-Friendly Action Footer -->
+              <div class="cf-do-mcard-foot">
+                <span class="cf-do-mcard-pct tabular-nums">
+                  <template v-if="row.paidDate">Thu gần nhất: {{ row.paidDate }} ({{ row.paidPct }}%)</template>
+                  <template v-else>Tiến độ thu: {{ row.paidPct }}%</template>
+                </span>
+                <button
+                  type="button"
+                  class="cf-do-act-btn is-mob-cta"
+                  :class="row.remainingDebt > 0 ? 'is-collect' : 'is-view'"
+                  @click.stop="openDebtRowPaymentModal(row)"
+                >
+                  <i :class="row.remainingDebt > 0 ? 'ri-money-dollar-circle-line' : 'ri-history-line'"></i>
+                  <span>{{ row.remainingDebt > 0 ? 'Thu tiền / Đặt hạn' : 'Xem lịch sử' }}</span>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- Mobile Grouped-by-Customer Cards -->
+          <div v-else class="cf-do-mob-groups">
+            <div
+              v-for="grp in groupedDebtOverviewRows"
+              :key="'mob-grp-' + grp.groupKey"
+              class="cf-do-mgroup"
+              :class="{ 'has-overdue': grp.overdueCount > 0 }"
+            >
+              <div class="cf-do-mgroup-head" @click="toggleDebtGroupCollapse(grp.groupKey)">
+                <div class="cf-do-mgroup-title">
+                  <i :class="collapsedDebtGroups[grp.groupKey] ? 'ri-arrow-right-s-line' : 'ri-arrow-down-s-line'"></i>
+                  <div class="cf-do-mgroup-name-wrap">
+                    <strong v-html="highlightMatch(grp.customerName)"></strong>
+                    <div class="cf-do-mgroup-tags">
+                      <span class="cf-do-grp-badge tabular-nums">{{ grp.items.length }} HĐ</span>
+                      <span v-if="grp.overdueCount > 0" class="cf-do-grp-badge is-danger tabular-nums">
+                        {{ grp.overdueCount }} quá hạn
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div class="cf-do-mgroup-nums tabular-nums">
+                  <strong :class="grp.remainingDebt > 0 ? 'is-debt' : 'is-paid'">
+                    {{ formatCurrency(grp.remainingDebt) || '0' }} đ
+                  </strong>
+                  <span v-if="grp.dueNowAmount > 0" class="cf-do-mgroup-due-sub">
+                    Đến hạn: {{ formatCurrency(grp.dueNowAmount) }} đ
+                  </span>
+                </div>
+              </div>
+
+              <div v-if="!collapsedDebtGroups[grp.groupKey]" class="cf-do-mgroup-body">
+                <article
+                  v-for="row in grp.items"
+                  :key="'mob-child-' + row.uid"
+                  class="cf-do-mcard is-nested"
+                  :class="['is-status-' + row.statusKey]"
+                  @click="openDebtRowPaymentModal(row)"
+                >
+                  <div class="cf-do-mcard-top">
+                    <div class="cf-do-mcard-v-chips tabular-nums">
+                      <span class="cf-do-mcard-chip" v-html="highlightMatch(row.invoiceNo ? `HĐ ${row.invoiceNo}` : `PO ${row.poNo}`)"></span>
+                      <span v-if="row.showSecondaryPo" class="cf-do-mcard-chip is-soft">PO {{ row.poNo }}</span>
+                    </div>
+                    <span v-if="row.statusKey === 'paid'" class="cf-do-status-pill is-paid">Đã thu đủ</span>
+                    <span v-else-if="row.statusKey === 'overdue'" class="cf-do-status-pill is-overdue tabular-nums">Quá +{{ row.overdueDays }} ngày</span>
+                    <span v-else-if="row.statusKey === 'due_soon'" class="cf-do-status-pill is-soon tabular-nums">
+                      {{ row.overdueDays === 0 ? 'Hôm nay' : `Còn ${Math.abs(row.overdueDays)} ngày` }}
+                    </span>
+                    <span v-else-if="row.statusKey === 'in_term'" class="cf-do-status-pill is-term tabular-nums">Còn {{ Math.abs(row.overdueDays) }} ngày</span>
+                    <span v-else class="cf-do-status-pill is-nodue">Chưa đặt hạn</span>
+                  </div>
+
+                  <div class="cf-do-mcard-hero is-compact">
+                    <div class="cf-do-mcard-hero-row">
+                      <span class="cf-do-mcard-hero-lbl">{{ row.itemName }}</span>
+                      <strong
+                        class="cf-do-mcard-hero-val tabular-nums"
+                        :class="row.remainingDebt > 0 ? 'is-debt' : 'is-paid'"
+                      >
+                        {{ row.remainingDebt > 0 ? (formatCurrency(row.remainingDebt) + ' đ') : '0 đ' }}
+                      </strong>
+                    </div>
+                    <div v-if="row.dueNowAmount > 0" class="cf-do-mcard-due-banner tabular-nums">
+                      <i class="ri-alarm-warning-line"></i>
+                      <span>Đến hạn thanh toán:</span>
+                      <strong>{{ formatCurrency(row.dueNowAmount) }} đ</strong>
+                    </div>
+                  </div>
+
+                  <div class="cf-do-mcard-grid2">
+                    <div class="cf-do-mcard-kv">
+                      <span class="cf-do-mcard-k">Giá trị HĐ</span>
+                      <strong class="cf-do-mcard-v is-num tabular-nums">{{ formatCurrency(row.totalAmount) || '0' }} đ</strong>
+                    </div>
+                    <div class="cf-do-mcard-kv">
+                      <span class="cf-do-mcard-k">Đã thu</span>
+                      <strong class="cf-do-mcard-v is-num is-paid tabular-nums">
+                        {{ row.paidAmount > 0 ? (formatCurrency(row.paidAmount) + ' đ') : '0 đ' }}
+                      </strong>
+                    </div>
+                    <div class="cf-do-mcard-kv">
+                      <span class="cf-do-mcard-k">Ngày HĐ</span>
+                      <strong class="cf-do-mcard-v is-num tabular-nums">{{ row.invoiceDate || '—' }}</strong>
+                    </div>
+                    <div class="cf-do-mcard-kv">
+                      <span class="cf-do-mcard-k">Ngày đến hạn</span>
+                      <strong class="cf-do-mcard-v is-num tabular-nums" :class="{ 'is-debt': row.statusKey === 'overdue' }">
+                        {{ row.dueDate || 'Chưa đặt' }}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div class="cf-do-mcard-foot">
+                    <span class="cf-do-mcard-pct tabular-nums">Tiến độ thu: {{ row.paidPct }}%</span>
+                    <button
+                      type="button"
+                      class="cf-do-act-btn is-mob-cta"
+                      :class="row.remainingDebt > 0 ? 'is-collect' : 'is-view'"
+                      @click.stop="openDebtRowPaymentModal(row)"
+                    >
+                      <i :class="row.remainingDebt > 0 ? 'ri-money-dollar-circle-line' : 'ri-history-line'"></i>
+                      <span>{{ row.remainingDebt > 0 ? 'Thu tiền / Đặt hạn' : 'Xem lịch sử' }}</span>
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- B. EMPTY STATE -->
       <div v-else-if="filteredCustomers.length === 0" class="cf-empty-state">
@@ -827,7 +1547,7 @@
 
       <!-- LAZY LOADING SENTINEL & LOAD MORE BUTTON -->
       <div
-        v-if="!loading && totalFilteredCount > 0"
+        v-if="customerViewMode === 'cards' && !loading && totalFilteredCount > 0"
         ref="lazyLoadSentinelRef"
         class="cf-lazy-footer"
       >
@@ -4060,6 +4780,19 @@ const resetFilters = () => {
 }
 
 const toggleKpiFilter = (field, value) => {
+  if (customerViewMode.value === 'debt_table' && field === 'debt') {
+    if (value === 'debt') {
+      debtTableFilter.value = debtTableFilter.value === 'unpaid' ? 'all' : 'unpaid'
+      return
+    }
+    if (value === 'no_debt') {
+      debtTableFilter.value = debtTableFilter.value === 'paid' ? 'all' : 'paid'
+      return
+    }
+  }
+  if (customerViewMode.value === 'debt_table' && field !== 'debt') {
+    customerViewMode.value = 'cards'
+  }
   if (filters.value[field] === value) {
     filters.value[field] = ''
   } else {
@@ -4923,7 +5656,29 @@ const deleteTagGlobal = async (tagName) => {
 // =========================================================
 const saleReportRows = ref([])
 const lichSuThanhToanList = ref([])
+const hdChiTietByMaHd = ref({})
 const mobileDebtActiveTab = ref('schedule')
+
+// ─── Customer Page View Mode & Debt Overview Table State ───
+const customerViewMode = ref('cards') // 'cards' | 'debt_table'
+const debtTableFilter = ref('unpaid') // 'unpaid' | 'overdue' | 'due_soon' | 'in_term' | 'paid' | 'all'
+const debtTableGroupMode = ref('flat') // 'flat' | 'by_customer'
+const debtTableSort = ref('overdue_desc') // 'overdue_desc' | 'due_asc' | 'debt_desc' | 'customer_asc' | 'date_desc'
+const collapsedDebtGroups = ref({})
+
+const switchToDebtOverview = (filterPreset = null) => {
+  customerViewMode.value = 'debt_table'
+  if (filterPreset) {
+    debtTableFilter.value = filterPreset
+  }
+}
+
+const toggleDebtGroupCollapse = (groupKey) => {
+  collapsedDebtGroups.value = {
+    ...collapsedDebtGroups.value,
+    [groupKey]: !collapsedDebtGroups.value[groupKey]
+  }
+}
 
 const toNum = (v) => {
   if (v === null || v === undefined || v === '') return 0
@@ -5397,7 +6152,7 @@ const setupModalForPO = (row) => {
   paymentModal.value.showRecordSubModal = false
 }
 
-const openCustomerDebtModal = (kh) => {
+const openCustomerDebtModal = (kh, targetPoRow = null) => {
   if (!kh) return
   const normalizedKh = {
     ...kh,
@@ -5405,12 +6160,431 @@ const openCustomerDebtModal = (kh) => {
     ma_cong_ty: kh.ma_cong_ty || kh.Ma_cong_ty || genMaCT(kh.ten_cong_ty || '')
   }
   const pos = getCustomerPOs(normalizedKh)
-  const firstUnpaid = pos.find(p => congNo(p) > 0) || pos[0] || null
+  let matchedTarget = null
+  if (targetPoRow) {
+    const tKey = String(targetPoRow._firebaseKey || targetPoRow.ID || '')
+    matchedTarget = pos.find(p => String(p._firebaseKey || p.ID || '') === tKey) || targetPoRow
+    if (matchedTarget && !pos.includes(matchedTarget)) {
+      pos.unshift(matchedTarget)
+    }
+  }
+  const firstUnpaid = matchedTarget || pos.find(p => congNo(p) > 0) || pos[0] || null
   paymentModal.value.customer = normalizedKh
   paymentModal.value.customerPOs = pos
   mobileDebtActiveTab.value = firstUnpaid ? 'schedule' : 'history'
   paymentModal.value.show = true
   setupModalForPO(firstUnpaid)
+}
+
+// =========================================================
+// 6B. DEBT OVERVIEW TABLE COMPUTED ENGINE
+// =========================================================
+const normalizeDebtSearchText = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim()
+
+const extractDebtItemLabel = (po) => {
+  if (!po) return '—'
+  const skipGeneric = new Set(['hang hoa mac dinh', 'nts service', 'dich vu trien khai'])
+  const cleanLine = (txt) =>
+    String(txt || '')
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean)
+      .join(' • ')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+  const pickGoodNames = (list) => {
+    const seen = new Set()
+    const out = []
+    for (const raw of list) {
+      const cleaned = cleanLine(raw)
+      if (!cleaned) continue
+      const norm = normalizeDebtSearchText(cleaned)
+      if (skipGeneric.has(norm)) continue
+      if (seen.has(norm)) continue
+      seen.add(norm)
+      out.push(cleaned)
+    }
+    return out
+  }
+
+  if (Array.isArray(po.goodsList) && po.goodsList.length > 0) {
+    const names = pickGoodNames(po.goodsList.map(g => g?.ten || g?.Ten_hang || g?.ten_hang || ''))
+    if (names.length > 0) {
+      const first = names[0]
+      return names.length > 1 ? `${first} (+${names.length - 1})` : first
+    }
+  }
+
+  const maHD = String(po.ma_hop_dong || '').trim()
+  const ctList = maHD ? hdChiTietByMaHd.value[maHD] : null
+  if (Array.isArray(ctList) && ctList.length > 0) {
+    const names = pickGoodNames(
+      ctList.map(ct => (Array.isArray(ct) ? ct[2] : (ct?.Ten_hang || ct?.ten_hang || '')))
+    )
+    if (names.length > 0) {
+      const first = names[0]
+      return names.length > 1 ? `${first} (+${names.length - 1})` : first
+    }
+  }
+
+  const ncc = String(po.Ten_nha_cung_cap || '').trim()
+  if (ncc) return ncc
+  return getPoContractContent(po)
+}
+
+const getDebtShortText = (txt, maxLen = 44) => {
+  const s = String(txt || '').trim()
+  if (!s) return '—'
+  return s.length > maxLen ? s.slice(0, maxLen).trimEnd() + '…' : s
+}
+
+const findCustomerForPoRow = (po) => {
+  if (!po) return null
+  return customers.value.find(kh => doesRowMatchCustomer(po, kh)) || null
+}
+
+const allDebtOverviewRows = computed(() => {
+  const result = []
+  const matchedCustomerKeys = new Set()
+
+  saleReportRows.value.forEach((po, idx) => {
+    if (!po || typeof po !== 'object') return
+    const kh = findCustomerForPoRow(po)
+    if (kh) {
+      matchedCustomerKeys.add(String(kh._firebaseKey || kh.ma_khach_hang || ''))
+    }
+
+    const totalAmount = tongSauVat(po)
+    const paidAmount = daThanhToan(po)
+    const remainingDebt = congNo(po)
+    const mode =
+      po.loai_thanh_toan === 'nhieu_dot' || (Array.isArray(po.ke_hoach_thanh_toan) && po.ke_hoach_thanh_toan.length > 1)
+        ? 'nhieu_dot'
+        : 'mot_lan'
+    const schedule = Array.isArray(po.ke_hoach_thanh_toan) ? po.ke_hoach_thanh_toan : []
+    const singleDue = String(po.han_thanh_toan || schedule[0]?.han_thanh_toan || '').trim()
+    const evalList = evaluateInstallmentSchedule(totalAmount, paidAmount, mode, singleDue, schedule)
+
+    const unpaidInsts = evalList.filter(x => x.con_thieu > 0)
+    const overdueInst = unpaidInsts.find(x => x.status === 'qua_han')
+    const activeInst = overdueInst || unpaidInsts[0] || evalList[evalList.length - 1]
+    const dueDate = remainingDebt > 0
+      ? String(activeInst?.han_thanh_toan || singleDue || '').trim()
+      : String(evalList[evalList.length - 1]?.han_thanh_toan || singleDue || '').trim()
+
+    const daysUntilDue = dueDate ? getDaysUntilDue(dueDate) : null
+    // Quy ước kế toán: > 0 là quá hạn N ngày, 0 là hôm nay đến hạn, < 0 là còn |N| ngày
+    const overdueDays = remainingDebt > 0 && daysUntilDue !== null ? -daysUntilDue : null
+
+    // Số tiền đến hạn thanh toán = tổng các đợt chưa thu đủ đã quá hạn hoặc đến hạn hôm nay
+    let dueNowAmount = 0
+    if (remainingDebt > 0) {
+      const dueSum = evalList.reduce((acc, inst) => {
+        if (inst.con_thieu > 0 && inst.daysDiff !== null && inst.daysDiff <= 0) {
+          return acc + inst.con_thieu
+        }
+        return acc
+      }, 0)
+      dueNowAmount = dueSum > 0 ? dueSum : (overdueDays !== null && overdueDays >= 0 ? remainingDebt : 0)
+    }
+
+    let statusKey = 'no_due'
+    if (remainingDebt <= 0) {
+      statusKey = 'paid'
+    } else if (overdueDays !== null && overdueDays > 0) {
+      statusKey = 'overdue'
+    } else if (overdueDays !== null && overdueDays >= -7) {
+      statusKey = 'due_soon'
+    } else if (overdueDays !== null && overdueDays < -7) {
+      statusKey = 'in_term'
+    }
+
+    const hist = getPaymentHistoryForPO(po)
+    const latestHist = hist[0] || null
+    const rawPayTime = latestHist?.thoi_gian_thanh_toan || po.thoi_gian_thanh_toan || ''
+    const paidDateObj = rawPayTime ? parseDateStr(rawPayTime) : null
+    const paidDate = paidAmount > 0
+      ? (paidDateObj && !isNaN(paidDateObj.getTime()) ? formatDateObjToDdmmyyyy(paidDateObj) : String(rawPayTime).split(' ')[0] || '—')
+      : ''
+
+    const invoiceNo = String(po.so_hoa_don || po.So_hoa_don || '').trim()
+    const poNo = String(po.So_PO || '').trim()
+    const invoiceDate = String(po.ngay_hoa_don || po.Ngay_hoa_don || '').trim() || getPoCreatedDateShort(po) || ''
+    const invoiceDateTs = invoiceDate ? (parseDateStr(invoiceDate)?.getTime() || 0) : 0
+    const dueDateTs = dueDate ? (parseDateStr(dueDate)?.getTime() || Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER
+
+    const customerName = String(
+      kh?.ten_cong_ty || po.Ten_cong_ty || po.ten_cong_ty || kh?.ten_khach_hang || po.Ten_khach_hang || 'Khách hàng'
+    ).trim()
+    const customerGroupKey = String(
+      kh?.ma_khach_hang || po.Ma_khach_hang || po.Ma_cong_ty || customerName
+    ).trim()
+
+    const fullItemName = extractDebtItemLabel(po)
+    const shortItemName = getDebtShortText(fullItemName, 42)
+    const totalDots = evalList.length
+    const paidDots = evalList.filter(x => x.con_thieu <= 0 && x.so_tien_phai_thu > 0).length
+
+    result.push({
+      uid: String(po._firebaseKey || po.ID || `sr_${idx}`),
+      poRow: po,
+      customerObj: kh,
+      customerGroupKey,
+      customerName,
+      invoiceNo,
+      poNo,
+      showSecondaryPo: Boolean(invoiceNo && poNo && poNo !== invoiceNo && poNo !== `HĐ-${invoiceNo}` && poNo !== `HD-${invoiceNo}`),
+      invoiceDate,
+      invoiceDateTs,
+      itemName: shortItemName,
+      fullItemName,
+      totalAmount,
+      paidDate,
+      paidAmount,
+      paymentCount: hist.length,
+      remainingDebt,
+      dueDate,
+      dueDateTs,
+      daysUntilDue,
+      overdueDays,
+      dueNowAmount,
+      statusKey,
+      isMultiInstallment: mode === 'nhieu_dot' && totalDots > 1,
+      totalDots,
+      paidDots,
+      currentDot: activeInst?.dot || 1,
+      paidPct: totalAmount > 0 ? Math.min(100, Math.round((paidAmount / totalAmount) * 100)) : (remainingDebt <= 0 ? 100 : 0)
+    })
+  })
+
+  // Bao phủ trường hợp khách hàng có cong_no thủ công nhưng chưa có PO trong sale_report
+  customers.value.forEach((kh, idx) => {
+    const kKey = String(kh._firebaseKey || kh.ma_khach_hang || '')
+    const manualCn = Math.max(0, Number(kh.cong_no) || 0)
+    if (manualCn > 0 && !matchedCustomerKeys.has(kKey)) {
+      const customerName = String(kh.ten_cong_ty || kh.ten_khach_hang || 'Khách hàng').trim()
+      result.push({
+        uid: `manual_kh_${kKey || idx}`,
+        poRow: null,
+        customerObj: kh,
+        customerGroupKey: String(kh.ma_khach_hang || kKey || customerName).trim(),
+        customerName,
+        invoiceNo: '',
+        poNo: 'Công nợ KH',
+        showSecondaryPo: false,
+        invoiceDate: '',
+        invoiceDateTs: 0,
+        itemName: 'Công nợ chưa gắn PO',
+        fullItemName: 'Công nợ khách hàng chưa gắn hóa đơn / PO',
+        totalAmount: manualCn,
+        paidDate: '',
+        paidAmount: 0,
+        paymentCount: 0,
+        remainingDebt: manualCn,
+        dueDate: '',
+        dueDateTs: Number.MAX_SAFE_INTEGER,
+        daysUntilDue: null,
+        overdueDays: null,
+        dueNowAmount: 0,
+        statusKey: 'no_due',
+        isMultiInstallment: false,
+        totalDots: 1,
+        paidDots: 0,
+        currentDot: 1,
+        paidPct: 0
+      })
+    }
+  })
+
+  return result
+})
+
+const debtOverviewStats = computed(() => {
+  const all = allDebtOverviewRows.value
+  let unpaidCount = 0
+  let unpaidAmount = 0
+  let overdueCount = 0
+  let overdueAmount = 0
+  let dueSoonCount = 0
+  let dueSoonAmount = 0
+  let inTermCount = 0
+  let inTermAmount = 0
+  let paidCount = 0
+  let paidTotalAmount = 0
+  const unpaidCustomers = new Set()
+
+  for (const r of all) {
+    if (r.remainingDebt > 0) {
+      unpaidCount++
+      unpaidAmount += r.remainingDebt
+      unpaidCustomers.add(r.customerGroupKey)
+      if (r.statusKey === 'overdue') {
+        overdueCount++
+        overdueAmount += r.dueNowAmount > 0 ? r.dueNowAmount : r.remainingDebt
+      } else if (r.statusKey === 'due_soon') {
+        dueSoonCount++
+        dueSoonAmount += r.remainingDebt
+      } else {
+        inTermCount++
+        inTermAmount += r.remainingDebt
+      }
+    } else {
+      paidCount++
+      paidTotalAmount += r.paidAmount
+    }
+  }
+
+  return {
+    allCount: all.length,
+    unpaidCount,
+    unpaidCustomerCount: unpaidCustomers.size,
+    unpaidAmount,
+    overdueCount,
+    overdueAmount,
+    dueSoonCount,
+    dueSoonAmount,
+    inTermCount,
+    inTermAmount,
+    paidCount,
+    paidTotalAmount
+  }
+})
+
+const filteredDebtOverviewRows = computed(() => {
+  const q = normalizeDebtSearchText(filters.value.search)
+  const f = debtTableFilter.value
+
+  const list = allDebtOverviewRows.value.filter((r) => {
+    if (f === 'unpaid' && r.remainingDebt <= 0) return false
+    if (f === 'overdue' && r.statusKey !== 'overdue') return false
+    if (f === 'due_soon' && r.statusKey !== 'due_soon') return false
+    if (f === 'in_term' && !(r.statusKey === 'in_term' || r.statusKey === 'no_due')) return false
+    if (f === 'paid' && r.statusKey !== 'paid') return false
+
+    if (q) {
+      const hay = normalizeDebtSearchText(
+        `${r.customerName} ${r.invoiceNo} ${r.poNo} ${r.fullItemName} ${r.invoiceDate} ${r.dueDate} ${r.customerObj?.mst || ''}`
+      )
+      if (!hay.includes(q)) return false
+    }
+    return true
+  })
+
+  const sortMode = debtTableSort.value
+  return [...list].sort((a, b) => {
+    if (sortMode === 'overdue_desc') {
+      // Quá hạn lên đầu (số ngày quá hạn lớn nhất trước), rồi đến sắp đến hạn, rồi trong hạn, rồi đã tất toán
+      const aUnpaid = a.remainingDebt > 0 ? 1 : 0
+      const bUnpaid = b.remainingDebt > 0 ? 1 : 0
+      if (bUnpaid !== aUnpaid) return bUnpaid - aUnpaid
+      const aOv = a.overdueDays !== null ? a.overdueDays : -999999
+      const bOv = b.overdueDays !== null ? b.overdueDays : -999999
+      if (bOv !== aOv) return bOv - aOv
+      return b.remainingDebt - a.remainingDebt
+    }
+    if (sortMode === 'due_asc') {
+      if (a.dueDateTs !== b.dueDateTs) return a.dueDateTs - b.dueDateTs
+      return b.remainingDebt - a.remainingDebt
+    }
+    if (sortMode === 'debt_desc') {
+      if (b.remainingDebt !== a.remainingDebt) return b.remainingDebt - a.remainingDebt
+      return (b.overdueDays ?? -999999) - (a.overdueDays ?? -999999)
+    }
+    if (sortMode === 'customer_asc') {
+      const cmp = a.customerName.localeCompare(b.customerName, 'vi')
+      if (cmp !== 0) return cmp
+      return (b.overdueDays ?? -999999) - (a.overdueDays ?? -999999)
+    }
+    if (sortMode === 'date_desc') {
+      if (b.invoiceDateTs !== a.invoiceDateTs) return b.invoiceDateTs - a.invoiceDateTs
+      return b.remainingDebt - a.remainingDebt
+    }
+    return 0
+  })
+})
+
+const groupedDebtOverviewRows = computed(() => {
+  const map = new Map()
+  filteredDebtOverviewRows.value.forEach((row) => {
+    const key = row.customerGroupKey || row.customerName
+    if (!map.has(key)) {
+      map.set(key, {
+        groupKey: key,
+        customerName: row.customerName,
+        customerObj: row.customerObj,
+        items: [],
+        totalAmount: 0,
+        paidAmount: 0,
+        remainingDebt: 0,
+        dueNowAmount: 0,
+        overdueCount: 0,
+        maxOverdueDays: -999999
+      })
+    }
+    const g = map.get(key)
+    g.items.push(row)
+    g.totalAmount += row.totalAmount
+    g.paidAmount += row.paidAmount
+    g.remainingDebt += row.remainingDebt
+    g.dueNowAmount += row.dueNowAmount
+    if (row.statusKey === 'overdue') g.overdueCount++
+    if (row.overdueDays !== null && row.overdueDays > g.maxOverdueDays) {
+      g.maxOverdueDays = row.overdueDays
+    }
+  })
+
+  const groups = Array.from(map.values())
+  const sortMode = debtTableSort.value
+  return groups.sort((a, b) => {
+    if (sortMode === 'customer_asc') return a.customerName.localeCompare(b.customerName, 'vi')
+    if (sortMode === 'debt_desc') return b.remainingDebt - a.remainingDebt
+    if (b.overdueCount !== a.overdueCount) return b.overdueCount - a.overdueCount
+    if (b.maxOverdueDays !== a.maxOverdueDays) return b.maxOverdueDays - a.maxOverdueDays
+    return b.remainingDebt - a.remainingDebt
+  })
+})
+
+const debtOverviewTotals = computed(() => {
+  const list = filteredDebtOverviewRows.value
+  const custSet = new Set()
+  let totalAmount = 0
+  let paidAmount = 0
+  let remainingDebt = 0
+  let dueNowAmount = 0
+  for (const r of list) {
+    custSet.add(r.customerGroupKey)
+    totalAmount += r.totalAmount
+    paidAmount += r.paidAmount
+    remainingDebt += r.remainingDebt
+    dueNowAmount += r.dueNowAmount
+  }
+  return {
+    rowCount: list.length,
+    customerCount: custSet.size,
+    totalAmount,
+    paidAmount,
+    remainingDebt,
+    dueNowAmount
+  }
+})
+
+const openDebtRowPaymentModal = (debtRow) => {
+  if (!debtRow) return
+  const kh = debtRow.customerObj || {
+    ma_khach_hang: debtRow.poRow?.Ma_khach_hang || debtRow.customerGroupKey,
+    ma_cong_ty: debtRow.poRow?.Ma_cong_ty || debtRow.customerGroupKey,
+    ten_cong_ty: debtRow.customerName,
+    ten_khach_hang: debtRow.poRow?.Ten_khach_hang || debtRow.customerName,
+    cong_no: debtRow.remainingDebt
+  }
+  openCustomerDebtModal(kh, debtRow.poRow)
 }
 
 const closePaymentModal = () => {
@@ -6198,6 +7372,7 @@ const fetchCustomers = async () => {
       if (!ctMap[maHD]) ctMap[maHD] = []
       ctMap[maHD].push(ct)
     })
+    hdChiTietByMaHd.value = ctMap
 
     const contractStatsMap = {}
 
@@ -12450,6 +13625,1610 @@ button.pl-opt-card.is-sheet-card .pl-opt-title {
 @media (max-width: 380px) {
   .sr-super-bento-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================================
+   DEBT OVERVIEW TABLE & VIEW MODE SWITCHER (PC + MOBILE • DARK / LIGHT / GLASS)
+   ========================================================================= */
+.sr-sb-view-debt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.sr-sb-view-debt-btn:hover,
+.sr-sb-view-debt-btn.is-active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #b91c1c;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+}
+
+.sr-sb-card.sb-card-com .sr-sb-view-debt-btn:hover,
+.sr-sb-card.sb-card-com .sr-sb-view-debt-btn.is-active {
+  color: #047857;
+}
+
+.cf-sb-overdue-inline {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fef08a;
+  margin-left: 3px;
+}
+
+/* Toolbar Left Group & View Mode Segmented Switcher */
+.cf-toolbar-left-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.cf-view-mode-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-border);
+  box-shadow: var(--cf-shadow-sm);
+  flex-shrink: 0;
+}
+
+.customer-page.page.theme-light-blue .cf-view-mode-seg {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+.customer-page.page.theme-custom-glass .cf-view-mode-seg {
+  background: linear-gradient(160deg, var(--cg-card-top, rgba(16, 42, 68, 0.56)), var(--cg-card-bot, rgba(8, 24, 44, 0.42)));
+  border-color: var(--cg-border, rgba(255, 255, 255, 0.28));
+  backdrop-filter: blur(var(--cg-blur, 22px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--cg-blur, 22px)) saturate(145%);
+}
+
+.cf-vm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cf-text-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+  transition: all 0.16s ease;
+}
+
+.cf-vm-btn i {
+  font-size: 14px;
+}
+
+.cf-vm-btn:hover {
+  color: var(--cf-text);
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.cf-vm-btn.is-active {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  color: #ffffff;
+  border-color: rgba(56, 189, 248, 0.42);
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.3);
+}
+
+.cf-vm-btn.is-debt-tab.is-active {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  border-color: rgba(252, 165, 165, 0.42);
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.3);
+}
+
+.cf-vm-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.18);
+  color: inherit;
+}
+
+.cf-vm-btn.is-active .cf-vm-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.cf-vm-btn:not(.is-active) .cf-vm-count.is-danger {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+}
+
+.cf-vm-btn:not(.is-active) .cf-vm-count.is-amber {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.cf-vm-btn:not(.is-active) .cf-vm-count.is-emerald {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.customer-page.page.theme-light-blue .cf-vm-btn:not(.is-active) .cf-vm-count.is-danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.customer-page.page.theme-light-blue .cf-vm-btn:not(.is-active) .cf-vm-count.is-amber {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.customer-page.page.theme-light-blue .cf-vm-btn:not(.is-active) .cf-vm-count.is-emerald {
+  background: #d1fae5;
+  color: #047857;
+}
+
+/* Debt Overview Workspace Container */
+.cf-debt-overview-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Control Bar */
+.cf-do-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-border);
+  box-shadow: var(--cf-shadow-sm);
+}
+
+.customer-page.page.theme-light-blue .cf-do-controls {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.customer-page.page.theme-custom-glass .cf-do-controls,
+.customer-page.page.theme-custom-glass .cf-do-table-card,
+.customer-page.page.theme-custom-glass .cf-do-mcard,
+.customer-page.page.theme-custom-glass .cf-do-mgroup,
+.customer-page.page.theme-custom-glass .cf-do-mob-summary {
+  background: linear-gradient(160deg, var(--cg-card-top, rgba(16, 42, 68, 0.62)), var(--cg-card-bot, rgba(8, 24, 44, 0.48))) !important;
+  border-color: var(--cg-border, rgba(255, 255, 255, 0.28)) !important;
+  backdrop-filter: blur(var(--cg-blur, 22px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--cg-blur, 22px)) saturate(145%);
+}
+
+.cf-do-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cf-do-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--cf-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+  transition: all 0.15s ease;
+}
+
+.cf-do-pill:hover {
+  border-color: rgba(148, 163, 184, 0.42);
+  color: var(--cf-text);
+}
+
+.cf-do-pill-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.cf-do-pill-amt {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.92;
+  padding-left: 5px;
+  border-left: 1px solid currentColor;
+}
+
+.cf-do-pill.is-rose-pill:not(.is-active) {
+  color: #fda4af;
+  border-color: rgba(239, 68, 68, 0.26);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.cf-do-pill.is-amber-pill:not(.is-active) {
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.26);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.cf-do-pill.is-emerald-pill:not(.is-active) {
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.24);
+  background: rgba(16, 185, 129, 0.07);
+}
+
+.cf-do-pill.is-active.is-sky {
+  background: rgba(2, 132, 199, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+
+.cf-do-pill.is-active.is-rose {
+  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+  border-color: #f87171;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(239, 68, 68, 0.3);
+}
+
+.cf-do-pill.is-active.is-amber {
+  background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(217, 119, 6, 0.28);
+}
+
+.cf-do-pill.is-active.is-emerald {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.cf-do-pill.is-active.is-slate {
+  background: rgba(148, 163, 184, 0.24);
+  border-color: rgba(203, 213, 225, 0.5);
+  color: #f8fafc;
+}
+
+.cf-do-pill.is-active.is-rose .cf-do-pill-cnt,
+.cf-do-pill.is-active.is-amber .cf-do-pill-cnt,
+.cf-do-pill.is-active.is-emerald .cf-do-pill-cnt {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* Light Blue Pill Overrides */
+.customer-page.page.theme-light-blue .cf-do-pill {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.customer-page.page.theme-light-blue .cf-do-pill.is-rose-pill:not(.is-active) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.customer-page.page.theme-light-blue .cf-do-pill.is-amber-pill:not(.is-active) {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.customer-page.page.theme-light-blue .cf-do-pill.is-emerald-pill:not(.is-active) {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.customer-page.page.theme-light-blue .cf-do-pill.is-active.is-sky {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.customer-page.page.theme-light-blue .cf-do-pill.is-active.is-slate {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.cf-do-right-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-do-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.customer-page.page.theme-light-blue .cf-do-seg {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.cf-do-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--cf-text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+  transition: all 0.14s ease;
+}
+
+.cf-do-seg-btn.is-active {
+  background: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.28);
+}
+
+.cf-do-sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--cf-input-bg);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: var(--cf-text-muted);
+}
+
+.customer-page.page.theme-light-blue .cf-do-sort-wrap {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.cf-do-sort-select {
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  color: var(--cf-text) !important;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0 !important;
+  margin: 0 !important;
+  cursor: pointer;
+  width: auto !important;
+}
+
+.cf-do-sort-select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.customer-page.page.theme-light-blue .cf-do-sort-select option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+/* 2-Tier Accounting Table Card */
+.cf-do-table-card {
+  border-radius: 14px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 12px 30px -10px rgba(2, 6, 23, 0.55);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table-card {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.07);
+}
+
+.cf-do-table-scroll {
+  width: 100%;
+  overflow: auto;
+  max-height: calc(100vh - 320px);
+  min-height: 260px;
+}
+
+.cf-do-table {
+  width: 100%;
+  min-width: 1120px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table {
+  color: #0f172a;
+}
+
+/* 2-Tier Sticky Headers */
+.cf-do-table thead tr.cf-do-th-tier1 th {
+  position: sticky;
+  top: 0;
+  z-index: 16;
+  height: 34px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: #111c30;
+  color: #e2e8f0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  white-space: nowrap;
+}
+
+.cf-do-table thead tr.cf-do-th-tier2 th {
+  position: sticky;
+  top: 34px;
+  z-index: 15;
+  height: 32px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #17243b;
+  color: #94a3b8;
+  border-bottom: 2px solid rgba(56, 189, 248, 0.28);
+  border-right: 1px solid rgba(148, 163, 184, 0.12);
+  white-space: nowrap;
+}
+
+.cf-do-table thead tr.cf-do-th-tier1 th[rowspan="2"] {
+  border-bottom: 2px solid rgba(56, 189, 248, 0.28);
+}
+
+.cf-do-table thead th:last-child {
+  border-right: none;
+}
+
+/* Semantic Group Top Accents on Tier 1 Header */
+.cf-do-table thead th.col-grp-delivery {
+  background: linear-gradient(180deg, rgba(2, 132, 199, 0.26) 0%, #111c30 100%);
+  color: #7dd3fc;
+  box-shadow: inset 0 2px 0 #38bdf8;
+}
+
+.cf-do-table thead th.col-grp-payment {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.24) 0%, #111c30 100%);
+  color: #6ee7b7;
+  box-shadow: inset 0 2px 0 #10b981;
+}
+
+.cf-do-table thead th.col-grp-debt {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.25) 0%, #111c30 100%);
+  color: #fca5a5;
+  box-shadow: inset 0 2px 0 #ef4444;
+}
+
+/* Light Blue Header Overrides */
+.customer-page.page.theme-light-blue .cf-do-table thead tr.cf-do-th-tier1 th {
+  background: #eff6ff;
+  color: #1e3a8a;
+  border-bottom-color: #cbd5e1;
+  border-right-color: #dbeafe;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table thead tr.cf-do-th-tier2 th {
+  background: #f8fbff;
+  color: #475569;
+  border-bottom: 2px solid #93c5fd;
+  border-right-color: #e2e8f0;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table thead tr.cf-do-th-tier1 th[rowspan="2"] {
+  border-bottom: 2px solid #93c5fd;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table thead th.col-grp-delivery {
+  background: #e0f2fe;
+  color: #0369a1;
+  box-shadow: inset 0 2px 0 #0284c7;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table thead th.col-grp-payment {
+  background: #ecfdf5;
+  color: #047857;
+  box-shadow: inset 0 2px 0 #059669;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table thead th.col-grp-debt {
+  background: #fef2f2;
+  color: #b91c1c;
+  box-shadow: inset 0 2px 0 #dc2626;
+}
+
+/* Column Widths */
+.cf-do-table .col-stt { width: 46px; }
+.cf-do-table .col-cust { min-width: 220px; max-width: 280px; }
+.cf-do-table .col-hd { width: 82px; }
+.cf-do-table .col-date { width: 94px; white-space: nowrap; }
+.cf-do-table .col-item { min-width: 145px; max-width: 210px; }
+.cf-do-table .col-money { width: 118px; white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
+.cf-do-table .col-overdue { width: 96px; white-space: nowrap; }
+.cf-do-table .col-act { width: 96px; white-space: nowrap; }
+
+/* Table Body Rows */
+.cf-do-row td {
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  border-right: 1px solid rgba(148, 163, 184, 0.07);
+  vertical-align: middle;
+  transition: background 0.14s ease;
+}
+
+.cf-do-row td:last-child {
+  border-right: none;
+}
+
+.cf-do-row {
+  cursor: pointer;
+}
+
+.cf-do-row:hover td {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.cf-do-row.is-status-overdue td {
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.cf-do-row.is-status-overdue td:first-child {
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
+.cf-do-row.is-status-overdue:hover td {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.cf-do-row.is-status-due_soon td:first-child {
+  box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.cf-do-row.is-status-paid td {
+  opacity: 0.82;
+}
+
+.customer-page.page.theme-light-blue .cf-do-row td {
+  border-bottom-color: #e2e8f0;
+  border-right-color: #f1f5f9;
+}
+
+.customer-page.page.theme-light-blue .cf-do-row:hover td {
+  background: #f0f9ff;
+}
+
+.customer-page.page.theme-light-blue .cf-do-row.is-status-overdue td {
+  background: #fff5f5;
+}
+
+.customer-page.page.theme-light-blue .cf-do-row.is-status-overdue:hover td {
+  background: #fee2e2;
+}
+
+/* Cell Content Typography */
+.cf-do-muted {
+  color: #64748b;
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.cf-do-cust-name {
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.customer-page.page.theme-light-blue .cf-do-cust-name {
+  color: #0f172a;
+}
+
+.cf-do-hd-stack,
+.cf-do-due-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.cf-do-hd-main {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 800;
+  font-size: 12px;
+  color: #38bdf8;
+}
+
+.customer-page.page.theme-light-blue .cf-do-hd-main {
+  color: #0284c7;
+}
+
+.cf-do-po-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.14);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.customer-page.page.theme-light-blue .cf-do-po-sub {
+  color: #64748b;
+  background: #f1f5f9;
+}
+
+.cf-do-date {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.customer-page.page.theme-light-blue .cf-do-date {
+  color: #334155;
+}
+
+.cf-do-item-text {
+  color: #cbd5e1;
+  font-weight: 500;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.customer-page.page.theme-light-blue .cf-do-item-text {
+  color: #334155;
+}
+
+.cf-do-dash {
+  color: #475569;
+}
+
+.customer-page.page.theme-light-blue .cf-do-dash {
+  color: #94a3b8;
+}
+
+.cf-do-num-base {
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.customer-page.page.theme-light-blue .cf-do-num-base {
+  color: #1e293b;
+}
+
+.cf-do-num-paid,
+.cf-do-num-settled {
+  font-weight: 700;
+  color: #34d399;
+}
+
+.customer-page.page.theme-light-blue .cf-do-num-paid,
+.customer-page.page.theme-light-blue .cf-do-num-settled {
+  color: #059669;
+}
+
+.cf-do-num-debt {
+  font-weight: 800;
+  color: #f87171;
+}
+
+.customer-page.page.theme-light-blue .cf-do-num-debt {
+  color: #dc2626;
+}
+
+.cf-do-num-due-now {
+  font-weight: 900;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.customer-page.page.theme-light-blue .cf-do-num-due-now {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.cf-do-mini-tag,
+.cf-do-dot-pill {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  font-family: 'Inter', sans-serif;
+}
+
+.cf-do-mini-tag {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.cf-do-dot-pill {
+  margin-left: 0;
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.35);
+}
+
+.customer-page.page.theme-light-blue .cf-do-dot-pill {
+  background: #ede9fe;
+  color: #6d28d9;
+  border-color: #c4b5fd;
+}
+
+/* Status Pills */
+.cf-do-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+}
+
+.cf-do-status-pill.is-overdue {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.cf-do-status-pill.is-soon {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fcd34d;
+}
+
+.cf-do-status-pill.is-term {
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+}
+
+.cf-do-status-pill.is-paid {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #34d399;
+  font-family: 'Inter', sans-serif;
+}
+
+.cf-do-status-pill.is-nodue {
+  background: rgba(100, 116, 139, 0.14);
+  color: #94a3b8;
+  font-family: 'Inter', sans-serif;
+}
+
+.customer-page.page.theme-light-blue .cf-do-status-pill.is-overdue {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #dc2626;
+}
+
+.customer-page.page.theme-light-blue .cf-do-status-pill.is-soon {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.customer-page.page.theme-light-blue .cf-do-status-pill.is-term {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.customer-page.page.theme-light-blue .cf-do-status-pill.is-paid {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+/* Row Action Button */
+.cf-do-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+  transition: all 0.15s ease;
+}
+
+.cf-do-act-btn.is-collect {
+  background: rgba(2, 132, 199, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #38bdf8;
+}
+
+.cf-do-act-btn.is-collect:hover {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.cf-do-act-btn.is-view,
+.cf-do-act-btn.is-group-open {
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+
+.cf-do-act-btn.is-view:hover,
+.cf-do-act-btn.is-group-open:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+}
+
+.customer-page.page.theme-light-blue .cf-do-act-btn.is-collect {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0369a1;
+}
+
+.customer-page.page.theme-light-blue .cf-do-act-btn.is-collect:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.customer-page.page.theme-light-blue .cf-do-act-btn.is-view,
+.customer-page.page.theme-light-blue .cf-do-act-btn.is-group-open {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+/* Grouped-by-Customer Rows */
+.cf-do-group-row {
+  cursor: pointer;
+}
+
+.cf-do-group-row td {
+  padding: 9px 10px;
+  background: rgba(30, 41, 59, 0.9);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  vertical-align: middle;
+}
+
+.cf-do-group-row.has-overdue td:first-child {
+  box-shadow: inset 3px 0 0 #ef4444;
+}
+
+.cf-do-group-row:hover td {
+  background: rgba(30, 58, 138, 0.35);
+}
+
+.customer-page.page.theme-light-blue .cf-do-group-row td {
+  background: #eff6ff;
+  border-bottom-color: #bfdbfe;
+  border-top-color: #dbeafe;
+}
+
+.customer-page.page.theme-light-blue .cf-do-group-row:hover td {
+  background: #dbeafe;
+}
+
+.cf-do-grp-chev {
+  font-size: 16px;
+  color: #38bdf8;
+}
+
+.customer-page.page.theme-light-blue .cf-do-grp-chev {
+  color: #0284c7;
+}
+
+.cf-do-grp-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-do-grp-idx {
+  font-size: 12px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+
+.cf-do-grp-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.customer-page.page.theme-light-blue .cf-do-grp-name {
+  color: #0f172a;
+}
+
+.cf-do-grp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.cf-do-grp-badge.is-danger {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.customer-page.page.theme-light-blue .cf-do-grp-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.customer-page.page.theme-light-blue .cf-do-grp-badge.is-danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.cf-do-grp-sum {
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.cf-do-grp-sum.is-paid { color: #34d399; }
+.cf-do-grp-sum.is-debt { color: #f87171; }
+.cf-do-grp-sum.is-due-now { color: #fca5a5; }
+
+.customer-page.page.theme-light-blue .cf-do-grp-sum { color: #0f172a; }
+.customer-page.page.theme-light-blue .cf-do-grp-sum.is-paid { color: #059669; }
+.customer-page.page.theme-light-blue .cf-do-grp-sum.is-debt { color: #dc2626; }
+.customer-page.page.theme-light-blue .cf-do-grp-sum.is-due-now { color: #b91c1c; }
+
+.cf-do-child-indent {
+  padding-left: 22px !important;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.cf-do-child-branch {
+  margin-right: 6px;
+  opacity: 0.5;
+}
+
+.cf-do-child-sub {
+  font-weight: 600;
+}
+
+/* Sticky Grand Total Footer */
+.cf-do-table tfoot tr.cf-do-total-row td {
+  position: sticky;
+  bottom: 0;
+  z-index: 14;
+  padding: 11px 10px;
+  background: linear-gradient(180deg, #111c30 0%, #0b1322 100%);
+  border-top: 2px solid rgba(56, 189, 248, 0.4);
+  font-weight: 900;
+  font-size: 13px;
+}
+
+.customer-page.page.theme-light-blue .cf-do-table tfoot tr.cf-do-total-row td {
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+  border-top: 2px solid #2563eb;
+  color: #0f172a;
+}
+
+.cf-do-total-label {
+  letter-spacing: 0.03em;
+  color: #f8fafc;
+}
+
+.customer-page.page.theme-light-blue .cf-do-total-label {
+  color: #1e3a8a;
+}
+
+.cf-do-total-meta {
+  font-weight: 600;
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-left: 6px;
+}
+
+.customer-page.page.theme-light-blue .cf-do-total-meta {
+  color: #475569;
+}
+
+.cf-do-tot-base { color: #f8fafc; }
+.cf-do-tot-paid { color: #34d399; }
+.cf-do-tot-debt { color: #f87171; font-size: 13.5px !important; }
+.cf-do-tot-due-now { color: #fca5a5; font-size: 13.5px !important; }
+
+.customer-page.page.theme-light-blue .cf-do-tot-base { color: #0f172a; }
+.customer-page.page.theme-light-blue .cf-do-tot-paid { color: #059669; }
+.customer-page.page.theme-light-blue .cf-do-tot-debt { color: #dc2626; }
+.customer-page.page.theme-light-blue .cf-do-tot-due-now { color: #b91c1c; }
+
+/* Mobile Debt Card List (<= 1100px — 100% Card-first Fintech UI) */
+.cf-do-mob-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cf-do-mob-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-border);
+  box-shadow: var(--cf-shadow-sm);
+}
+
+.customer-page.page.theme-light-blue .cf-do-mob-summary {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.cf-do-mob-sum-cell {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cf-do-mob-sum-cell.is-right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.cf-do-mob-sum-cell span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cf-text-muted);
+}
+
+.cf-do-mob-sum-cell strong {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.cf-do-mob-sum-cell strong.is-debt,
+.cf-do-mob-sum-cell strong.is-due-now { color: #f87171; }
+.cf-do-mob-sum-cell strong.is-settled { color: #34d399; }
+
+.customer-page.page.theme-light-blue .cf-do-mob-sum-cell strong.is-debt,
+.customer-page.page.theme-light-blue .cf-do-mob-sum-cell strong.is-due-now { color: #dc2626; }
+.customer-page.page.theme-light-blue .cf-do-mob-sum-cell strong.is-settled { color: #059669; }
+
+.cf-do-mob-sum-div {
+  width: 1px;
+  height: 34px;
+  background: rgba(148, 163, 184, 0.24);
+  flex-shrink: 0;
+}
+
+.cf-do-mob-list,
+.cf-do-mob-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cf-do-mcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-border);
+  box-shadow: var(--cf-shadow-sm);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.cf-do-mcard:active {
+  transform: scale(0.992);
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+.cf-do-mcard.is-status-overdue {
+  border-left: 4px solid #ef4444;
+}
+
+.cf-do-mcard.is-status-due_soon {
+  border-left: 4px solid #f59e0b;
+}
+
+.cf-do-mcard.is-status-paid {
+  border-left: 4px solid #10b981;
+}
+
+.cf-do-mcard.is-status-in_term {
+  border-left: 4px solid #0284c7;
+}
+
+.cf-do-mcard-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cf-do-mcard-cust {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--cf-text);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* Tier 2: Hero Debt Block + Progress Bar */
+.cf-do-mcard-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.cf-do-mcard-hero.is-compact {
+  padding: 9px 11px;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard-hero {
+  background: #f8fbff;
+  border-color: #dbeafe;
+}
+
+.cf-do-mcard-hero-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cf-do-mcard-hero-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cf-text-muted);
+}
+
+.cf-do-mcard-hero-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.cf-do-mcard-hero-val.is-debt { color: #f87171; }
+.cf-do-mcard-hero-val.is-paid { color: #34d399; }
+
+.customer-page.page.theme-light-blue .cf-do-mcard-hero-val.is-debt { color: #dc2626; }
+.customer-page.page.theme-light-blue .cf-do-mcard-hero-val.is-paid { color: #059669; }
+
+.cf-do-mcard-prog-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+
+.cf-do-mcard-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 0.25s ease;
+}
+
+.cf-do-mcard-prog-fill.is-full {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.cf-do-mcard-due-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(248, 113, 113, 0.34);
+  font-size: 12px;
+  color: #fecaca;
+}
+
+.cf-do-mcard-due-banner strong {
+  margin-left: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard-due-banner {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard-due-banner strong {
+  color: #dc2626;
+}
+
+/* Tier 3: Airy 2-Column Detail Grid */
+.cf-do-mcard-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 2px 2px 0;
+}
+
+.cf-do-mcard-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cf-do-mcard-k {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--cf-text-muted);
+}
+
+.cf-do-mcard-v {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cf-text);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.cf-do-mcard-v.is-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.cf-do-mcard-v.is-paid { color: #34d399; }
+.cf-do-mcard-v.is-debt { color: #f87171; }
+
+.customer-page.page.theme-light-blue .cf-do-mcard-v.is-paid { color: #059669; }
+.customer-page.page.theme-light-blue .cf-do-mcard-v.is-debt { color: #dc2626; }
+
+.cf-do-mcard-v-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cf-do-mcard-chip {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 800;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.cf-do-mcard-chip.is-soft {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard-chip {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard-chip.is-soft {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+/* Tier 4: Thumb-Friendly Footer */
+.cf-do-mcard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+}
+
+.cf-do-mcard-pct {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cf-text-muted);
+  min-width: 0;
+}
+
+.cf-do-act-btn.is-mob-cta {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* Mobile Grouped Cards */
+.cf-do-mgroup {
+  border-radius: 14px;
+  background: var(--cf-card);
+  border: 1px solid var(--cf-border);
+  overflow: hidden;
+  box-shadow: var(--cf-shadow-sm);
+}
+
+.customer-page.page.theme-light-blue .cf-do-mgroup {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+.cf-do-mgroup.has-overdue {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.cf-do-mgroup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  background: rgba(30, 41, 59, 0.78);
+  cursor: pointer;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mgroup-head {
+  background: #eff6ff;
+}
+
+.cf-do-mgroup-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--cf-text);
+}
+
+.cf-do-mgroup-title > i {
+  font-size: 18px;
+  color: #38bdf8;
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mgroup-title > i {
+  color: #0284c7;
+}
+
+.cf-do-mgroup-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cf-do-mgroup-name-wrap strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+}
+
+.cf-do-mgroup-tags {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cf-do-mgroup-nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+}
+
+.cf-do-mgroup-nums .is-debt { color: #f87171; }
+.cf-do-mgroup-nums .is-paid { color: #34d399; }
+.customer-page.page.theme-light-blue .cf-do-mgroup-nums .is-debt { color: #dc2626; }
+.customer-page.page.theme-light-blue .cf-do-mgroup-nums .is-paid { color: #059669; }
+
+.cf-do-mgroup-due-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.customer-page.page.theme-light-blue .cf-do-mgroup-due-sub {
+  color: #dc2626;
+}
+
+.cf-do-mgroup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+}
+
+.cf-do-mcard.is-nested {
+  box-shadow: none;
+  background: rgba(15, 23, 42, 0.52);
+}
+
+.customer-page.page.theme-light-blue .cf-do-mcard.is-nested {
+  background: #f8fbff;
+}
+
+@media (max-width: 1100px) {
+  .cf-toolbar-left-group {
+    width: 100%;
+  }
+
+  .cf-view-mode-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .cf-vm-btn {
+    width: 100%;
+  }
+
+  .cf-do-controls {
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .cf-do-pills {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Compact pills on mobile: hide verbose money suffix inside pills since Summary Banner displays exact totals */
+  .cf-do-pill-amt {
+    display: none;
+  }
+
+  .cf-do-right-tools {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .cf-do-sort-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .cf-do-sort-select {
+    width: 100% !important;
+    min-width: 0;
+  }
+
+  /* Avoid backdrop-filter on scrolling containers on mobile */
+  .customer-page.page.theme-custom-glass .cf-do-controls {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 </style>
