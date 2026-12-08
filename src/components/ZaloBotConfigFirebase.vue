@@ -933,7 +933,7 @@ const availableVariables = [
   { code: '{tong_khach_hang}', desc: 'Tổng số khách hàng' },
   { code: '{so_khach_no}', desc: 'Số lượng khách hàng đang nợ' },
   { code: '{tong_cong_no}', desc: 'Tổng số tiền công nợ phải thu' },
-  { code: '{chi_tiet_cong_no}', desc: 'Danh sách chi tiết từng khách đang nợ' }
+  { code: '{chi_tiet_cong_no}', desc: 'Chi tiết từng khách đang nợ (Tên công ty, Khách hàng, từng Số PO: công nợ, Tổng công nợ)' }
 ]
 
 const quickPresets = [

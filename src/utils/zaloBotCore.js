@@ -1568,6 +1568,58 @@ const formatAllPendingTasksSummary = ({
   return lines.join('\n').trim()
 }
 
+const formatDebtPoLabel = (po) => {
+  const rawPo = String(po?.so_po || '').trim()
+  if (rawPo) {
+    if (/^(?:PO|HĐ|HD)(?:[-_\s#.]|\d|$)/i.test(rawPo)) {
+      return rawPo
+    }
+    return `PO ${rawPo}`
+  }
+  const soHoaDon = String(po?.so_hoa_don || '').trim()
+  if (soHoaDon) {
+    return /^(?:HĐ|HD)(?:[-_\s#.]|\d|$)/i.test(soHoaDon) ? soHoaDon : `HĐ-${soHoaDon}`
+  }
+  const maHopDong = String(po?.ma_hop_dong || '').trim()
+  if (maHopDong) return maHopDong
+  return 'Chưa có số PO'
+}
+
+const formatDebtDetailBlock = (c, idx) => {
+  const debtPOs = Array.isArray(c.debt_pos) ? c.debt_pos : []
+  const companyName = String(
+    c.ten_cong_ty ||
+      c.Ten_cong_ty ||
+      debtPOs[0]?.ten_cong_ty ||
+      c.ten_khach_hang ||
+      c.Ten_khach_hang ||
+      c.ma_khach_hang ||
+      'Khách hàng'
+  ).trim()
+  const customerName = String(
+    c.ten_khach_hang ||
+      c.Ten_khach_hang ||
+      debtPOs[0]?.ten_khach_hang ||
+      'Chưa cập nhật'
+  ).trim()
+
+  const lines = [
+    `${idx + 1}. ${companyName}`,
+    `   - Khách hàng: ${customerName}`
+  ]
+
+  if (debtPOs.length > 0) {
+    debtPOs.forEach((po) => {
+      lines.push(`   - ${formatDebtPoLabel(po)}: ${formatNum(po.cong_no)} đ`)
+    })
+  } else {
+    lines.push(`   - Chưa gắn số PO: ${formatNum(c.cong_no)} đ`)
+  }
+
+  lines.push(`   - Tổng công nợ: ${formatNum(c.cong_no)} đ`)
+  return lines.join('\n')
+}
+
 export const buildContextFromDatasets = ({
   khVal = {},
   srVal = {},
@@ -1586,11 +1638,55 @@ export const buildContextFromDatasets = ({
   const customerNameById = {}
   let totalDebt = 0
 
-  const debtByMaKH = {}
-  Object.values(srVal || {}).forEach((sr) => {
+  const rawKhEntries = Object.entries(khVal || {})
+    .filter(([, raw]) => raw && typeof raw === 'object')
+    .map(([fbKey, raw]) => {
+      const maKH = String(raw.ma_khach_hang || raw.Ma_khach_hang || fbKey).trim()
+      const maCty = String(raw.ma_cong_ty || raw.Ma_cong_ty || '').trim()
+      const mst = String(raw.mst || raw.MST || '').trim()
+      return {
+        fbKey,
+        raw,
+        maKH,
+        maCty,
+        mst,
+        matchedSRCount: 0,
+        srDebtTotal: 0,
+        debtPOs: []
+      }
+    })
+
+  const khByMaKH = new Map()
+  const khByFbKey = new Map()
+  const khByMaCty = new Map()
+  const khByMst = new Map()
+  const mstCounts = new Map()
+
+  for (const entry of rawKhEntries) {
+    if (entry.maKH && !khByMaKH.has(entry.maKH)) khByMaKH.set(entry.maKH, entry)
+    if (entry.fbKey && !khByFbKey.has(entry.fbKey)) khByFbKey.set(entry.fbKey, entry)
+    if (entry.maCty && !khByMaCty.has(entry.maCty)) khByMaCty.set(entry.maCty, entry)
+    if (entry.mst) {
+      mstCounts.set(entry.mst, (mstCounts.get(entry.mst) || 0) + 1)
+      if (!khByMst.has(entry.mst)) khByMst.set(entry.mst, entry)
+    }
+  }
+
+  Object.entries(srVal || {}).forEach(([srKey, sr]) => {
     if (!sr || typeof sr !== 'object') return
-    const maKH = String(sr.Ma_khach_hang || sr.ma_khach_hang || '').trim()
-    if (!maKH) return
+    const srMaKH = String(sr.Ma_khach_hang || sr.ma_khach_hang || '').trim()
+    const srMaCty = String(sr.Ma_cong_ty || sr.ma_cong_ty || '').trim()
+    const srMst = String(sr.MST || sr.mst || '').trim()
+
+    const targetKh =
+      (srMaKH && (khByMaKH.get(srMaKH) || khByFbKey.get(srMaKH))) ||
+      (srMaCty && khByMaKH.get(srMaCty)) ||
+      (srMaCty && khByMaCty.get(srMaCty)) ||
+      (srMaKH && khByMaCty.get(srMaKH)) ||
+      (srMst && mstCounts.get(srMst) === 1 ? khByMst.get(srMst) : null)
+
+    if (!targetKh) return
+
     const tSau =
       Number(sr.Tong_tien_sau_thueVAT) > 0
         ? Number(sr.Tong_tien_sau_thueVAT)
@@ -1600,13 +1696,30 @@ export const buildContextFromDatasets = ({
       sr.cong_no !== undefined && sr.cong_no !== null && sr.cong_no !== ''
         ? Math.max(0, Number(sr.cong_no) || 0)
         : Math.max(0, tSau - daTT)
-    debtByMaKH[maKH] = (debtByMaKH[maKH] || 0) + cn
+
+    targetKh.matchedSRCount += 1
+    targetKh.srDebtTotal += cn
+    if (cn > 0) {
+      targetKh.debtPOs.push({
+        id: String(sr.ID || srKey || ''),
+        so_po: String(sr.So_PO || sr.so_po || '').trim(),
+        so_hoa_don: String(sr.so_hoa_don || sr.So_hoa_don || '').trim(),
+        ma_hop_dong: String(sr.ma_hop_dong || sr.Ma_hop_dong || '').trim(),
+        ten_cong_ty: String(sr.Ten_cong_ty || sr.ten_cong_ty || '').trim(),
+        ten_khach_hang: String(sr.Ten_khach_hang || sr.ten_khach_hang || '').trim(),
+        cong_no: cn
+      })
+    }
   })
 
-  Object.entries(khVal || {}).forEach(([fbKey, raw]) => {
-    if (!raw || typeof raw !== 'object') return
-    const maKH = String(raw.ma_khach_hang || raw.Ma_khach_hang || fbKey).trim()
-    const congNo = debtByMaKH[maKH] !== undefined ? debtByMaKH[maKH] : Number(raw.cong_no) || 0
+  for (const entry of rawKhEntries) {
+    const { fbKey, raw, maKH, matchedSRCount, srDebtTotal, debtPOs } = entry
+    const congNo = matchedSRCount > 0 ? srDebtTotal : Math.max(0, Number(raw.cong_no) || 0)
+    debtPOs.sort((a, b) => {
+      if ((b.cong_no || 0) !== (a.cong_no || 0)) return (b.cong_no || 0) - (a.cong_no || 0)
+      return formatDebtPoLabel(a).localeCompare(formatDebtPoLabel(b), 'vi')
+    })
+
     const displayName = String(
       raw.ten_cong_ty || raw.Ten_cong_ty || raw.ten_khach_hang || raw.Ten_khach_hang || maKH
     ).trim()
@@ -1619,14 +1732,15 @@ export const buildContextFromDatasets = ({
     const item = {
       ...raw,
       ma_khach_hang: maKH,
-      cong_no: congNo
+      cong_no: congNo,
+      debt_pos: debtPOs
     }
     customersList.push(item)
     if (congNo > 0) {
       debtCustomers.push(item)
       totalDebt += congNo
     }
-  })
+  }
 
   debtCustomers.sort((a, b) => (b.cong_no || 0) - (a.cong_no || 0))
 
@@ -1734,12 +1848,9 @@ export const buildContextFromDatasets = ({
     debtCustomers.length > 0
       ? debtCustomers
           .slice(0, 15)
-          .map(
-            (c, idx) =>
-              `${idx + 1}. ${c.ten_cong_ty || c.ten_khach_hang || c.ma_khach_hang} (${c.ma_khach_hang}): ${formatNum(c.cong_no)} đ`
-          )
-          .join('\n') +
-        (debtCustomers.length > 15 ? `\n... và ${debtCustomers.length - 15} khách hàng khác.` : '')
+          .map((c, idx) => formatDebtDetailBlock(c, idx))
+          .join('\n\n') +
+        (debtCustomers.length > 15 ? `\n\n... và ${debtCustomers.length - 15} khách hàng khác.` : '')
       : 'Hiện không có khách hàng nào còn công nợ.'
 
   return {
