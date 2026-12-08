@@ -157,53 +157,61 @@
               <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="picker-chev"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
 
-            <div v-if="openDropdownType === 'brand'" class="qlhh-pop-backdrop" @click="openDropdownType = ''"></div>
-            <div v-if="openDropdownType === 'brand'" class="qlhh-pop-menu" :class="{ 'theme-light-blue': uiTheme === 'light' }">
-              <div class="mob-sheet-grabber"></div>
-              <div class="qlhh-pop-head">
-                <span>Chọn Hãng sản xuất</span>
-                <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+            <Teleport to="body" :disabled="!isMobileDockViewport">
+              <div
+                v-if="openDropdownType === 'brand'"
+                class="qlhh-pop-layer"
+                :class="{ 'is-mobile-sheet': isMobileDockViewport, 'theme-light-blue': uiTheme === 'light' }"
+                @click.self.stop="openDropdownType = ''"
+              >
+                <div class="qlhh-pop-menu" :class="{ 'theme-light-blue': uiTheme === 'light' }" @click.stop>
+                  <div class="mob-sheet-grabber"></div>
+                  <div class="qlhh-pop-head">
+                    <span>Chọn Hãng sản xuất</span>
+                    <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+                  </div>
+                  <div class="qlhh-pop-search-wrap">
+                    <input
+                      type="text"
+                      v-model="brandDropdownSearch"
+                      placeholder="Tìm nhanh hãng..."
+                      class="qlhh-pop-search"
+                    />
+                  </div>
+                  <div class="qlhh-pop-list" @scroll="onFilterDropdownScroll($event, 'brand')">
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: !selectedBrandFilter }"
+                      @click="selectFilterOption('brand', '')"
+                    >
+                      <span>Tất cả Hãng</span>
+                      <span class="qlhh-pop-count tabular-nums">{{ items.length }}</span>
+                    </button>
+                    <button
+                      v-for="opt in displayedBrandOptions"
+                      :key="opt.value"
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: selectedBrandFilter === opt.value }"
+                      @click="selectFilterOption('brand', opt.value)"
+                    >
+                      <span>{{ opt.label }}</span>
+                      <span class="qlhh-pop-count tabular-nums">{{ opt.count }}</span>
+                    </button>
+                    <div v-if="!filteredBrandOptions.length" class="qlhh-pop-empty">Không tìm thấy hãng phù hợp</div>
+                    <button
+                      v-if="displayedBrandOptions.length < filteredBrandOptions.length"
+                      type="button"
+                      class="qlhh-pop-more"
+                      @click="brandDropdownLimit += FILTER_DROPDOWN_PAGE_SIZE"
+                    >
+                      Đang hiện {{ displayedBrandOptions.length }}/{{ filteredBrandOptions.length }} — Bấm tải thêm
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="qlhh-pop-search-wrap">
-                <input
-                  type="text"
-                  v-model="brandDropdownSearch"
-                  placeholder="Tìm nhanh hãng..."
-                  class="qlhh-pop-search"
-                />
-              </div>
-              <div class="qlhh-pop-list" @scroll="onFilterDropdownScroll($event, 'brand')">
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: !selectedBrandFilter }"
-                  @click="selectFilterOption('brand', '')"
-                >
-                  <span>Tất cả Hãng</span>
-                  <span class="qlhh-pop-count tabular-nums">{{ items.length }}</span>
-                </button>
-                <button
-                  v-for="opt in displayedBrandOptions"
-                  :key="opt.value"
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: selectedBrandFilter === opt.value }"
-                  @click="selectFilterOption('brand', opt.value)"
-                >
-                  <span>{{ opt.label }}</span>
-                  <span class="qlhh-pop-count tabular-nums">{{ opt.count }}</span>
-                </button>
-                <div v-if="!filteredBrandOptions.length" class="qlhh-pop-empty">Không tìm thấy hãng phù hợp</div>
-                <button
-                  v-if="displayedBrandOptions.length < filteredBrandOptions.length"
-                  type="button"
-                  class="qlhh-pop-more"
-                  @click="brandDropdownLimit += FILTER_DROPDOWN_PAGE_SIZE"
-                >
-                  Đang hiện {{ displayedBrandOptions.length }}/{{ filteredBrandOptions.length }} — Bấm tải thêm
-                </button>
-              </div>
-            </div>
+            </Teleport>
           </div>
 
           <!-- 2. Lọc Danh mục -->
@@ -226,53 +234,61 @@
               <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="picker-chev"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
 
-            <div v-if="openDropdownType === 'category'" class="qlhh-pop-backdrop" @click="openDropdownType = ''"></div>
-            <div v-if="openDropdownType === 'category'" class="qlhh-pop-menu is-wide" :class="{ 'theme-light-blue': uiTheme === 'light' }">
-              <div class="mob-sheet-grabber"></div>
-              <div class="qlhh-pop-head">
-                <span>Chọn Danh mục</span>
-                <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+            <Teleport to="body" :disabled="!isMobileDockViewport">
+              <div
+                v-if="openDropdownType === 'category'"
+                class="qlhh-pop-layer"
+                :class="{ 'is-mobile-sheet': isMobileDockViewport, 'theme-light-blue': uiTheme === 'light' }"
+                @click.self.stop="openDropdownType = ''"
+              >
+                <div class="qlhh-pop-menu is-wide" :class="{ 'theme-light-blue': uiTheme === 'light' }" @click.stop>
+                  <div class="mob-sheet-grabber"></div>
+                  <div class="qlhh-pop-head">
+                    <span>Chọn Danh mục</span>
+                    <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+                  </div>
+                  <div class="qlhh-pop-search-wrap">
+                    <input
+                      type="text"
+                      v-model="categoryDropdownSearch"
+                      placeholder="Tìm nhanh danh mục..."
+                      class="qlhh-pop-search"
+                    />
+                  </div>
+                  <div class="qlhh-pop-list" @scroll="onFilterDropdownScroll($event, 'category')">
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: !selectedCategoryFilter }"
+                      @click="selectFilterOption('category', '')"
+                    >
+                      <span>Tất cả Danh mục</span>
+                      <span class="qlhh-pop-count tabular-nums">{{ categoryFilterTotalItems }}</span>
+                    </button>
+                    <button
+                      v-for="opt in displayedCategoryOptions"
+                      :key="opt.value"
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: selectedCategoryFilter === opt.value }"
+                      @click="selectFilterOption('category', opt.value)"
+                    >
+                      <span :title="opt.label">{{ opt.label }}</span>
+                      <span class="qlhh-pop-count tabular-nums">{{ opt.count }}</span>
+                    </button>
+                    <div v-if="!filteredCategoryOptions.length" class="qlhh-pop-empty">Không tìm thấy danh mục phù hợp</div>
+                    <button
+                      v-if="displayedCategoryOptions.length < filteredCategoryOptions.length"
+                      type="button"
+                      class="qlhh-pop-more"
+                      @click="categoryDropdownLimit += FILTER_DROPDOWN_PAGE_SIZE"
+                    >
+                      Đang hiện {{ displayedCategoryOptions.length }}/{{ filteredCategoryOptions.length }} — Bấm tải thêm
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="qlhh-pop-search-wrap">
-                <input
-                  type="text"
-                  v-model="categoryDropdownSearch"
-                  placeholder="Tìm nhanh danh mục..."
-                  class="qlhh-pop-search"
-                />
-              </div>
-              <div class="qlhh-pop-list" @scroll="onFilterDropdownScroll($event, 'category')">
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: !selectedCategoryFilter }"
-                  @click="selectFilterOption('category', '')"
-                >
-                  <span>Tất cả Danh mục</span>
-                  <span class="qlhh-pop-count tabular-nums">{{ categoryFilterTotalItems }}</span>
-                </button>
-                <button
-                  v-for="opt in displayedCategoryOptions"
-                  :key="opt.value"
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: selectedCategoryFilter === opt.value }"
-                  @click="selectFilterOption('category', opt.value)"
-                >
-                  <span :title="opt.label">{{ opt.label }}</span>
-                  <span class="qlhh-pop-count tabular-nums">{{ opt.count }}</span>
-                </button>
-                <div v-if="!filteredCategoryOptions.length" class="qlhh-pop-empty">Không tìm thấy danh mục phù hợp</div>
-                <button
-                  v-if="displayedCategoryOptions.length < filteredCategoryOptions.length"
-                  type="button"
-                  class="qlhh-pop-more"
-                  @click="categoryDropdownLimit += FILTER_DROPDOWN_PAGE_SIZE"
-                >
-                  Đang hiện {{ displayedCategoryOptions.length }}/{{ filteredCategoryOptions.length }} — Bấm tải thêm
-                </button>
-              </div>
-            </div>
+            </Teleport>
           </div>
 
           <!-- 3. Chọn Bảng Giá -->
@@ -295,47 +311,55 @@
               <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="picker-chev"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
 
-            <div v-if="openDropdownType === 'pricelist'" class="qlhh-pop-backdrop" @click="openDropdownType = ''"></div>
-            <div v-if="openDropdownType === 'pricelist'" class="qlhh-pop-menu is-wide" :class="{ 'theme-light-blue': uiTheme === 'light' }">
-              <div class="mob-sheet-grabber"></div>
-              <div class="qlhh-pop-head">
-                <span>Chọn Bảng giá áp dụng</span>
-                <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+            <Teleport to="body" :disabled="!isMobileDockViewport">
+              <div
+                v-if="openDropdownType === 'pricelist'"
+                class="qlhh-pop-layer"
+                :class="{ 'is-mobile-sheet': isMobileDockViewport, 'theme-light-blue': uiTheme === 'light' }"
+                @click.self.stop="openDropdownType = ''"
+              >
+                <div class="qlhh-pop-menu is-wide" :class="{ 'theme-light-blue': uiTheme === 'light' }" @click.stop>
+                  <div class="mob-sheet-grabber"></div>
+                  <div class="qlhh-pop-head">
+                    <span>Chọn Bảng giá áp dụng</span>
+                    <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+                  </div>
+                  <div class="qlhh-pop-list">
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: !selectedPriceListId }"
+                      @click="selectedPriceListId = ''; openDropdownType = ''"
+                    >
+                      <span>Giá gốc hệ thống</span>
+                      <span class="qlhh-pop-count tabular-nums">{{ items.length }} SP</span>
+                    </button>
+                    <button
+                      v-for="pl in priceLists"
+                      :key="pl._firebaseKey"
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: selectedPriceListId === pl._firebaseKey }"
+                      @click="selectedPriceListId = pl._firebaseKey; openDropdownType = ''"
+                    >
+                      <span :title="pl.ten_bang_gia + formatPriceListPeriodInline(pl)">
+                        {{ pl.ten_bang_gia }}{{ formatPriceListPeriodInline(pl) }}
+                      </span>
+                      <span class="qlhh-pop-count tabular-nums">{{ (pl.items || []).length }} SP</span>
+                    </button>
+                  </div>
+                  <div class="qlhh-pop-foot">
+                    <button
+                      type="button"
+                      class="qlhh-pop-create-btn"
+                      @click="openDropdownType = ''; openCreatePriceListModal()"
+                    >
+                      + Tạo bảng giá mới
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="qlhh-pop-list">
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: !selectedPriceListId }"
-                  @click="selectedPriceListId = ''; openDropdownType = ''"
-                >
-                  <span>Giá gốc hệ thống</span>
-                  <span class="qlhh-pop-count tabular-nums">{{ items.length }} SP</span>
-                </button>
-                <button
-                  v-for="pl in priceLists"
-                  :key="pl._firebaseKey"
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: selectedPriceListId === pl._firebaseKey }"
-                  @click="selectedPriceListId = pl._firebaseKey; openDropdownType = ''"
-                >
-                  <span :title="pl.ten_bang_gia + formatPriceListPeriodInline(pl)">
-                    {{ pl.ten_bang_gia }}{{ formatPriceListPeriodInline(pl) }}
-                  </span>
-                  <span class="qlhh-pop-count tabular-nums">{{ (pl.items || []).length }} SP</span>
-                </button>
-              </div>
-              <div class="qlhh-pop-foot">
-                <button
-                  type="button"
-                  class="qlhh-pop-create-btn"
-                  @click="openDropdownType = ''; openCreatePriceListModal()"
-                >
-                  + Tạo bảng giá mới
-                </button>
-              </div>
-            </div>
+            </Teleport>
           </div>
 
           <!-- 6. Sắp xếp -->
@@ -358,43 +382,51 @@
               <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="picker-chev"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
 
-            <div v-if="openDropdownType === 'sort'" class="qlhh-pop-backdrop" @click="openDropdownType = ''"></div>
-            <div v-if="openDropdownType === 'sort'" class="qlhh-pop-menu" :class="{ 'theme-light-blue': uiTheme === 'light' }">
-              <div class="mob-sheet-grabber"></div>
-              <div class="qlhh-pop-head">
-                <span>Sắp xếp danh sách</span>
-                <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+            <Teleport to="body" :disabled="!isMobileDockViewport">
+              <div
+                v-if="openDropdownType === 'sort'"
+                class="qlhh-pop-layer"
+                :class="{ 'is-mobile-sheet': isMobileDockViewport, 'theme-light-blue': uiTheme === 'light' }"
+                @click.self.stop="openDropdownType = ''"
+              >
+                <div class="qlhh-pop-menu" :class="{ 'theme-light-blue': uiTheme === 'light' }" @click.stop>
+                  <div class="mob-sheet-grabber"></div>
+                  <div class="qlhh-pop-head">
+                    <span>Sắp xếp danh sách</span>
+                    <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
+                  </div>
+                  <div class="qlhh-pop-list">
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: sortOrder === 'default' }"
+                      @click="sortOrder = 'default'; openDropdownType = ''"
+                    >
+                      <span>Mặc định (theo danh mục)</span>
+                      <span v-if="sortOrder === 'default'" class="qlhh-pop-check">✓</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: sortOrder === 'newest' }"
+                      @click="sortOrder = 'newest'; openDropdownType = ''"
+                    >
+                      <span>Mới cập nhật → Cũ nhất</span>
+                      <span v-if="sortOrder === 'newest'" class="qlhh-pop-check">✓</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="qlhh-pop-item"
+                      :class="{ active: sortOrder === 'oldest' }"
+                      @click="sortOrder = 'oldest'; openDropdownType = ''"
+                    >
+                      <span>Cũ nhất → Mới cập nhật</span>
+                      <span v-if="sortOrder === 'oldest'" class="qlhh-pop-check">✓</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="qlhh-pop-list">
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: sortOrder === 'default' }"
-                  @click="sortOrder = 'default'; openDropdownType = ''"
-                >
-                  <span>Mặc định (theo danh mục)</span>
-                  <span v-if="sortOrder === 'default'" class="qlhh-pop-check">✓</span>
-                </button>
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: sortOrder === 'newest' }"
-                  @click="sortOrder = 'newest'; openDropdownType = ''"
-                >
-                  <span>Mới cập nhật → Cũ nhất</span>
-                  <span v-if="sortOrder === 'newest'" class="qlhh-pop-check">✓</span>
-                </button>
-                <button
-                  type="button"
-                  class="qlhh-pop-item"
-                  :class="{ active: sortOrder === 'oldest' }"
-                  @click="sortOrder = 'oldest'; openDropdownType = ''"
-                >
-                  <span>Cũ nhất → Mới cập nhật</span>
-                  <span v-if="sortOrder === 'oldest'" class="qlhh-pop-check">✓</span>
-                </button>
-              </div>
-            </div>
+            </Teleport>
           </div>
 
           <button
@@ -477,87 +509,95 @@
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="picker-chev"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
 
-            <div v-if="openDropdownType === 'display'" class="qlhh-pop-backdrop" @click="openDropdownType = ''"></div>
-            <div v-if="openDropdownType === 'display'" class="qlhh-pop-menu is-align-right is-display-pop" :class="{ 'theme-light-blue': uiTheme === 'light' }">
-              <div class="mob-sheet-grabber"></div>
-              <div class="qlhh-pop-head">
-                <span>Chế độ hiển thị</span>
-                <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
-              </div>
-              <div class="qlhh-display-pop-body">
-                <div class="qlhh-display-sec">
-                  <div class="qlhh-display-sec-lbl">Kiểu danh sách</div>
-                  <div class="qlhh-display-grid">
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: viewMode === 'card' }"
-                      @click="setViewMode('card')"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-                      <span>Thẻ</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: viewMode === 'table' }"
-                      @click="setViewMode('table')"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                      <span>Bảng</span>
-                    </button>
+            <Teleport to="body" :disabled="!isMobileDockViewport">
+              <div
+                v-if="openDropdownType === 'display'"
+                class="qlhh-pop-layer"
+                :class="{ 'is-mobile-sheet': isMobileDockViewport, 'theme-light-blue': uiTheme === 'light' }"
+                @click.self.stop="openDropdownType = ''"
+              >
+                <div class="qlhh-pop-menu is-align-right is-display-pop" :class="{ 'theme-light-blue': uiTheme === 'light' }" @click.stop>
+                  <div class="mob-sheet-grabber"></div>
+                  <div class="qlhh-pop-head">
+                    <span>Chế độ hiển thị</span>
+                    <button type="button" class="qlhh-pop-close" @click="openDropdownType = ''">✕</button>
                   </div>
-                </div>
+                  <div class="qlhh-display-pop-body">
+                    <div class="qlhh-display-sec">
+                      <div class="qlhh-display-sec-lbl">Kiểu danh sách</div>
+                      <div class="qlhh-display-grid">
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: viewMode === 'card' }"
+                          @click="setViewMode('card')"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                          <span>Thẻ</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: viewMode === 'table' }"
+                          @click="setViewMode('table')"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                          <span>Bảng</span>
+                        </button>
+                      </div>
+                    </div>
 
-                <div class="qlhh-display-sec">
-                  <div class="qlhh-display-sec-lbl">Giao diện (Theme)</div>
-                  <div class="qlhh-display-grid">
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: uiTheme === 'light' }"
-                      @click="uiTheme !== 'light' && toggleUiTheme()"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-                      <span>Light Mode</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: uiTheme === 'dark' }"
-                      @click="uiTheme !== 'dark' && toggleUiTheme()"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                      <span>Dark Mode</span>
-                    </button>
-                  </div>
-                </div>
+                    <div class="qlhh-display-sec">
+                      <div class="qlhh-display-sec-lbl">Giao diện (Theme)</div>
+                      <div class="qlhh-display-grid">
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: uiTheme === 'light' }"
+                          @click="uiTheme !== 'light' && toggleUiTheme()"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                          <span>Light Mode</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: uiTheme === 'dark' }"
+                          @click="uiTheme !== 'dark' && toggleUiTheme()"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                          <span>Dark Mode</span>
+                        </button>
+                      </div>
+                    </div>
 
-                <div v-if="totalGroupsCount > 0" class="qlhh-display-sec">
-                  <div class="qlhh-display-sec-lbl">Nhóm danh mục</div>
-                  <div class="qlhh-display-grid">
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: !areAllCategoriesCollapsed }"
-                      @click="areAllCategoriesCollapsed && toggleAllCategoriesCollapse()"
-                    >
-                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-                      <span>Mở rộng</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="qlhh-display-opt"
-                      :class="{ active: areAllCategoriesCollapsed }"
-                      @click="!areAllCategoriesCollapsed && toggleAllCategoriesCollapse()"
-                    >
-                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
-                      <span>Thu gọn</span>
-                    </button>
+                    <div v-if="totalGroupsCount > 0" class="qlhh-display-sec">
+                      <div class="qlhh-display-sec-lbl">Nhóm danh mục</div>
+                      <div class="qlhh-display-grid">
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: !areAllCategoriesCollapsed }"
+                          @click="areAllCategoriesCollapsed && toggleAllCategoriesCollapse()"
+                        >
+                          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                          <span>Mở rộng</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="qlhh-display-opt"
+                          :class="{ active: areAllCategoriesCollapsed }"
+                          @click="!areAllCategoriesCollapsed && toggleAllCategoriesCollapse()"
+                        >
+                          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+                          <span>Thu gọn</span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </Teleport>
           </div>
 
           <button
@@ -23459,7 +23499,8 @@ const isAnyPrimaryOverlayOpen = computed(() =>
     showSophosDbSyncModal.value ||
     showSophosTgSyncModal.value ||
     asyncResultModal.value?.show ||
-    (isMobileDockViewport.value && showQuoteCartDrawer.value)
+    (isMobileDockViewport.value && showQuoteCartDrawer.value) ||
+    (isMobileDockViewport.value && Boolean(openDropdownType.value))
   )
 )
 
@@ -28446,7 +28487,8 @@ onUnmounted(() => {
 .qlhh-page,
 .qlhh-modal-backdrop,
 .qlhh-hub-overlay,
-.qlhh-fm-overlay {
+.qlhh-fm-overlay,
+.qlhh-pop-layer {
   --font-sans: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -28506,7 +28548,8 @@ onUnmounted(() => {
 .qlhh-modal-backdrop.theme-light-blue,
 .qlhh-hub-overlay.theme-light-blue,
 .qlhh-fm-overlay.theme-light-blue,
-.qlhh-cmp-overlay.theme-light-blue {
+.qlhh-cmp-overlay.theme-light-blue,
+.qlhh-pop-layer.theme-light-blue {
   --bg-canvas: linear-gradient(180deg, #eef4fb 0%, #e2ecf8 100%);
   --bg-surface: #ffffff;
   --bg-card: #ffffff;
@@ -28572,7 +28615,9 @@ onUnmounted(() => {
 .qlhh-page *,
 .qlhh-page .qlhh-modal-backdrop *,
 .qlhh-page .import-overlay *,
-.qlhh-page .quote-cart-right-sidebar * {
+.qlhh-page .quote-cart-right-sidebar *,
+.qlhh-pop-layer,
+.qlhh-pop-layer * {
   box-sizing: border-box;
   font-family: var(--font-sans);
 }
@@ -29349,12 +29394,60 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-/* Adaptive Popover Menu (PC Popover ↔ Mobile Bottom Sheet) */
+/* Adaptive Popover Menu (PC Popover ↔ Teleported Mobile Bottom Sheet) */
+.qlhh-pop-layer {
+  position: static;
+}
 .qlhh-pop-backdrop {
   display: none;
 }
 .mob-sheet-grabber {
   display: none;
+}
+
+@keyframes qlhhSheetFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes qlhhSheetSlideUp {
+  from {
+    transform: translateY(28px);
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.qlhh-pop-layer.is-mobile-sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  z-index: 12500;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.48;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+  animation: qlhhSheetFadeIn 0.18s ease-out;
+}
+.qlhh-pop-layer.is-mobile-sheet.theme-light-blue {
+  background: rgba(15, 23, 42, 0.46);
 }
 
 .qlhh-pop-menu {
@@ -29364,6 +29457,7 @@ onUnmounted(() => {
   width: 265px;
   z-index: 1200;
   background: var(--bg-modal);
+  color: var(--ink-primary);
   border: 1px solid var(--border-strong);
   border-radius: 13px;
   box-shadow: var(--shadow-modal);
@@ -29380,6 +29474,91 @@ onUnmounted(() => {
 }
 .qlhh-pop-menu.is-display-pop {
   width: 270px;
+}
+
+.qlhh-pop-layer.is-mobile-sheet > .qlhh-pop-menu,
+.qlhh-pop-layer.is-mobile-sheet > .qlhh-pop-menu.is-wide,
+.qlhh-pop-layer.is-mobile-sheet > .qlhh-pop-menu.is-align-right,
+.qlhh-pop-layer.is-mobile-sheet > .qlhh-pop-menu.is-display-pop {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  max-width: 560px;
+  max-height: min(82dvh, calc(100% - max(24px, env(safe-area-inset-top, 0px))));
+  z-index: 1;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--border-strong);
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -16px 42px rgba(2, 6, 23, 0.42);
+  padding-bottom: 0;
+  animation: qlhhSheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.qlhh-pop-layer.is-mobile-sheet .mob-sheet-grabber {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-control);
+  margin: 10px auto 4px;
+  flex-shrink: 0;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-head {
+  padding: 10px 16px 12px;
+  font-size: 14.5px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-search-wrap {
+  padding: 10px 14px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-search {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 8px 10px 12px;
+  gap: 4px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-list:last-child,
+.qlhh-pop-layer.is-mobile-sheet .qlhh-display-pop-body:last-child {
+  padding-bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-item {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-more {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-foot {
+  padding: 10px 14px max(14px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+}
+.qlhh-pop-layer.is-mobile-sheet .qlhh-pop-create-btn {
+  height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
 }
 .qlhh-display-pop-body {
   padding: 10px 12px 12px;
@@ -29441,24 +29620,33 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   font-weight: 800;
   color: var(--ink-strong);
+  flex-shrink: 0;
 }
 .qlhh-pop-close {
   width: 24px;
   height: 24px;
+  padding: 0;
   border-radius: 6px;
   border: 1px solid var(--border-control);
   background: var(--bg-input);
   color: var(--ink-muted);
   font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
 .qlhh-pop-search-wrap {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 .qlhh-pop-search {
   width: 100%;
@@ -29497,6 +29685,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .qlhh-pop-item span:first-child {
@@ -29547,6 +29736,7 @@ onUnmounted(() => {
   padding: 8px 10px;
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-modal-head);
+  flex-shrink: 0;
 }
 .qlhh-pop-create-btn {
   width: 100%;
@@ -31205,8 +31395,13 @@ label.hub-choice-card:hover {
   .qlhh-filter-left {
     width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     flex-wrap: nowrap;
     padding-bottom: 2px;
+  }
+  .qlhh-filter-left::-webkit-scrollbar {
+    display: none;
   }
   .qlhh-picker-btn,
   .qlhh-vol-pill,
@@ -31214,7 +31409,7 @@ label.hub-choice-card:hover {
     flex-shrink: 0;
   }
 
-  /* Adaptive Pickers become Bottom Sheets on Mobile */
+  /* Adaptive Pickers become Bottom Sheets on Mobile (fallback if not teleported) */
   .qlhh-pop-backdrop {
     display: block;
     position: fixed;
@@ -31222,9 +31417,10 @@ label.hub-choice-card:hover {
     z-index: 10025;
     background: rgba(2, 6, 23, 0.62);
     backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
   }
-  .qlhh-pop-menu,
-  .qlhh-pop-menu.is-wide {
+  .qlhh-pop-layer:not(.is-mobile-sheet) .qlhh-pop-menu,
+  .qlhh-pop-layer:not(.is-mobile-sheet) .qlhh-pop-menu.is-wide {
     position: fixed;
     left: 0;
     right: 0;
@@ -31235,7 +31431,7 @@ label.hub-choice-card:hover {
     z-index: 10030;
     border-radius: 18px 18px 0 0;
     border-bottom: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
   }
   .mob-sheet-grabber {
     display: block;

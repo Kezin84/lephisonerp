@@ -682,7 +682,7 @@ const isBaoGiaFirebaseRoute = computed(() => route.path === '/baogiafirebase' ||
 const hasGlobalOpenModal = ref(false)
 
 const GLOBAL_MODAL_SELECTORS =
-  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay'
+  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet'
 
 const EXCLUDED_SCROLL_SELECTORS =
   `${GLOBAL_MODAL_SELECTORS}, .quote-col-setting-dropdown, .mobile-drawer, .sidebar`
@@ -1162,7 +1162,7 @@ onUnmounted(() => {
 
 .app-layout.has-open-modal .scroll-to-top,
 body.app-has-open-modal .app-layout .scroll-to-top,
-.app-layout:has(.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay) .scroll-to-top {
+.app-layout:has(.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet) .scroll-to-top {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
