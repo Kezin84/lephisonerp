@@ -4443,6 +4443,16 @@ export function formatMoneyVal(val: number, currency: 'VND' | 'USD'): string {
   return Math.round(n).toLocaleString('vi-VN')
 }
 
+export function formatVatMoneyVal(val: number, currency: 'VND' | 'USD'): string {
+  const n = Number(val) || 0
+  if (currency === 'USD') {
+    if (Math.abs(n) < 0.005) return ''
+  } else {
+    if (Math.round(n) === 0) return ''
+  }
+  return formatMoneyVal(n, currency)
+}
+
 export function computeAgencyTotals(ctx: QuoteExportContext): {
   tongUsd: number
   tongVnd: number
@@ -4646,16 +4656,16 @@ export function buildGlobalTokenMap(tpl: PrintTemplateConfig, ctx: QuoteExportCo
 
     '{{TONG_TRUOC_THUE}}': formatMoneyVal(ctx.totals.truoc, curr),
     '{{TONG_TRUOC_THUE_USD}}': formatMoneyVal(tongTruocUsd, 'USD'),
-    '{{TONG_TIEN_VAT}}': formatMoneyVal(ctx.totals.vat, curr),
+    '{{TONG_TIEN_VAT}}': formatVatMoneyVal(ctx.totals.vat, curr),
     '{{TONG_SAU_THUE}}': formatMoneyVal(ctx.totals.sau, curr),
     '{{TONG_TRUOC_LIST}}': formatMoneyVal(threeTotals.list.truoc, curr),
-    '{{TONG_VAT_LIST}}': formatMoneyVal(threeTotals.list.vat, curr),
+    '{{TONG_VAT_LIST}}': formatVatMoneyVal(threeTotals.list.vat, curr),
     '{{TONG_SAU_LIST}}': formatMoneyVal(threeTotals.list.sau, curr),
     '{{TONG_TRUOC_KHACH}}': formatMoneyVal(threeTotals.khach.truoc, curr),
-    '{{TONG_VAT_KHACH}}': formatMoneyVal(threeTotals.khach.vat, curr),
+    '{{TONG_VAT_KHACH}}': formatVatMoneyVal(threeTotals.khach.vat, curr),
     '{{TONG_SAU_KHACH}}': formatMoneyVal(threeTotals.khach.sau, curr),
     '{{TONG_TRUOC_HD}}': formatMoneyVal(threeTotals.hd.truoc, curr),
-    '{{TONG_VAT_HD}}': formatMoneyVal(threeTotals.hd.vat, curr),
+    '{{TONG_VAT_HD}}': formatVatMoneyVal(threeTotals.hd.vat, curr),
     '{{TONG_SAU_HD}}': formatMoneyVal(threeTotals.hd.sau, curr),
     '{{TONG_NET_MARGIN}}': formatMoneyVal(threeTotals.netMargin, curr),
     '{{TONG_MUC_OFF}}': formatMoneyVal(ctx.totals.off, curr),
@@ -4670,7 +4680,7 @@ export function buildGlobalTokenMap(tpl: PrintTemplateConfig, ctx: QuoteExportCo
     // Agency / Dealer Totals
     '{{DL_TONG_USD}}': formatMoneyVal(dlTotals.tongUsd, 'USD'),
     '{{DL_TONG_VND}}': formatMoneyVal(dlTotals.tongVnd, 'VND'),
-    '{{DL_TONG_VAT}}': formatMoneyVal(dlTotals.tongVat, 'VND'),
+    '{{DL_TONG_VAT}}': formatVatMoneyVal(dlTotals.tongVat, 'VND'),
     '{{DL_TONG_SAU_THUE}}': formatMoneyVal(dlTotals.tongSauThue, 'VND')
   }
 }
@@ -4835,8 +4845,8 @@ export function buildRowTokenMap(
       '{{GIA_NHAP_USD}}': formatMoneyVal(gnUsd, 'USD'),
       '{{TT_TRUOC_THUE}}': formatMoneyVal(tt, curr),
       '{{TT_TRUOC_THUE_USD}}': formatMoneyVal(ttUsd, 'USD'),
-      '{{PHAN_TRAM_VAT}}': `${pctVatVal}%`,
-      '{{TIEN_VAT}}': formatMoneyVal(vat, curr),
+      '{{PHAN_TRAM_VAT}}': Number(pctVatVal) === 0 ? '' : `${pctVatVal}%`,
+      '{{TIEN_VAT}}': formatVatMoneyVal(vat, curr),
       '{{TT_SAU_THUE}}': formatMoneyVal(st, curr),
       '{{GIA_LIST_DG}}': formatMoneyVal(giaListDg, curr),
       '{{GIA_LIST_TT}}': formatMoneyVal(giaListTt, curr),
@@ -4854,7 +4864,7 @@ export function buildRowTokenMap(
       '{{DL_THANH_TIEN_USD}}': formatMoneyVal(dlThanhTienUsd, 'USD'),
       '{{DL_TY_GIA}}': formatMoneyVal(dlTyGia, 'VND'),
       '{{DL_VND_NTS}}': formatMoneyVal(dlVndNts, 'VND'),
-      '{{DL_TIEN_VAT}}': formatMoneyVal(dlTienVat, 'VND'),
+      '{{DL_TIEN_VAT}}': formatVatMoneyVal(dlTienVat, 'VND'),
       '{{DL_TONG_CONG_VAT}}': formatMoneyVal(dlTongCongVat, 'VND')
     },
     rawNumberMap: {
@@ -6690,6 +6700,8 @@ export async function generateExcelBlobFromTemplate(
   const agencyTotals = computeAgencyTotals(ctx)
   const isUSD = ctx.currency === 'USD'
   const numFmt = isUSD ? '#,##0.00' : '#,##0'
+  const vatNumFmt = isUSD ? '#,##0.00;-#,##0.00;""' : '#,##0;-#,##0;""'
+  const dlVatNumFmt = '#,##0;-#,##0;""'
   const dlUsdFmt = '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)'
   const dlVndFmt = '_(* #,##0_);_(* \\(#,##0\\);_(* "-"??_);_(@_)'
 
@@ -7129,7 +7141,7 @@ export async function generateExcelBlobFromTemplate(
               } else {
                 cell.value = rawNumberMap['{{DL_TIEN_VAT}}'] ?? 0
               }
-              cell.numFmt = '#,##0'
+              cell.numFmt = dlVatNumFmt
               cell.alignment = { horizontal: hAlign, vertical: vAlign, wrapText: wrap }
             } else if (rawText === '{{DL_TONG_CONG_VAT}}') {
               if (colVatL && colVndNtsL) {
@@ -7195,7 +7207,7 @@ export async function generateExcelBlobFromTemplate(
               } else {
                 cell.value = actualVat
               }
-              cell.numFmt = numFmt
+              cell.numFmt = vatNumFmt
               cell.alignment = { horizontal: hAlign, vertical: vAlign, wrapText: wrap }
             } else if (rawText === '{{TT_TRUOC_THUE}}') {
               if (colQtyL && colPriceKhL) {
@@ -7584,7 +7596,12 @@ export async function generateExcelBlobFromTemplate(
         } else {
           xlCell.value = resVal
         }
-        xlCell.numFmt = trimmed === '{{DL_TONG_USD}}' ? '#,##0.00' : '#,##0'
+        xlCell.numFmt =
+          trimmed === '{{DL_TONG_USD}}'
+            ? '#,##0.00'
+            : trimmed === '{{DL_TONG_VAT}}'
+              ? dlVatNumFmt
+              : '#,##0'
       } else if (numericGlobalTokens[trimmed] !== undefined) {
         if (
           trimmed === '{{TONG_TRUOC_LIST}}' ||
@@ -7653,7 +7670,17 @@ export async function generateExcelBlobFromTemplate(
         } else {
           xlCell.value = numericGlobalTokens[trimmed]
         }
-        xlCell.numFmt = trimmed === '{{TONG_TRUOC_THUE_USD}}' ? '#,##0.00' : numFmt
+        const isVatTotalToken =
+          trimmed === '{{TONG_TIEN_VAT}}' ||
+          trimmed === '{{TONG_VAT_LIST}}' ||
+          trimmed === '{{TONG_VAT_KHACH}}' ||
+          trimmed === '{{TONG_VAT_HD}}'
+        xlCell.numFmt =
+          trimmed === '{{TONG_TRUOC_THUE_USD}}'
+            ? '#,##0.00'
+            : isVatTotalToken
+              ? vatNumFmt
+              : numFmt
         if (trimmed === '{{TONG_NET_MARGIN}}') {
           const totalNm = Number(numericGlobalTokens[trimmed]) || 0
           xlCell.font = {

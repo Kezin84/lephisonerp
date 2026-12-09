@@ -3415,10 +3415,14 @@ function getPreviewCellValue(r: any, field: string) {
       const val = isUsdExport ? round2(donGiaVND / tg) : (Number(donGiaVND) || 0);
       return formatCurrencyPreview(val, isUsdExport);
     }
-    case 'thue_vat': return `${toNum(i.Thue_VAT, 0)}%`;
+    case 'thue_vat': {
+      const vatPct = toNum(i.Thue_VAT, 0);
+      return vatPct === 0 ? '' : `${vatPct}%`;
+    }
     case 'vat': {
       const val = isUsdExport ? round2(lineVAT(i) / tg) : (Number(lineVAT(i)) || 0);
-      return formatCurrencyPreview(val, isUsdExport);
+      const isZeroVat = isUsdExport ? Math.abs(val) < 0.005 : Math.round(val) === 0;
+      return isZeroVat ? '' : formatCurrencyPreview(val, isUsdExport);
     }
     case 'don_gia_kh': {
       const donGiaVND = unitPrice(i);
@@ -3453,7 +3457,11 @@ function getPreviewCellTotal(field: string) {
   const t = isUsdExport ? totalsUSD.value : totals.value;
   switch (field) {
     case 'truoc_thue': return formatCurrencyPreview(Number(t.truoc) || 0, isUsdExport);
-    case 'vat': return formatCurrencyPreview(Number(t.vat) || 0, isUsdExport);
+    case 'vat': {
+      const vatTotal = Number(t.vat) || 0;
+      const isZeroVat = isUsdExport ? Math.abs(vatTotal) < 0.005 : Math.round(vatTotal) === 0;
+      return isZeroVat ? '' : formatCurrencyPreview(vatTotal, isUsdExport);
+    }
     case 'sau_thue': return formatCurrencyPreview(Number(t.sau) || 0, isUsdExport);
     default: return '';
   }
@@ -20821,6 +20829,8 @@ async function generateQuoteExcelBlob(targetKhach: any = khach.value, specificTe
   const totalRowHeight = ws.getRow(totalRowIdx).height;
 
   // Format số cho các cột giá: VNĐ dùng #,##0 (không thập phân), USD dùng #,##0.00
+  // Riêng cột thuế VAT ẩn hiển thị khi bằng 0 (#,##0;-#,##0;"" / #,##0.00;-#,##0.00;"") nhưng vẫn giữ nguyên giá trị số/công thức
+  const vatZeroBlankFmt = isUsdExport ? '#,##0.00;-#,##0.00;""' : '#,##0;-#,##0;""';
   const priceColumns = [colMap.don_gia, colMap.don_gia_kh, colMap.gia_tieu_chuan, colMap.don_gia_nhap, colMap.truoc_thue, colMap.vat, colMap.sau_thue, colMap.list_price, colMap.ti_gia].filter(Boolean);
   if (isUsdExport) {
     if (headerRowIdx !== -1) {
@@ -20832,14 +20842,16 @@ async function generateQuoteExcelBlob(targetKhach: any = khach.value, specificTe
     }
     const usdFormat = '#,##0.00';
     priceColumns.forEach(c => {
-      if (dataRowStyle[c]) dataRowStyle[c] = { ...dataRowStyle[c], numFmt: usdFormat };
-      if (totalRowStyle[c]) totalRowStyle[c] = { ...totalRowStyle[c], numFmt: usdFormat };
+      const fmt = c === colMap.vat ? vatZeroBlankFmt : usdFormat;
+      if (dataRowStyle[c]) dataRowStyle[c] = { ...dataRowStyle[c], numFmt: fmt };
+      if (totalRowStyle[c]) totalRowStyle[c] = { ...totalRowStyle[c], numFmt: fmt };
     });
   } else {
     const vndFormat = '#,##0';
     priceColumns.forEach(c => {
-      if (dataRowStyle[c]) dataRowStyle[c] = { ...dataRowStyle[c], numFmt: vndFormat };
-      if (totalRowStyle[c]) totalRowStyle[c] = { ...totalRowStyle[c], numFmt: vndFormat };
+      const fmt = c === colMap.vat ? vatZeroBlankFmt : vndFormat;
+      if (dataRowStyle[c]) dataRowStyle[c] = { ...dataRowStyle[c], numFmt: fmt };
+      if (totalRowStyle[c]) totalRowStyle[c] = { ...totalRowStyle[c], numFmt: fmt };
     });
   }
 
@@ -20970,13 +20982,19 @@ async function generateQuoteExcelBlob(targetKhach: any = khach.value, specificTe
 
       if (colMap.muc_off_hang) row.getCell(colMap.muc_off_hang).value = `${displayGiaTieuChuanPct(i)}%`;
       if (colMap.muc_off) row.getCell(colMap.muc_off).value = `${toNum(i.muc_phan_tram_off, 0)}%`;
-      if (colMap.thue_vat) row.getCell(colMap.thue_vat).value = `${toNum(i.Thue_VAT, 0)}%`;
+      if (colMap.thue_vat) {
+        const thueVatPct = toNum(i.Thue_VAT, 0);
+        row.getCell(colMap.thue_vat).value = thueVatPct === 0 ? '' : `${thueVatPct}%`;
+      }
 
       for (let c = 1; c <= maxCol; c++) {
         const cell = row.getCell(c);
         cell.style = dataRowStyle[c];
         // Override vertical alignment to middle and enable wrapText for auto-fit height
         cell.alignment = Object.assign({}, cell.alignment || {}, { vertical: 'middle', wrapText: true });
+      }
+      if (colMap.vat) {
+        row.getCell(colMap.vat).numFmt = vatZeroBlankFmt;
       }
       // Cột diễn giải (features/mo_ta/dien_giai_bao_gia) dùng top align
       const descCol = colMap.features || colMap.mo_ta;
@@ -21024,6 +21042,9 @@ async function generateQuoteExcelBlob(targetKhach: any = khach.value, specificTe
       const hAlign = totalNumCols.has(c) ? 'right' : 'center';
       totRow.getCell(c).alignment = Object.assign({}, totRow.getCell(c).alignment || {}, { vertical: 'middle', horizontal: hAlign });
     }
+    if (colMap.vat) {
+      totRow.getCell(colMap.vat).numFmt = vatZeroBlankFmt;
+    }
     totRow.height = 35; // padding cho hàng tổng cộng
     const firstNumCol = Math.min(...([colMap.truoc_thue, colMap.vat, colMap.sau_thue].filter(Boolean) as number[]));
     ws.mergeCells(insertIdx, 1, insertIdx, firstNumCol > 1 ? firstNumCol - 1 : maxCol);
@@ -21031,7 +21052,10 @@ async function generateQuoteExcelBlob(targetKhach: any = khach.value, specificTe
     // Custom templates: the total row was pushed down and is currently exactly at insertIdx!
     const totRow = ws.getRow(insertIdx);
     if (colMap.truoc_thue) totRow.getCell(colMap.truoc_thue).value = isUsdExport ? Number(totalsUSD.value.truoc) || 0 : Number(totals.value.truoc) || 0;
-    if (colMap.vat) totRow.getCell(colMap.vat).value = isUsdExport ? Number(totalsUSD.value.vat) || 0 : Number(totals.value.vat) || 0;
+    if (colMap.vat) {
+      totRow.getCell(colMap.vat).value = isUsdExport ? Number(totalsUSD.value.vat) || 0 : Number(totals.value.vat) || 0;
+      totRow.getCell(colMap.vat).numFmt = vatZeroBlankFmt;
+    }
     if (colMap.sau_thue) totRow.getCell(colMap.sau_thue).value = isUsdExport ? Number(totalsUSD.value.sau) || 0 : Number(totals.value.sau) || 0;
     // Right-align cho các ô số trong hàng tổng cộng
     const customTotalNumCols = [colMap.truoc_thue, colMap.vat, colMap.sau_thue, colMap.don_gia, colMap.don_gia_kh, colMap.gia_tieu_chuan, colMap.don_gia_nhap, colMap.list_price, colMap.ti_gia, colMap.so_luong].filter(Boolean);
@@ -43813,7 +43837,7 @@ onUnmounted(() => {
               <td class="text-center">{{ r.item.So_luong }}</td>
               <td class="text-right">{{ formatVND(unitPrice(r.item)).replace(' ₫', '') }}</td>
               <td class="text-right">{{ formatVND(lineTruocThue(r.item)).replace(' ₫', '') }}</td>
-              <td class="text-right">{{ formatVND(lineVAT(r.item)).replace(' ₫', '') }}</td>
+              <td class="text-right">{{ Math.round(Number(lineVAT(r.item)) || 0) === 0 ? '' : formatVND(lineVAT(r.item)).replace(' ₫', '') }}</td>
               <td class="text-right">{{ formatVND(lineSauThue(r.item)).replace(' ₫', '') }}</td>
             </tr>
           </template>
@@ -43821,7 +43845,7 @@ onUnmounted(() => {
           <tr class="pdf-total-row">
             <td colspan="6" class="text-center"><strong>TỔNG CỘNG + THUẾ</strong></td>
             <td class="text-right"><strong>{{ formatVND(totals.truoc).replace(' ₫', '') }}</strong></td>
-            <td class="text-right"><strong>{{ formatVND(totals.vat).replace(' ₫', '') }}</strong></td>
+            <td class="text-right"><strong>{{ Math.round(Number(totals.vat) || 0) === 0 ? '' : formatVND(totals.vat).replace(' ₫', '') }}</strong></td>
             <td class="text-right"><strong>{{ formatVND(totals.sau).replace(' ₫', '') }}</strong></td>
           </tr>
         </tbody>
@@ -44205,7 +44229,7 @@ onUnmounted(() => {
     <!-- KASPERSKY CALCULATOR MODAL -->
     <div v-if="showKasperskyCalculatorModal" class="modal-overlay" @click.self="showKasperskyCalculatorModal = false" style="z-index: 1000000; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; padding: 20px;">
       <div class="modal-content" style="max-width: 1300px; max-height: 95vh; width: 100%; border-radius: 12px; padding: 0; display: flex; flex-direction: column; background: #1e293b; border: 1px solid #334155; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); overflow: hidden;">
-        <div style="padding: 16px 20px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; background: #0f172a;">
+        <div class="modal-header" style="padding: 16px 20px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; background: #0f172a;">
           <h3 style="margin: 0; font-size: 16px; color: #fff; font-weight: 600;">Tra cứu &amp; Tính toán % Hãng Off</h3>
           <button style="background: none; border: none; color: #94a3b8; cursor: pointer; font-size: 16px;" @click="showKasperskyCalculatorModal = false"><i class="fas fa-times"></i></button>
         </div>
@@ -45145,7 +45169,7 @@ onUnmounted(() => {
     <div v-if="showVoiceQuoteModal" class="modal-overlay" @click.self="closeVoiceQuoteModal" style="z-index: 100020; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: flex; align-items: center; justify-content: center; padding: 16px;">
       <div class="modal-content" style="width: 100%; max-width: 820px; max-height: 90vh; background: #1e293b; border: 1px solid #334155; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden; color: #f8fafc;">
         <!-- Header -->
-        <div style="padding: 14px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+        <div class="modal-header" style="padding: 14px 20px; background: #0f172a; border-bottom: 1px solid #334155; display: flex; align-items: center; justify-content: space-between; gap: 12px;">
           <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #ffffff; display: flex; align-items: center; gap: 8px;">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg>
             Báo giá bằng giọng nói
@@ -62232,6 +62256,10 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
 
   #app .page .modal .modal-card.more-actions-modal,
   #app .page .modal .modal-card.picker-modal-card,
+  #app .page .modal .modal-card.tax-confirm-modal-card,
+  #app .page .modal .modal-card.ai-fallback-modal-card,
+  #app .page .modal .modal-card.debt-schedule-submodal,
+  #app .page .modal .modal-card.debt-record-submodal,
   #app .page .modal .modal-content,
   #app .page .modal-overlay .modal-content {
     width: 100% !important;
@@ -62240,6 +62268,7 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
     max-height: 100% !important;
     padding: 0 !important;
     border-radius: 0 !important;
+    border: none !important;
     display: flex !important;
     flex-direction: column !important;
     overflow: hidden !important;
@@ -62350,8 +62379,9 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   }
 
   /* Các modal đơn giản có padding: 16px trên .modal-card: kéo .modal-head tràn sát mép trên/trái/phải */
-  #app .page .modal-card:not(.save-export-cust-modal):not(.modal-fullscreen-card):not(.adjust-price-modal-card):not(.picker-modal-card):not(.more-actions-modal):not(.export-data-modal):not(.export-multi-format-modal):not(.export-zoom-preview-modal) > .modal-head,
-  #app .page .modal-card:not(.save-export-cust-modal):not(.modal-fullscreen-card):not(.adjust-price-modal-card):not(.picker-modal-card):not(.more-actions-modal):not(.export-data-modal):not(.export-multi-format-modal):not(.export-zoom-preview-modal) > .modal-header {
+  /* Loại trừ toàn bộ các modal đã có padding: 0 !important để tránh margin âm -16px làm khuyết 16px mép trên/trái/phải của header */
+  #app .page .modal-card:not(.save-export-cust-modal):not(.modal-fullscreen-card):not(.adjust-price-modal-card):not(.picker-modal-card):not(.more-actions-modal):not(.export-data-modal):not(.export-multi-format-modal):not(.export-zoom-preview-modal):not(.tax-confirm-modal-card):not(.ai-fallback-modal-card):not(.save-quote-file-cfg-modal):not(.temp-save-strategy-modal):not(.split-item-modal-card):not(.merge-sync-modal-card):not(.tpl-upload-modal-card):not(.baogia-dialog-card):not(.debt-schedule-submodal):not(.debt-record-submodal) > .modal-head,
+  #app .page .modal-card:not(.save-export-cust-modal):not(.modal-fullscreen-card):not(.adjust-price-modal-card):not(.picker-modal-card):not(.more-actions-modal):not(.export-data-modal):not(.export-multi-format-modal):not(.export-zoom-preview-modal):not(.tax-confirm-modal-card):not(.ai-fallback-modal-card):not(.save-quote-file-cfg-modal):not(.temp-save-strategy-modal):not(.split-item-modal-card):not(.merge-sync-modal-card):not(.tpl-upload-modal-card):not(.baogia-dialog-card):not(.debt-schedule-submodal):not(.debt-record-submodal) > .modal-header {
     margin: -16px -16px 8px -16px !important;
   }
 
@@ -62621,6 +62651,7 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   }
 
   #app .page.theme-light-blue .modal-card:not(.export-data-modal):not(.load-invoice-modal) > .modal-head:has(+ .cust-top-toolbar)::after,
+  #app .page.theme-light-blue .modal-card:not(.export-data-modal):not(.load-invoice-modal) > .modal-head:has(+ .quote-edit-tabbar)::after,
   #app .page.theme-light-blue .history-modal-card .history-modal-header:has(+ .history-summary)::after,
   #app .page.theme-light-blue .modal-content > .modal-header::after,
   #app .page.theme-light-blue .picker-modal-card > .modal-head::after {
@@ -75464,10 +75495,16 @@ button.export-quick-fmt-pill.fmt-html:hover {
   .modal .modal-card.temp-save-strategy-modal {
     width: 100vw !important;
     max-width: 100vw !important;
+    height: auto !important;
     max-height: 92vh !important;
     border-radius: 18px 18px 0 0 !important;
     border-bottom: none !important;
     margin: 0 !important;
+    padding: 0 !important;
+  }
+  #app .page .modal-card.temp-save-strategy-modal > .sqfc-head {
+    margin: 0 !important;
+    padding-top: 16px !important;
   }
   .modal .modal-card.temp-save-strategy-modal .sqfc-footer {
     grid-template-columns: 1fr 1.6fr !important;
@@ -78920,17 +78957,19 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
    Áp dụng cho Modal Chi tiết hàng (showCardModal) & Chỉnh sửa hàng / Giá (showQuoteEditModal)
    ========================================================================== */
 
-/* --- Header chuẩn PA3 (PC) --- */
-#app .page.baogia-firebase-page .pa3-modal-card > .pa3-modal-head {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  gap: 10px !important;
-  padding: 11px 22px !important;
-  border-bottom: none !important;
-  border-radius: 0 !important;
-  flex-shrink: 0 !important;
-  position: relative !important;
+/* --- Header chuẩn PA3 (chỉ áp dụng padding & nút đóng kiểu PC ở >= 1101px để không đè Grab App Bar edge-to-edge trên Mobile) --- */
+@media (min-width: 1101px) {
+  #app .page.baogia-firebase-page .pa3-modal-card > .pa3-modal-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    padding: 11px 22px !important;
+    border-bottom: none !important;
+    border-radius: 0 !important;
+    flex-shrink: 0 !important;
+    position: relative !important;
+  }
 }
 
 #app .page.baogia-firebase-page .pa3-modal-card .pa3-head-left {
@@ -79036,29 +79075,31 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
   -webkit-text-fill-color: #047857 !important;
 }
 
-#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn {
-  position: static !important;
-  transform: none !important;
-  width: 30px !important;
-  min-width: 30px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border-radius: 50% !important;
-  background: rgba(0, 0, 0, 0.18) !important;
-  border: none !important;
-  color: #ffffff !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  cursor: pointer !important;
-  flex-shrink: 0 !important;
-  transition: background 0.16s ease !important;
-}
+@media (min-width: 1101px) {
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn {
+    position: static !important;
+    transform: none !important;
+    width: 30px !important;
+    min-width: 30px !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    background: rgba(0, 0, 0, 0.18) !important;
+    border: none !important;
+    color: #ffffff !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+    transition: background 0.16s ease !important;
+  }
 
-#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn:hover {
-  background: rgba(0, 0, 0, 0.34) !important;
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn:hover {
+    background: rgba(0, 0, 0, 0.34) !important;
+  }
 }
 
 /* --- Layout Grids --- */
@@ -80735,7 +80776,30 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
    ========================================================================== */
 @media (max-width: 1100px) {
   #app .page.baogia-firebase-page .pa3-modal-card > .pa3-modal-head {
-    padding-bottom: 20px !important;
+    margin: 0 !important;
+    padding-top: var(--mobile-modal-head-top, max(calc(env(safe-area-inset-top, 0px) + 6px), 52px)) !important;
+    padding-bottom: 24px !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    justify-content: flex-start !important;
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-card-detail-modal > .fullscreen-modal-footer {
+    display: grid !important;
+    grid-template-columns: auto 1fr !important;
+    gap: 8px !important;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-card-detail-modal > .fullscreen-modal-footer > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 16px !important;
+    font-size: 13.5px !important;
+    white-space: nowrap !important;
   }
 
   #app .page.baogia-firebase-page .pa3-modal-card .pa3-head-hint-pill {
@@ -82309,6 +82373,13 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
     border: none !important;
   }
 
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-head {
+    padding-top: var(--mobile-modal-head-top, max(calc(env(safe-area-inset-top, 0px) + 6px), 52px)) !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    padding-bottom: 12px !important;
+  }
+
   #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body {
     padding: 12px !important;
   }
@@ -82936,26 +83007,49 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
     font-size: 11px !important;
   }
 
-  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn {
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer:not(.is-detail-footer) {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;
     gap: 8px !important;
-    padding: 10px 12px !important;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
   }
 
-  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn button.pa3-footer-btn {
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer:not(.is-detail-footer) button.pa3-footer-btn {
     width: 100% !important;
     min-width: 0 !important;
-    padding: 0 10px !important;
-    font-size: 12px !important;
+    max-width: 100% !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 8px !important;
+    font-size: 11.5px !important;
+    gap: 5px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    box-sizing: border-box !important;
   }
 
-  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn button.btn-save-deal {
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer:not(.is-detail-footer) button.pa3-footer-btn.btn-save-deal,
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer:not(.is-detail-footer) button.pa3-footer-btn.is-primary-emerald {
     grid-column: 1 / -1 !important;
+    order: 3 !important;
+    height: 42px !important;
+    min-height: 42px !important;
+    padding: 0 14px !important;
+    font-size: 12.5px !important;
   }
 
   #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.is-detail-footer {
-    padding: 10px 12px !important;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.is-detail-footer button.pa3-footer-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 42px !important;
+    min-height: 42px !important;
   }
 }
 </style>
