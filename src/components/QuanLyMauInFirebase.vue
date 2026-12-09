@@ -549,7 +549,7 @@
                           }"
                         >
                           <img
-                            :src="activeTpl.cau_hinh_trang.logo_url || activeTpl.cau_hinh_trang.logo_trai || '/logo1.png'"
+                            :src="resolveHeaderLogoUrl(activeTpl.cau_hinh_trang.logo_url || activeTpl.cau_hinh_trang.logo_trai)"
                             alt="Logo"
                             class="grid-logo-img"
                             draggable="false"
@@ -1137,7 +1137,7 @@
               <div class="logo-upload-card" v-if="activeTpl.cau_hinh_trang.hien_thi_logo">
                 <div class="logo-upload-preview">
                   <img
-                    :src="activeTpl.cau_hinh_trang.logo_url || activeTpl.cau_hinh_trang.logo_trai || '/logo1.png'"
+                    :src="resolveHeaderLogoUrl(activeTpl.cau_hinh_trang.logo_url || activeTpl.cau_hinh_trang.logo_trai)"
                     alt="Logo hiện tại"
                   />
                 </div>
@@ -1525,6 +1525,7 @@ import {
   exportWordFromTemplate,
   deliverExportedFile,
   buildQuoteFileName,
+  resolveHeaderLogoUrl,
   type PrintTemplateConfig,
   type TemplateAudience,
   type GridCellStyle,
@@ -4544,7 +4545,8 @@ tr.isPreviewRowHighlighted > td.grid-cell-td {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: fill;
+  object-fit: contain;
+  object-position: left center;
   pointer-events: none;
 }
 

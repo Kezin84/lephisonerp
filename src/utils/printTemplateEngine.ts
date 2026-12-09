@@ -4435,6 +4435,16 @@ export function createMockQuoteContext(_tpl: PrintTemplateConfig): QuoteExportCo
   }
 }
 
+export const DEFAULT_HEADER_LOGO_URL = '/logo1.png?v=20261209'
+
+export function resolveHeaderLogoUrl(url?: string | null): string {
+  const raw = String(url || '').trim()
+  if (!raw || raw === '/logo1.png' || raw.startsWith('/logo1.png?')) {
+    return DEFAULT_HEADER_LOGO_URL
+  }
+  return raw
+}
+
 export function formatMoneyVal(val: number, currency: 'VND' | 'USD'): string {
   const n = Number(val) || 0
   if (currency === 'USD') {
@@ -5051,7 +5061,7 @@ export function renderTemplateToHtml(tpl: PrintTemplateConfig, rawCtx: QuoteExpo
 
   const logoWidthPct = Math.max(5, Math.min(100, Number(pageCfg.logo_width_pct) || 100))
   const logoHeight = Math.max(24, Math.min(500, Number(pageCfg.logo_height) || 68))
-  const logoUrl = pageCfg.logo_url || pageCfg.logo_trai || '/logo1.png'
+  const logoUrl = resolveHeaderLogoUrl(pageCfg.logo_url || pageCfg.logo_trai)
   const showLogo = pageCfg.hien_thi_logo !== false
   const showColorLine = pageCfg.hien_thi_line_mau !== false
 
@@ -6693,7 +6703,7 @@ export async function generateExcelBlobFromTemplate(
   const defaultFontFamily = pageCfg.font_mac_dinh || 'Arial'
   const defaultFontSize = pageCfg.co_chu_mac_dinh || 11
   const showLogo = pageCfg.hien_thi_logo !== false
-  const logoUrl = pageCfg.logo_url || pageCfg.logo_trai || '/logo1.png'
+  const logoUrl = resolveHeaderLogoUrl(pageCfg.logo_url || pageCfg.logo_trai)
   const logoWidthPct = Math.max(5, Math.min(100, Number(pageCfg.logo_width_pct) || 100))
 
   const globalMap = buildGlobalTokenMap(tpl, ctx)
@@ -9396,7 +9406,7 @@ export async function exportHtmlFileFromTemplate(
 
     const pageCfg = tpl.cau_hinh_trang || ({} as any)
     const showLogo = pageCfg.hien_thi_logo !== false
-    const logoUrl = pageCfg.logo_url || pageCfg.logo_trai || '/logo1.png'
+    const logoUrl = resolveHeaderLogoUrl(pageCfg.logo_url || pageCfg.logo_trai)
     const logoWidthPct = Math.max(5, Math.min(100, Number(pageCfg.logo_width_pct) || 100))
     const logoHeight = Math.max(24, Math.min(500, Number(pageCfg.logo_height) || 68))
 
@@ -9405,7 +9415,7 @@ export async function exportHtmlFileFromTemplate(
       const sheetEl = (tmp.querySelector('.nts-print-sheet') || tmp) as HTMLElement
       const headerDiv = document.createElement('div')
       headerDiv.style.cssText = 'display: flex; justify-content: flex-start; align-items: flex-end; margin-bottom: 6px; width: 100%;'
-      headerDiv.innerHTML = `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: ${logoHeight}px; object-fit: fill; display: block;" />`
+      headerDiv.innerHTML = `<img src="${logoUrl}" style="width: ${logoWidthPct}%; height: auto; max-height: ${Math.max(logoHeight, 125)}px; object-fit: contain; object-position: left center; display: block;" />`
       sheetEl.insertBefore(headerDiv, sheetEl.firstChild)
     }
 
