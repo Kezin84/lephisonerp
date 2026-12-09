@@ -2698,6 +2698,290 @@ const isMobileQuoteDockCatching = ref(false)
 const showManualModal = ref(false)
 const showCardModal = ref(false)
 const cardModalCollapse = ref({ general: true, tech: true })
+
+/* ======================
+   PA3 VIEW-FIRST / CLICK-TO-EDIT (NOTION / LINEAR + FINTECH LEDGER)
+====================== */
+type TechDescTabKey = 'Description' | 'Features' | 'Dien_giai_bao_gia'
+
+const cardViewEditAll = ref(false)
+const cardActiveField = ref<string | null>(null)
+const cardTechTab = ref<TechDescTabKey>('Description')
+const cardShowAllTech = ref(false)
+const cardMarkupExpanded = ref(false)
+const cardAcc = reactive({ meta: false, tech: false, files: false })
+const cardTechDrawerOpen = ref(false)
+
+const qeViewEditAll = ref(false)
+const qeActiveField = ref<string | null>(null)
+const qeTechTab = ref<TechDescTabKey>('Description')
+const qeShowAllTech = ref(false)
+const qeMarkupExpanded = ref(false)
+const qeAcc = reactive({ meta: false, tech: false, files: false })
+const qeTechDrawerOpen = ref(false)
+
+let _pa3BlurTimer: ReturnType<typeof setTimeout> | null = null
+
+function hasRichTextContent(val?: string | null): boolean {
+  return stripHtmlToPlain(val || '').trim().length > 0
+}
+
+function countPa3TechFilled(target: any): number {
+  if (!target) return 0
+  let c = 0
+  if (hasRichTextContent(target.Description)) c++
+  if (hasRichTextContent(target.Features)) c++
+  if (hasRichTextContent(target.Dien_giai_bao_gia)) c++
+  return c
+}
+
+function getPa3TechPreview(target: any): string {
+  if (!target) return ''
+  const first =
+    (hasRichTextContent(target.Description) && stripHtmlToPlain(target.Description)) ||
+    (hasRichTextContent(target.Features) && stripHtmlToPlain(target.Features)) ||
+    (hasRichTextContent(target.Dien_giai_bao_gia) && stripHtmlToPlain(target.Dien_giai_bao_gia)) ||
+    ''
+  return first.replace(/\s+/g, ' ').trim()
+}
+
+function getPa3MetaSummary(target: any): string {
+  if (!target) return ''
+  const parts: string[] = []
+  const pushVal = (v: any) => {
+    const s = String(v ?? '').trim()
+    if (s) parts.push(s)
+  }
+  pushVal(target.Ten_nha_cung_cap)
+  pushVal(target.Danh_muc)
+  pushVal(target.Type)
+  pushVal(target.DVT)
+  pushVal(target.License_duration)
+  pushVal(target.thoi_han_bao_hanh)
+  pushVal(target.volume)
+  if (!parts.length && String(target.Ghi_chu ?? '').trim()) {
+    pushVal(target.Ghi_chu)
+  }
+  return parts.join(' • ')
+}
+
+function openCardTechDrawer(tab?: TechDescTabKey) {
+  if (tab) cardTechTab.value = tab
+  cardTechDrawerOpen.value = true
+}
+
+function openQeTechDrawer(tab?: TechDescTabKey) {
+  if (tab) qeTechTab.value = tab
+  qeTechDrawerOpen.value = true
+}
+
+function pickDefaultTechTab(target: any): TechDescTabKey {
+  if (!target) return 'Description'
+  if (hasRichTextContent(target.Description)) return 'Description'
+  if (hasRichTextContent(target.Features)) return 'Features'
+  if (hasRichTextContent(target.Dien_giai_bao_gia)) return 'Dien_giai_bao_gia'
+  return 'Description'
+}
+
+function formatPa3Decimal(val: any, maxDecimals = 2): string {
+  const num = Number(val)
+  if (!Number.isFinite(num)) return '0'
+  return num.toLocaleString('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDecimals
+  })
+}
+
+function isCardDirectUsd(target: any): boolean {
+  return Boolean(
+    target?.Don_vi_tien_te &&
+      String(target.Don_vi_tien_te).trim().toUpperCase() === 'USD' &&
+      Number(target.Ti_gia || 1) <= 1
+  )
+}
+
+function isCardFieldEditing(field: string): boolean {
+  return cardViewEditAll.value || cardActiveField.value === field
+}
+
+function isQeFieldEditing(field: string): boolean {
+  return qeViewEditAll.value || qeActiveField.value === field
+}
+
+function focusPa3InputByKey(scope: 'card' | 'qe', field: string, explicitId?: string) {
+  nextTick(() => {
+    const el =
+      (explicitId ? document.getElementById(explicitId) : null) ||
+      document.getElementById(`${scope === 'qe' ? 'qe' : 'card-pa3'}-${field}`) ||
+      (document.querySelector(
+        `[data-pa3-scope="${scope}"][data-pa3-field="${field}"] input, [data-pa3-scope="${scope}"][data-pa3-field="${field}"] textarea, [data-pa3-scope="${scope}"][data-pa3-field="${field}"] .editor-content`
+      ) as HTMLElement | null)
+    if (!el) return
+    const target =
+      el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.getAttribute('contenteditable') === 'true'
+        ? (el as HTMLInputElement | HTMLTextAreaElement)
+        : (el.querySelector('input, textarea, .editor-content') as HTMLInputElement | HTMLTextAreaElement | null)
+    if (target) {
+      target.focus()
+      if (target.tagName === 'INPUT' && typeof (target as HTMLInputElement).select === 'function') {
+        try {
+          ;(target as HTMLInputElement).select()
+        } catch {}
+      }
+    }
+  })
+}
+
+function startCardInlineEdit(field: string, explicitId?: string) {
+  if (_pa3BlurTimer) {
+    clearTimeout(_pa3BlurTimer)
+    _pa3BlurTimer = null
+  }
+  cardActiveField.value = field
+  focusPa3InputByKey('card', field, explicitId)
+}
+
+function stopCardInlineEdit(field: string) {
+  if (!cardViewEditAll.value && cardActiveField.value === field) {
+    cardActiveField.value = null
+  }
+}
+
+function scheduleCardInlineBlur(field: string) {
+  if (cardViewEditAll.value) return
+  if (_pa3BlurTimer) clearTimeout(_pa3BlurTimer)
+  _pa3BlurTimer = setTimeout(() => {
+    if (!cardViewEditAll.value && cardActiveField.value === field) {
+      const container = document.querySelector(`[data-pa3-scope="card"][data-pa3-field="${field}"]`)
+      if (container && document.activeElement && container.contains(document.activeElement)) return
+      cardActiveField.value = null
+    }
+  }, 110)
+}
+
+function toggleCardEditAll() {
+  cardViewEditAll.value = !cardViewEditAll.value
+  cardActiveField.value = null
+  if (cardViewEditAll.value) {
+    cardMarkupExpanded.value = true
+    cardAcc.meta = true
+  } else {
+    cardMarkupExpanded.value = false
+  }
+}
+
+function startQeInlineEdit(field: string, explicitId?: string) {
+  if (_pa3BlurTimer) {
+    clearTimeout(_pa3BlurTimer)
+    _pa3BlurTimer = null
+  }
+  qeActiveField.value = field
+  focusPa3InputByKey('qe', field, explicitId)
+}
+
+function stopQeInlineEdit(field: string) {
+  if (!qeViewEditAll.value && qeActiveField.value === field) {
+    qeActiveField.value = null
+  }
+}
+
+function scheduleQeInlineBlur(field: string) {
+  if (qeViewEditAll.value) return
+  if (_pa3BlurTimer) clearTimeout(_pa3BlurTimer)
+  _pa3BlurTimer = setTimeout(() => {
+    if (!qeViewEditAll.value && qeActiveField.value === field) {
+      const container = document.querySelector(`[data-pa3-scope="qe"][data-pa3-field="${field}"]`)
+      if (container && document.activeElement && container.contains(document.activeElement)) return
+      qeActiveField.value = null
+    }
+  }, 110)
+}
+
+function toggleQeEditAll() {
+  qeViewEditAll.value = !qeViewEditAll.value
+  qeActiveField.value = null
+  if (qeViewEditAll.value) {
+    qeMarkupExpanded.value = true
+    qeAcc.meta = true
+  } else {
+    qeMarkupExpanded.value = false
+  }
+}
+
+/* --- PA3 View-First / Click-to-Edit cho Modal Khách Hàng --- */
+const custViewEditAll = ref(false)
+const custActiveField = ref<string | null>(null)
+const custAcc = reactive({ sub: false, po: false })
+
+function isCustFieldEditing(field: string): boolean {
+  return custViewEditAll.value || custActiveField.value === field
+}
+
+function startCustInlineEdit(field: string) {
+  if (_pa3BlurTimer) {
+    clearTimeout(_pa3BlurTimer)
+    _pa3BlurTimer = null
+  }
+  custActiveField.value = field
+  nextTick(() => {
+    const el = document.querySelector(
+      `[data-pa3-scope="cust"][data-pa3-field="${field}"] input, [data-pa3-scope="cust"][data-pa3-field="${field}"] textarea`
+    ) as HTMLInputElement | HTMLTextAreaElement | null
+    if (el) {
+      el.focus()
+      if (typeof el.setSelectionRange === 'function' && el.value) {
+        try {
+          const len = el.value.length
+          el.setSelectionRange(len, len)
+        } catch {}
+      }
+    }
+  })
+}
+
+function stopCustInlineEdit(field: string) {
+  if (!custViewEditAll.value && custActiveField.value === field) {
+    custActiveField.value = null
+  }
+}
+
+function scheduleCustInlineBlur(field: string, onBlurCb?: () => void) {
+  if (typeof onBlurCb === 'function') onBlurCb()
+  if (custViewEditAll.value) return
+  if (_pa3BlurTimer) clearTimeout(_pa3BlurTimer)
+  _pa3BlurTimer = setTimeout(() => {
+    if (!custViewEditAll.value && custActiveField.value === field) {
+      const container = document.querySelector(`[data-pa3-scope="cust"][data-pa3-field="${field}"]`)
+      if (container && document.activeElement && container.contains(document.activeElement)) return
+      custActiveField.value = null
+    }
+  }, 120)
+}
+
+function toggleCustEditAll() {
+  custViewEditAll.value = !custViewEditAll.value
+  custActiveField.value = null
+  if (custViewEditAll.value) {
+    custAcc.sub = true
+    custAcc.po = true
+  }
+}
+
+function getPa3CustSubSummary(target: any): string {
+  if (!target) return ''
+  return [target.Ten_khach_hang_phu, target.So_dien_thoai_ca_nhan_phu, target.Email_ca_nhan_phu]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean)
+    .join(' • ')
+}
+
+function getPa3CustPoSummary(target: any): string {
+  if (!target) return ''
+  return [target.COMPANY, target.TEL, target.So_fax_cong_ty, target.ADDRESS]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean)
+    .join(' • ')
+}
 const showPreviewRawModal = ref(false)
 const showSaveModal = ref(false)
 const showExportExcelModal = ref(false)
@@ -13804,6 +14088,10 @@ async function fetchCustomerDebtDataFromFirebase(force = false) {
 
 watch([showCustomerDetailModal, showSaveModal, showExportSaveConfirmModal], ([v1, v2, v3]) => {
   if (v1 || v2 || v3) {
+    custViewEditAll.value = false
+    custActiveField.value = null
+    custAcc.sub = false
+    custAcc.po = false
     fetchCustomerDebtDataFromFirebase()
   }
 })
@@ -15047,6 +15335,15 @@ function openCardModal(p: HangHoa) {
   cardOriginalSnapshot.value = JSON.parse(JSON.stringify(cloned))
   cardCostMarkup.flow = 'cost_to_sell'
   syncCostMarkupFromPrices(cardCostMarkup, cloned.Gia_tieu_chuan, cloned.Don_gia)
+  cardViewEditAll.value = false
+  cardActiveField.value = null
+  cardShowAllTech.value = false
+  cardMarkupExpanded.value = false
+  cardAcc.meta = false
+  cardAcc.tech = false
+  cardAcc.files = false
+  cardTechDrawerOpen.value = false
+  cardTechTab.value = pickDefaultTechTab(cloned)
   showCardModal.value = true
 }
 
@@ -16736,6 +17033,15 @@ function openQuoteEdit(idx: number, focusField?: string) {
     quoteEditCostMarkup.flow = 'cost_to_sell'
     quoteEditCostMarkup.type = 'percent'
     syncQuoteEditCostMarkupFromPrices()
+    qeViewEditAll.value = false
+    qeActiveField.value = null
+    qeShowAllTech.value = false
+    qeMarkupExpanded.value = false
+    qeAcc.meta = false
+    qeAcc.tech = false
+    qeAcc.files = false
+    qeTechDrawerOpen.value = false
+    qeTechTab.value = pickDefaultTechTab(quoteEdit.value)
     showQuoteEditModal.value = true
     return
   }
@@ -16751,6 +17057,37 @@ function openQuoteEdit(idx: number, focusField?: string) {
     activeQuoteEditTab.value = 'info'
   } else {
     activeQuoteEditTab.value = 'price'
+  }
+
+  // PA3 Hướng 1: mặc định gom nhóm Accordion gọn; mở đúng nhóm nếu click trực tiếp từ ô trong bảng
+  qeViewEditAll.value = false
+  qeShowAllTech.value = false
+  qeMarkupExpanded.value = false
+  qeAcc.meta = false
+  qeAcc.tech = false
+  qeAcc.files = false
+  qeTechDrawerOpen.value = false
+  const metaAccFields = [
+    'Ten_nha_cung_cap', 'Danh_muc', 'Type', 'DVT',
+    'License_duration', 'thoi_han_bao_hanh', 'volume', 'Ghi_chu'
+  ]
+  if (focusField === 'Description' || focusField === 'Features' || focusField === 'Dien_giai_bao_gia') {
+    qeTechTab.value = focusField
+    qeTechDrawerOpen.value = true
+    qeActiveField.value = 'tech_editor'
+  } else {
+    qeTechTab.value = pickDefaultTechTab(quoteEdit.value)
+    if (focusField && metaAccFields.includes(focusField)) {
+      qeAcc.meta = true
+    }
+    const inlineEditableFields = [
+      'Ma_hang', 'sku_code', 'Ten_hang', 'Ten_hang_bao_gia',
+      'Ten_nha_cung_cap', 'Danh_muc', 'Type', 'DVT',
+      'License_duration', 'thoi_han_bao_hanh', 'volume', 'Ghi_chu',
+      'Ti_gia', 'gia_nhap', 'gia_nhap_usd', 'Gia_tieu_chuan', 'Gia_tieu_chuan_usd',
+      'Don_gia_usd', 'muc_phan_tram_off', 'Thue_VAT'
+    ]
+    qeActiveField.value = focusField && inlineEditableFields.includes(focusField) ? focusField : null
   }
 
   // Phát hiện Don_gia / gia_hardware / muc_phan_tram_off đã có chênh lệch trước đó
@@ -16781,6 +17118,9 @@ function closeQuoteEdit() {
   showQuoteEditModal.value = false
   quoteEdit.value = null
   quoteEditIdx.value = -1
+  qeViewEditAll.value = false
+  qeActiveField.value = null
+  qeTechDrawerOpen.value = false
 }
 
 watch(showQuoteEditModal, (val) => {
@@ -33685,43 +34025,46 @@ onUnmounted(() => {
     <input type="file" ref="customerFileInput" :accept="UNIVERSAL_IMPORT_ACCEPT" style="display: none;" @change="handleCustomerFileUpload" />
     <input type="file" ref="customerQuoteFileInput" :accept="UNIVERSAL_IMPORT_ACCEPT" style="display: none;" @change="handleCustomerQuoteFileUpload" />
     <div v-if="showCustomerDetailModal" class="modal vip-modal-overlay modal-fullscreen-overlay" style="z-index: 10025;" @click.self="showCustomerDetailModal = false">
-      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card save-export-cust-modal">
-        <div class="modal-head modal-head-themed" style="justify-content: center; position: relative; padding: 14px 24px; border-bottom: none; border-radius: 0; flex-shrink: 0;">
-          <div class="save-modal-head-title dt-only-head" style="color: #fff; text-transform: uppercase; font-weight: 900; font-size: 16px; letter-spacing: 0.5px;">CHI TIẾT KHÁCH HÀNG</div>
+      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card save-export-cust-modal pa3-modal-card pa3-cust-modal" :class="{ 'is-pa3-edit-all': custViewEditAll }">
+        <div class="modal-head modal-head-themed pa3-modal-head">
+          <div class="dt-only-head pa3-head-left">
+            <div class="save-modal-head-title modal-head-title-text pa3-head-title">
+              <i class="ri-user-3-line" style="color: #fff; font-size: 18px;"></i>
+              <span>CHI TIẾT KHÁCH HÀNG</span>
+            </div>
+            <span v-if="khach.Ten_cong_ty || tenKHInput" class="modal-head-subtitle pa3-head-sub">
+              — {{ khach.Ten_cong_ty || tenKHInput }}
+            </span>
+          </div>
           <div class="m-grab-head-stack">
-            <span class="m-grab-eyebrow">{{ khach.Ma_khach_hang ? 'Hồ sơ đối tác • ' + khach.Ma_khach_hang : 'Hồ sơ đối tác' }}</span>
+            <span class="m-grab-eyebrow">{{ khach.Ten_cong_ty || 'Hồ sơ đối tác' }}</span>
             <span class="m-grab-title">Chi tiết khách hàng</span>
           </div>
-          <button class="x" @click="showCustomerDetailModal = false" style="color: #fff; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.15); border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer;">✕</button>
+          <button
+            type="button"
+            class="pa3-head-edit-btn"
+            :class="{ 'is-active': custViewEditAll }"
+            @click="toggleCustEditAll"
+            :title="custViewEditAll ? 'Chuyển về chế độ xem gọn không khung' : 'Mở đồng loạt tất cả ô nhập'"
+          >
+            <i :class="custViewEditAll ? 'ri-check-line' : 'ri-pencil-line'"></i>
+            <span>{{ custViewEditAll ? 'Xong' : 'Chỉnh sửa' }}</span>
+          </button>
+          <button type="button" class="x pa3-head-close-btn" @click="showCustomerDetailModal = false">✕</button>
         </div>
 
-        <!-- TOP QUICK ACTION TOOLBAR -->
-        <div class="cust-top-toolbar" style="padding: 12px 32px; border-bottom: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.35); display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; flex-shrink: 0;">
-          <div class="cust-toolbar-status-row" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <span
-              class="cust-db-badge"
-              :style="{
-                padding: '5px 12px',
-                borderRadius: '999px',
-                fontSize: '11px',
-                fontWeight: '800',
-                letterSpacing: '0.5px',
-                textTransform: 'uppercase',
-                background: isCustomerInDB ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.16)',
-                color: isCustomerInDB ? '#10b981' : '#f59e0b',
-                border: isCustomerInDB ? '1px solid rgba(16,185,129,0.4)' : '1px solid rgba(245,158,11,0.4)'
-              }"
-            >
-              {{ isCustomerInDB ? 'ĐÃ CÓ TRONG DB' : 'KHÁCH HÀNG MỚI' }}
+        <!-- SLIM MONOCHROME TOOLBAR -->
+        <div class="cust-top-toolbar pa3-cust-topbar">
+          <div class="cust-toolbar-status-row pa3-cust-status-left">
+            <span class="cust-db-badge pa3-cust-status-pill" :class="isCustomerInDB ? 'is-in-db' : 'is-new'">
+              <span class="pa3-status-dot"></span>
+              <span>{{ isCustomerInDB ? 'Đã có trong DB' : 'Khách hàng mới' }}</span>
             </span>
-            <span v-if="maKHInput || khach.Ma_khach_hang" class="cust-meta-chip" style="font-size: 12px; font-weight: 700; opacity: 0.85;">
-              Mã KH: <strong style="color: #38bdf8;">{{ maKHInput || khach.Ma_khach_hang }}</strong>
+            <span v-if="khach.Ma_cong_ty || khach.Ten_cong_ty" class="cust-meta-chip pa3-cust-meta">
+              • Mã CT: <strong>{{ khach.Ma_cong_ty || genMaCT(khach.Ten_cong_ty) }}</strong>
             </span>
-            <span v-if="khach.Ma_cong_ty || khach.Ten_cong_ty" class="cust-meta-chip" style="font-size: 12px; font-weight: 700; opacity: 0.85;">
-              • Mã CT: <strong style="color: #34d399;">{{ khach.Ma_cong_ty || genMaCT(khach.Ten_cong_ty) }}</strong>
-            </span>
-            <span class="cust-last-updated-inline" style="font-size: 12px; font-weight: 700; opacity: 0.9; display: inline-flex; align-items: center; gap: 4px;">
-              • Cập nhật cuối: <strong style="color: #0284c7;">{{ formatLastUpdated(getCustomerLastUpdated(khach)) }}</strong>
+            <span class="cust-last-updated-inline pa3-cust-meta">
+              • Cập nhật: <strong>{{ formatLastUpdated(getCustomerLastUpdated(khach)) }}</strong>
             </span>
 
             <div class="cust-mobile-mini-actions">
@@ -33731,235 +34074,362 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div data-guide="cust-import-toolbar" class="cust-toolbar-import-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="cust-import-btn dxmh" @click="triggerCustomerFileInput" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #2563eb; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(37,99,235,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-              <span class="dt-lbl">Import khách hàng (File DXMH)</span>
+          <div data-guide="cust-import-toolbar" class="cust-toolbar-import-row pa3-cust-toolbar-actions">
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn dxmh" @click="triggerCustomerFileInput" title="Import khách hàng từ File DXMH">
+              <i class="ri-upload-2-line"></i>
+              <span class="dt-lbl">Import DXMH</span>
               <span class="mb-lbl">File DXMH</span>
             </button>
-            <button type="button" class="cust-import-btn bg" @click="triggerCustomerQuoteFileInput" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #7c3aed; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(124,58,237,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-              <span class="dt-lbl">Import khách hàng (File Báo Giá)</span>
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn bg" @click="triggerCustomerQuoteFileInput" title="Import khách hàng từ File Báo Giá">
+              <i class="ri-file-text-line"></i>
+              <span class="dt-lbl">Import Báo Giá</span>
               <span class="mb-lbl">File Báo Giá</span>
             </button>
-            <button type="button" class="cust-import-btn tax" @click="openSmartImportModal('thue')" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #0ea5e9; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(14,165,233,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn tax" @click="openSmartImportModal('thue')" title="Import thông tin Thuế / Giấy phép ĐKKD">
+              <i class="ri-image-line"></i>
               <span class="dt-lbl">Import Thuế / ĐKKD</span>
               <span class="mb-lbl">Thuế / ĐKKD</span>
             </button>
-            <button type="button" class="cust-dt-only-btn" @click="resetCustomer" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #ef4444; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; box-shadow: 0 2px 6px rgba(239,68,68,0.3); margin: 0;">
-              Reset
+            <span class="pa3-toolbar-sep cust-dt-only-btn" aria-hidden="true"></span>
+            <button type="button" class="pa3-subtle-btn is-rose-hover cust-dt-only-btn" @click="resetCustomer" title="Xóa trắng thông tin khách hàng">
+              <i class="ri-restart-line"></i>
+              <span>Reset</span>
             </button>
           </div>
         </div>
 
-        <div class="save-modal-body-scroll" style="padding: 20px 32px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px;">
-          <div class="save-modal-top-grid" style="display: grid; grid-template-columns: 1fr 1.15fr; gap: 20px; align-items: stretch; flex: 1;">
-            <!-- LEFT COLUMN: NGƯỜI LIÊN HỆ CHÍNH + KHÁCH HÀNG PHỤ -->
-            <div style="display: flex; flex-direction: column; gap: 16px; height: 100%;">
-              <!-- 1. NGƯỜI LIÊN HỆ CHÍNH -->
-              <div class="cust-group-box cust-group-main" style="background: rgba(16,185,129,0.04); border: 1px solid rgba(16,185,129,0.14); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; flex: 1;">
-                <div style="font-size: 12px; text-transform: uppercase; font-weight: 800; color: #10b981; letter-spacing: 0.8px;">THÔNG TIN NGƯỜI LIÊN HỆ CHÍNH</div>
-                <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Mã KH</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="maKHInput" placeholder="Tự động tạo hoặc nhập Mã KH" @change="fillCustomerByMa(maKHInput)" @blur="onBlurMaKH" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ma_kh')">Chọn</button>
-                    </div>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên người liên hệ</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="tenKHInput" placeholder="Tên người liên hệ" @change="fillCustomerByTen(tenKHInput)" @blur="onBlurTenKH" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ten_kh')">Chọn</button>
-                    </div>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT cá nhân</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_ca_nhan" placeholder="Số điện thoại liên hệ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email cá nhân</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_ca_nhan" placeholder="Email cá nhân" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-                <div style="display: flex; flex-direction: column; gap: 5px;">
-                  <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Ghi chú khách hàng</label>
-                  <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Ghi_chu" placeholder="Ghi chú thêm về khách hàng..." style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                </div>
+        <!-- BODY 2 CỘT SẠCH KHÔNG KHUNG MÀU -->
+        <div class="save-modal-body-scroll pa3-cust-body">
+          <div class="pa3-cust-grid-2col">
+            <!-- CỘT TRÁI: NGƯỜI LIÊN HỆ CHÍNH + ACCORDION KH PHỤ + CÔNG NỢ -->
+            <div class="modal-group pa3-panel cust-group-main pa3-cust-col">
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-user-3-line pa3-head-icon-muted"></i>
+                  <span>Người liên hệ chính</span>
+                </h4>
               </div>
 
-              <!-- NÚT MỞ RỘNG MỤC PHỤ TRÊN MOBILE -->
-              <button
-                type="button"
-                class="mobile-cust-accordion-btn"
-                @click="showMobileCustSubSection = !showMobileCustSubSection"
-              >
-                <span>Khách hàng phụ &amp; Đơn hàng PO (Tiếng Anh)</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: showMobileCustSubSection ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-
-              <!-- 2. KHÁCH HÀNG PHỤ (NGƯỜI NHẬN HÀNG) -->
-              <div class="cust-group-box cust-group-sub cust-collapsible-sub" :class="{ 'is-mobile-open': showMobileCustSubSection }" style="background: rgba(148,163,184,0.04); border: 1px solid rgba(148,163,184,0.14); border-radius: 10px; padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-                <div class="cust-group-title-sub" style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #ffffff; letter-spacing: 0.8px;">KHÁCH HÀNG PHỤ (NGƯỜI NHẬN HÀNG)</div>
-                <div style="display: grid; grid-template-columns: 1.1fr 0.9fr 1.2fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên KH phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Ten_khach_hang_phu" placeholder="Tên người nhận phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_ca_nhan_phu" placeholder="SĐT phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_ca_nhan_phu" placeholder="Email phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- RIGHT COLUMN: THÔNG TIN CÔNG TY & GIAO DỊCH QUỐC TẾ -->
-            <div style="display: flex; flex-direction: column; gap: 16px; height: 100%;">
-              <!-- 1. THÔNG TIN CÔNG TY & THUẾ -->
-              <div class="cust-group-box cust-group-company" style="background: rgba(56,189,248,0.04); border: 1px solid rgba(56,189,248,0.14); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; flex: 1;">
-                <div style="font-size: 12px; text-transform: uppercase; font-weight: 800; color: #0284c7; letter-spacing: 0.8px;">THÔNG TIN CÔNG TY &amp; PHÁP LÝ</div>
-                <div style="display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên công ty</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="khach.Ten_cong_ty" placeholder="Tên công ty đầy đủ" @change="fillCustomerByCongTy(khach.Ten_cong_ty)" @blur="onBlurCongTy" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ten_cong_ty')">Chọn</button>
-                    </div>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Mã số thuế (MST)</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="khach.MST" @change="onMSTChange" placeholder="Mã số thuế" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('mst')">Chọn</button>
-                    </div>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Địa chỉ xuất hóa đơn</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Dia_chi_cong_ty" placeholder="Địa chỉ trụ sở / xuất hóa đơn" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Website</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Website_cong_ty" placeholder="Website công ty" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT công ty</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_cong_ty" placeholder="SĐT bàn / công ty" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email công ty / nhận HĐ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_cong_ty" placeholder="Email nhận hóa đơn" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Ngành nghề kinh doanh</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Nganh_nghe_cong_ty" placeholder="Ngành nghề chính" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 2. THÔNG TIN GIAO DỊCH PO / TIẾNG ANH -->
-              <div class="cust-group-box cust-group-sub cust-collapsible-sub" :class="{ 'is-mobile-open': showMobileCustSubSection }" style="background: rgba(148,163,184,0.04); border: 1px solid rgba(148,163,184,0.14); border-radius: 10px; padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-                <div class="cust-group-title-sub" style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #ffffff; letter-spacing: 0.8px;">THÔNG TIN ĐƠN HÀNG PO / TIẾNG ANH (COMPANY • ADDRESS • TEL • FAX)</div>
-                <div style="display: grid; grid-template-columns: 1.5fr 0.8fr 0.8fr 1.8fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">COMPANY</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.COMPANY" placeholder="Tên công ty trên PO" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">TEL</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.TEL" placeholder="TEL" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Fax</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_fax_cong_ty" placeholder="Số Fax" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">ADDRESS</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.ADDRESS" placeholder="Địa chỉ Tiếng Anh trên PO" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- BOTTOM FULL-WIDTH: CÔNG NỢ & TIẾN ĐỘ TRẢ NỢ CỦA KHÁCH HÀNG -->
-          <div data-guide="cust-debt-overview" class="cust-group-box cust-debt-box" style="padding: 18px 24px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; display: flex; flex-direction: column; gap: 12px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;">
-              <div style="display: flex; align-items: center; gap: 28px; flex-wrap: wrap;">
-                <div>
-                  <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0284c7; letter-spacing: 0.6px; margin-bottom: 3px;">Công Nợ Hiện Tại Của Khách Hàng</div>
+              <div class="pa3-cust-col-scroll">
+                <div class="pa3-identity-block">
                   <div
-                    style="font-size: 22px; font-weight: 900; line-height: 1.1;"
-                    :style="{ color: getCustomerDebtSummary(khach).congNo > 0 ? '#ef4444' : '#10b981' }"
+                    class="pa3-hero-field"
+                    :class="{ 'is-editing': isCustFieldEditing('tenKHInput') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="tenKHInput"
+                    @click="!isCustFieldEditing('tenKHInput') && startCustInlineEdit('tenKHInput')"
                   >
-                    {{ formatVND(getCustomerDebtSummary(khach).congNo) || '0' }} đ
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên người liên hệ</span>
+                      <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('ten_kh')">Chọn từ DB</button>
+                    </div>
+                    <template v-if="isCustFieldEditing('tenKHInput')">
+                      <textarea
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="tenKHInput"
+                        placeholder="Nhập hoặc chọn tên người liên hệ..."
+                        @change="fillCustomerByTen(tenKHInput)"
+                        @keydown.enter.prevent="stopCustInlineEdit('tenKHInput'); onBlurTenKH()"
+                        @keydown.esc.prevent="stopCustInlineEdit('tenKHInput')"
+                        @blur="scheduleCustInlineBlur('tenKHInput', onBlurTenKH)"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !tenKHInput }">
+                      <span>{{ tenKHInput || 'Chưa chọn người liên hệ — chạm để nhập...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
                   </div>
                 </div>
-                <div style="height: 34px; width: 1px; background: rgba(148,163,184,0.25);"></div>
-                <div>
-                  <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; opacity: 0.75; margin-bottom: 3px;">Đã thanh toán</div>
-                  <div style="font-size: 16px; font-weight: 800; color: #10b981;">
-                    {{ formatVND(getCustomerDebtSummary(khach).daThanhToan) || '0' }} đ
+
+                <div class="pa3-prop-list">
+                  <div class="pa3-prop-grid-2">
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_ca_nhan') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="So_dien_thoai_ca_nhan"
+                      @click="!isCustFieldEditing('So_dien_thoai_ca_nhan') && startCustInlineEdit('So_dien_thoai_ca_nhan')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">SĐT cá nhân</span></div>
+                      <template v-if="isCustFieldEditing('So_dien_thoai_ca_nhan')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_dien_thoai_ca_nhan" placeholder="Số điện thoại liên hệ" @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan')" @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan')" @blur="scheduleCustInlineBlur('So_dien_thoai_ca_nhan')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_ca_nhan }">{{ khach.So_dien_thoai_ca_nhan || '—' }}</div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('Email_ca_nhan') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="Email_ca_nhan"
+                      @click="!isCustFieldEditing('Email_ca_nhan') && startCustInlineEdit('Email_ca_nhan')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Email cá nhân</span></div>
+                      <template v-if="isCustFieldEditing('Email_ca_nhan')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Email_ca_nhan" placeholder="Email cá nhân" @keydown.enter.prevent="stopCustInlineEdit('Email_ca_nhan')" @keydown.esc.prevent="stopCustInlineEdit('Email_ca_nhan')" @blur="scheduleCustInlineBlur('Email_ca_nhan')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_ca_nhan }">{{ khach.Email_ca_nhan || '—' }}</div>
+                    </div>
+                  </div>
+
+                  <div
+                    class="pa3-prop-row is-note-row"
+                    :class="{ 'is-editing': isCustFieldEditing('Ghi_chu') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="Ghi_chu"
+                    @click="!isCustFieldEditing('Ghi_chu') && startCustInlineEdit('Ghi_chu')"
+                  >
+                    <span class="pa3-prop-label">Ghi chú KH</span>
+                    <div class="pa3-prop-val-cell">
+                      <template v-if="isCustFieldEditing('Ghi_chu')">
+                        <textarea rows="2" class="pa3-inline-note-textarea" v-model="khach.Ghi_chu" placeholder="Ghi chú thêm về khách hàng..." @keydown.esc.prevent="stopCustInlineEdit('Ghi_chu')" @blur="scheduleCustInlineBlur('Ghi_chu')"></textarea>
+                      </template>
+                      <span v-else class="pa3-prop-text is-multiline" :class="{ 'is-empty': !khach.Ghi_chu }">{{ khach.Ghi_chu || 'Chạm để thêm ghi chú khách hàng...' }}</span>
+                    </div>
                   </div>
                 </div>
-                <div style="height: 34px; width: 1px; background: rgba(148,163,184,0.25);"></div>
-                <div>
-                  <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; opacity: 0.75; margin-bottom: 3px;">Tổng phải thu ({{ getCustomerDebtSummary(khach).poCount }} PO)</div>
-                  <div style="font-size: 16px; font-weight: 800; color: #0284c7;">
-                    {{ formatVND(getCustomerDebtSummary(khach).tongSauVat) || '0' }} đ <span style="font-size: 13px; font-weight: 700;">({{ getCustomerDebtSummary(khach).progressPct }}%)</span>
+
+                <!-- ACCORDION: KHÁCH HÀNG PHỤ -->
+                <div class="pa3-acc-card" :class="{ 'is-open': custAcc.sub }">
+                  <div class="pa3-acc-head" @click="custAcc.sub = !custAcc.sub">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Khách hàng phụ (Người nhận hàng)</span>
+                    </div>
+                    <span class="pa3-acc-count-pill" v-if="getPa3CustSubSummary(khach)">Đã nhập</span>
+                  </div>
+                  <div v-if="!custAcc.sub" class="pa3-acc-preview" @click="custAcc.sub = true">
+                    {{ getPa3CustSubSummary(khach) || 'Chưa thiết lập (Tên KH phụ, SĐT phụ, Email phụ)' }}
+                  </div>
+                  <div v-else class="pa3-acc-body">
+                    <div class="pa3-prop-grid-3">
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('Ten_khach_hang_phu') }" data-pa3-scope="cust" data-pa3-field="Ten_khach_hang_phu" @click="!isCustFieldEditing('Ten_khach_hang_phu') && startCustInlineEdit('Ten_khach_hang_phu')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Tên KH phụ</span></div>
+                        <template v-if="isCustFieldEditing('Ten_khach_hang_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Ten_khach_hang_phu" placeholder="Tên người nhận phụ" @keydown.enter.prevent="stopCustInlineEdit('Ten_khach_hang_phu')" @keydown.esc.prevent="stopCustInlineEdit('Ten_khach_hang_phu')" @blur="scheduleCustInlineBlur('Ten_khach_hang_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Ten_khach_hang_phu }">{{ khach.Ten_khach_hang_phu || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_ca_nhan_phu') }" data-pa3-scope="cust" data-pa3-field="So_dien_thoai_ca_nhan_phu" @click="!isCustFieldEditing('So_dien_thoai_ca_nhan_phu') && startCustInlineEdit('So_dien_thoai_ca_nhan_phu')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">SĐT phụ</span></div>
+                        <template v-if="isCustFieldEditing('So_dien_thoai_ca_nhan_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_dien_thoai_ca_nhan_phu" placeholder="SĐT phụ" @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan_phu')" @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan_phu')" @blur="scheduleCustInlineBlur('So_dien_thoai_ca_nhan_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_ca_nhan_phu }">{{ khach.So_dien_thoai_ca_nhan_phu || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('Email_ca_nhan_phu') }" data-pa3-scope="cust" data-pa3-field="Email_ca_nhan_phu" @click="!isCustFieldEditing('Email_ca_nhan_phu') && startCustInlineEdit('Email_ca_nhan_phu')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Email phụ</span></div>
+                        <template v-if="isCustFieldEditing('Email_ca_nhan_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Email_ca_nhan_phu" placeholder="Email phụ" @keydown.enter.prevent="stopCustInlineEdit('Email_ca_nhan_phu')" @keydown.esc.prevent="stopCustInlineEdit('Email_ca_nhan_phu')" @blur="scheduleCustInlineBlur('Email_ca_nhan_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_ca_nhan_phu }">{{ khach.Email_ca_nhan_phu || '—' }}</div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                @click="openCustomerDebtModal(khach)"
-                style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.22)); color: #0284c7; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 8px; padding: 10px 16px; font-size: 12.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; width: fit-content; transition: all 0.2s;"
-                class="cust-debt-btn"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-                <span>Xem Tiến Độ Trả Nợ &amp; Lịch Sử TT ({{ getCustomerPaymentHistoryCount(khach) }})</span>
-              </button>
+              <!-- CÔNG NỢ HIỆN TẠI (MONOCHROME FINTECH CARD) -->
+              <div data-guide="cust-debt-overview" class="pa3-cust-debt-card">
+                <div class="pa3-cust-debt-top">
+                  <div class="pa3-cust-debt-kpi">
+                    <span class="pa3-micro-label">Công nợ hiện tại</span>
+                    <strong
+                      class="pa3-cust-debt-amount"
+                      :class="getCustomerDebtSummary(khach).congNo > 0 ? 'is-rose' : (getCustomerDebtSummary(khach).poCount > 0 ? 'is-emerald' : 'is-neutral')"
+                    >
+                      {{ formatVND(getCustomerDebtSummary(khach).congNo) || '0' }}<small>₫</small>
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    class="pa3-subtle-btn is-blue-hover cust-debt-btn"
+                    @click="openCustomerDebtModal(khach)"
+                  >
+                    <i class="ri-bank-card-line"></i>
+                    <span>Tiến độ &amp; Lịch sử TT ({{ getCustomerPaymentHistoryCount(khach) }})</span>
+                  </button>
+                </div>
+                <div class="pa3-cust-debt-meta">
+                  <span>Đã thanh toán: <b>{{ formatVND(getCustomerDebtSummary(khach).daThanhToan) || '0' }} ₫</b></span>
+                  <span>Tổng phải thu ({{ getCustomerDebtSummary(khach).poCount }} PO): <b>{{ formatVND(getCustomerDebtSummary(khach).tongSauVat) || '0' }} ₫</b><template v-if="getCustomerDebtSummary(khach).poCount > 0"> ({{ getCustomerDebtSummary(khach).progressPct }}%)</template></span>
+                </div>
+                <div class="pa3-cust-debt-bar">
+                  <div
+                    class="pa3-cust-debt-bar-fill"
+                    :class="{ 'is-empty-po': getCustomerDebtSummary(khach).poCount <= 0, 'has-debt': getCustomerDebtSummary(khach).congNo > 0 }"
+                    :style="{ width: (getCustomerDebtSummary(khach).poCount > 0 ? getCustomerDebtSummary(khach).progressPct : 0) + '%' }"
+                  ></div>
+                </div>
+              </div>
             </div>
 
-            <div style="width: 100%; height: 9px; background: rgba(148, 163, 184, 0.25); border-radius: 999px; overflow: hidden;">
-              <div
-                :style="{
-                  width: getCustomerDebtSummary(khach).progressPct + '%',
-                  height: '100%',
-                  background: getCustomerDebtSummary(khach).congNo <= 0 ? '#10b981' : 'linear-gradient(90deg, #38bdf8, #10b981)',
-                  borderRadius: '999px',
-                  transition: 'width 0.3s ease'
-                }"
-              ></div>
+            <!-- CỘT PHẢI: THÔNG TIN CÔNG TY & PHÁP LÝ + ACCORDION PO TIẾNG ANH -->
+            <div class="modal-group pa3-panel pa3-cust-col">
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-building-2-line pa3-head-icon-muted"></i>
+                  <span>Thông tin Công ty &amp; Pháp lý</span>
+                </h4>
+              </div>
+
+              <div class="pa3-cust-col-scroll">
+                <div class="pa3-identity-block">
+                  <div
+                    class="pa3-hero-field"
+                    :class="{ 'is-editing': isCustFieldEditing('Ten_cong_ty') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="Ten_cong_ty"
+                    @click="!isCustFieldEditing('Ten_cong_ty') && startCustInlineEdit('Ten_cong_ty')"
+                  >
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên công ty</span>
+                      <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('ten_cong_ty')">Chọn từ DB</button>
+                    </div>
+                    <template v-if="isCustFieldEditing('Ten_cong_ty')">
+                      <textarea
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="khach.Ten_cong_ty"
+                        placeholder="Nhập hoặc chọn tên công ty đầy đủ..."
+                        @change="fillCustomerByCongTy(khach.Ten_cong_ty)"
+                        @keydown.enter.prevent="stopCustInlineEdit('Ten_cong_ty'); onBlurCongTy()"
+                        @keydown.esc.prevent="stopCustInlineEdit('Ten_cong_ty')"
+                        @blur="scheduleCustInlineBlur('Ten_cong_ty', onBlurCongTy)"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !khach.Ten_cong_ty }">
+                      <span>{{ khach.Ten_cong_ty || 'Chưa chọn công ty — chạm để nhập...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pa3-prop-list">
+                  <div class="pa3-prop-grid-2">
+                    <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('MST') }" data-pa3-scope="cust" data-pa3-field="MST" @click="!isCustFieldEditing('MST') && startCustInlineEdit('MST')">
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">Mã số thuế (MST)</span>
+                        <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('mst')">Chọn</button>
+                      </div>
+                      <template v-if="isCustFieldEditing('MST')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.MST" @change="onMSTChange" placeholder="Mã số thuế" @keydown.enter.prevent="stopCustInlineEdit('MST')" @keydown.esc.prevent="stopCustInlineEdit('MST')" @blur="scheduleCustInlineBlur('MST')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.MST }">{{ khach.MST || '—' }}</div>
+                    </div>
+
+                    <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('Website_cong_ty') }" data-pa3-scope="cust" data-pa3-field="Website_cong_ty" @click="!isCustFieldEditing('Website_cong_ty') && startCustInlineEdit('Website_cong_ty')">
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Website</span></div>
+                      <template v-if="isCustFieldEditing('Website_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Website_cong_ty" placeholder="Website công ty" @keydown.enter.prevent="stopCustInlineEdit('Website_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Website_cong_ty')" @blur="scheduleCustInlineBlur('Website_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Website_cong_ty }">{{ khach.Website_cong_ty || '—' }}</div>
+                    </div>
+                  </div>
+
+                  <div class="pa3-prop-row" :class="{ 'is-editing': isCustFieldEditing('Dia_chi_cong_ty') }" data-pa3-scope="cust" data-pa3-field="Dia_chi_cong_ty" @click="!isCustFieldEditing('Dia_chi_cong_ty') && startCustInlineEdit('Dia_chi_cong_ty')">
+                    <span class="pa3-prop-label">Địa chỉ HĐ</span>
+                    <div class="pa3-prop-val-cell">
+                      <template v-if="isCustFieldEditing('Dia_chi_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Dia_chi_cong_ty" placeholder="Địa chỉ trụ sở / xuất hóa đơn" @keydown.enter.prevent="stopCustInlineEdit('Dia_chi_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Dia_chi_cong_ty')" @blur="scheduleCustInlineBlur('Dia_chi_cong_ty')"></textarea>
+                      </template>
+                      <span v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Dia_chi_cong_ty }">{{ khach.Dia_chi_cong_ty || 'Chạm để nhập địa chỉ xuất hóa đơn...' }}</span>
+                    </div>
+                  </div>
+
+                  <div class="pa3-prop-grid-3">
+                    <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_cong_ty') }" data-pa3-scope="cust" data-pa3-field="So_dien_thoai_cong_ty" @click="!isCustFieldEditing('So_dien_thoai_cong_ty') && startCustInlineEdit('So_dien_thoai_cong_ty')">
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">SĐT công ty</span></div>
+                      <template v-if="isCustFieldEditing('So_dien_thoai_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_dien_thoai_cong_ty" placeholder="SĐT bàn / công ty" @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_cong_ty')" @blur="scheduleCustInlineBlur('So_dien_thoai_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_cong_ty }">{{ khach.So_dien_thoai_cong_ty || '—' }}</div>
+                    </div>
+
+                    <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('Email_cong_ty') }" data-pa3-scope="cust" data-pa3-field="Email_cong_ty" @click="!isCustFieldEditing('Email_cong_ty') && startCustInlineEdit('Email_cong_ty')">
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Email nhận HĐ</span></div>
+                      <template v-if="isCustFieldEditing('Email_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Email_cong_ty" placeholder="Email nhận hóa đơn" @keydown.enter.prevent="stopCustInlineEdit('Email_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Email_cong_ty')" @blur="scheduleCustInlineBlur('Email_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_cong_ty }">{{ khach.Email_cong_ty || '—' }}</div>
+                    </div>
+
+                    <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('Nganh_nghe_cong_ty') }" data-pa3-scope="cust" data-pa3-field="Nganh_nghe_cong_ty" @click="!isCustFieldEditing('Nganh_nghe_cong_ty') && startCustInlineEdit('Nganh_nghe_cong_ty')">
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Ngành nghề</span></div>
+                      <template v-if="isCustFieldEditing('Nganh_nghe_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Nganh_nghe_cong_ty" placeholder="Ngành nghề chính" @keydown.enter.prevent="stopCustInlineEdit('Nganh_nghe_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Nganh_nghe_cong_ty')" @blur="scheduleCustInlineBlur('Nganh_nghe_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Nganh_nghe_cong_ty }">{{ khach.Nganh_nghe_cong_ty || '—' }}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION: THÔNG TIN ĐƠN HÀNG PO / TIẾNG ANH -->
+                <div class="pa3-acc-card" :class="{ 'is-open': custAcc.po }">
+                  <div class="pa3-acc-head" @click="custAcc.po = !custAcc.po">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Thông tin đơn hàng PO / Tiếng Anh</span>
+                    </div>
+                    <span class="pa3-acc-count-pill" v-if="getPa3CustPoSummary(khach)">Đã nhập</span>
+                  </div>
+                  <div v-if="!custAcc.po" class="pa3-acc-preview" @click="custAcc.po = true">
+                    {{ getPa3CustPoSummary(khach) || 'Chưa thiết lập (COMPANY, TEL, Fax, ADDRESS)' }}
+                  </div>
+                  <div v-else class="pa3-acc-body">
+                    <div class="pa3-prop-grid-2">
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('COMPANY') }" data-pa3-scope="cust" data-pa3-field="COMPANY" @click="!isCustFieldEditing('COMPANY') && startCustInlineEdit('COMPANY')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">COMPANY</span></div>
+                        <template v-if="isCustFieldEditing('COMPANY')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.COMPANY" placeholder="Tên công ty trên PO" @keydown.enter.prevent="stopCustInlineEdit('COMPANY')" @keydown.esc.prevent="stopCustInlineEdit('COMPANY')" @blur="scheduleCustInlineBlur('COMPANY')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.COMPANY }">{{ khach.COMPANY || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('ADDRESS') }" data-pa3-scope="cust" data-pa3-field="ADDRESS" @click="!isCustFieldEditing('ADDRESS') && startCustInlineEdit('ADDRESS')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">ADDRESS</span></div>
+                        <template v-if="isCustFieldEditing('ADDRESS')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.ADDRESS" placeholder="Địa chỉ Tiếng Anh trên PO" @keydown.enter.prevent="stopCustInlineEdit('ADDRESS')" @keydown.esc.prevent="stopCustInlineEdit('ADDRESS')" @blur="scheduleCustInlineBlur('ADDRESS')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.ADDRESS }">{{ khach.ADDRESS || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('TEL') }" data-pa3-scope="cust" data-pa3-field="TEL" @click="!isCustFieldEditing('TEL') && startCustInlineEdit('TEL')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">TEL</span></div>
+                        <template v-if="isCustFieldEditing('TEL')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.TEL" placeholder="TEL" @keydown.enter.prevent="stopCustInlineEdit('TEL')" @keydown.esc.prevent="stopCustInlineEdit('TEL')" @blur="scheduleCustInlineBlur('TEL')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.TEL }">{{ khach.TEL || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCustFieldEditing('So_fax_cong_ty') }" data-pa3-scope="cust" data-pa3-field="So_fax_cong_ty" @click="!isCustFieldEditing('So_fax_cong_ty') && startCustInlineEdit('So_fax_cong_ty')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Fax</span></div>
+                        <template v-if="isCustFieldEditing('So_fax_cong_ty')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_fax_cong_ty" placeholder="Số Fax" @keydown.enter.prevent="stopCustInlineEdit('So_fax_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('So_fax_cong_ty')" @blur="scheduleCustInlineBlur('So_fax_cong_ty')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_fax_cong_ty }">{{ khach.So_fax_cong_ty || '—' }}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-        <!-- ACTIONS -->
-        <div class="cust-modal-footer fullscreen-modal-footer" style="padding: 16px 32px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(15, 23, 42, 0.95); display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; flex-shrink: 0; border-radius: 0 !important;">
-          <button v-if="false" type="button" @click="triggerCustomerFileInput" style="margin-right: auto; padding: 12px 20px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #fff; background: linear-gradient(135deg, #3b82f6, #2563eb); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px; box-shadow: 0 2px 8px rgba(37,99,235,0.25); display: flex; align-items: center; gap: 6px;" onmouseover="this.style.boxShadow='0 4px 16px rgba(37,99,235,0.4)'; this.style.transform='translateY(-1px)'" onmouseout="this.style.boxShadow='0 2px 8px rgba(37,99,235,0.25)'; this.style.transform='translateY(0)'">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-            <span>IMPORT KHÁCH HÀNG</span>
-          </button>
-          <button v-if="showSaveToDBBtn" @click="saveCustomerToDB(true)" :disabled="savingCustomer" style="padding: 12px 20px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #fff; background: linear-gradient(135deg, #10b981, #059669); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px; box-shadow: 0 2px 8px rgba(16,185,129,0.25); display: flex; align-items: center; gap: 6px;" onmouseover="this.style.boxShadow='0 4px 16px rgba(16,185,129,0.4)'; this.style.transform='translateY(-1px)'" onmouseout="this.style.boxShadow='0 2px 8px rgba(16,185,129,0.25)'; this.style.transform='translateY(0)'">
+
+        <!-- ACTIONS FOOTER -->
+        <div class="cust-modal-footer fullscreen-modal-footer pa3-cust-footer is-detail-footer">
+          <button type="button" class="modal-btn-secondary pa3-footer-btn is-muted" @click="showCustomerDetailModal = false">Đóng</button>
+          <button v-if="showSaveToDBBtn" type="button" class="pa3-footer-btn is-primary-emerald" @click="saveCustomerToDB(true)" :disabled="savingCustomer">
+            <i class="ri-database-2-line"></i>
             <span v-if="savingCustomer">Đang lưu...</span>
-            <span v-else>{{ isCustomerInDB ? 'LƯU KHÁCH HÀNG' : 'THÊM VÀO DB' }}</span>
+            <span v-else>{{ isCustomerInDB ? 'Lưu khách hàng' : 'Thêm vào DB' }}</span>
           </button>
-          <button class="modal-btn-secondary" @click="showCustomerDetailModal = false" style="padding: 12px 20px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #fff; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px;">Đóng</button>
         </div>
       </div>
     </div>
@@ -35770,23 +36240,37 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- ================== MODAL: CARD DETAIL (FULL FIELDS - FULLSCREEN) ================== -->
+    <!-- ================== MODAL: CARD DETAIL (PA3 VIEW-FIRST / CLICK-TO-EDIT) ================== -->
     <div v-if="showCardModal && cardEdit" class="modal vip-modal-overlay modal-fullscreen-overlay" @click.self="showCardModal = false">
-      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card">
-        <div class="modal-head modal-head-themed" style="justify-content: space-between; position: relative; padding: 12px 24px; border-bottom: none; border-radius: 0; flex-shrink: 0;">
-          <div class="dt-only-head" style="display: flex; align-items: center; gap: 12px;">
-            <div class="modal-head-title-text" style="color: #ffffff; text-transform: uppercase; font-weight: 900; font-size: 17px; margin: 0; display: flex; align-items: center; gap: 10px; letter-spacing: 0.5px;">
-              <i class="lucide-clipboard-list" style="color: #fff; width: 22px; height: 22px;"></i> CHI TIẾT HÀNG
+      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card pa3-modal-card pa3-card-detail-modal" :class="{ 'is-pa3-edit-all': cardViewEditAll }">
+        <div class="modal-head modal-head-themed pa3-modal-head">
+          <div class="dt-only-head pa3-head-left">
+            <div class="modal-head-title-text pa3-head-title">
+              <i class="lucide-clipboard-list" style="color: #fff; width: 20px; height: 20px;"></i>
+              <span>CHI TIẾT HÀNG</span>
             </div>
-            <span v-if="cardEdit.Ma_hang" class="modal-head-badge" style="background: rgba(0,0,0,0.2); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 700;">
+            <span v-if="cardEdit.Ma_hang" class="modal-head-badge pa3-head-code-badge">
               {{ cardEdit.Ma_hang }}
+            </span>
+            <span class="pa3-head-hint-pill" v-if="!cardViewEditAll">
+              <i class="ri-cursor-line"></i> Chế độ xem • Chạm dòng để sửa
             </span>
           </div>
           <div class="m-grab-head-stack">
             <span class="m-grab-eyebrow">{{ cardEdit.Ma_hang ? 'Kho sản phẩm • ' + cardEdit.Ma_hang : 'Kho sản phẩm' }}</span>
             <span class="m-grab-title">Chi tiết hàng hóa</span>
           </div>
-          <button class="x" @click="showCardModal = false" style="color: #fff; transition: all 0.2s; position: absolute; right: 20px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.15); border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer;" onmouseover="this.style.background='rgba(0,0,0,0.3)'" onmouseout="this.style.background='rgba(0,0,0,0.15)'">✕</button>
+          <button
+            type="button"
+            class="pa3-head-edit-btn"
+            :class="{ 'is-active': cardViewEditAll }"
+            @click="toggleCardEditAll"
+            :title="cardViewEditAll ? 'Chuyển về chế độ xem gọn không khung' : 'Mở chỉnh sửa toàn bộ các trường'"
+          >
+            <i :class="cardViewEditAll ? 'ri-check-line' : 'ri-pencil-line'"></i>
+            <span>{{ cardViewEditAll ? 'Xong' : 'Chỉnh sửa' }}</span>
+          </button>
+          <button type="button" class="x pa3-head-close-btn" @click="showCardModal = false">✕</button>
         </div>
 
         <!-- Hidden inputs for reactivity -->
@@ -35803,426 +36287,405 @@ onUnmounted(() => {
           <input v-model="cardEdit.Ten_hang_lien_ket" />
         </div>
 
-        <div class="fullscreen-modal-grid-3col" style="display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 20px; padding: 20px 24px; flex: 1; min-height: 0; overflow-y: auto; align-items: stretch;">
-          <!-- COLUMN 1: THÔNG TIN CHUNG -->
-          <div class="modal-group" :class="{ 'is-mob-collapsed': isMobileQuoteViewport && cardModalCollapse.general }" style="margin: 0; display: flex; flex-direction: column; gap: 16px;">
+        <div class="pa3-card-grid-2col">
+          <!-- COLUMN 1: THÔNG TIN HÀNG & KỸ THUẬT (GOM NHÓM ACCORDION GỌN) -->
+          <div class="modal-group pa3-panel pa3-info-acc-panel" :class="{ 'is-mob-collapsed': isMobileQuoteViewport && cardModalCollapse.general }">
             <div
-              class="card-modal-group-head"
+              class="card-modal-group-head pa3-panel-head"
               :class="{ 'is-collapsible': isMobileQuoteViewport }"
               @click="isMobileQuoteViewport && (cardModalCollapse.general = !cardModalCollapse.general)"
             >
-              <h4 class="modal-group-title" style="display: flex; align-items: center; gap: 8px;">
-                <i class="ri-information-line" style="color: #10b981; font-size: 16px;"></i> <span>Thông tin chung</span>
+              <h4 class="modal-group-title pa3-panel-title">
+                <i class="ri-box-3-line pa3-head-icon-muted"></i>
+                <span>Thông tin hàng &amp; Kỹ thuật</span>
               </h4>
-              <button
-                v-if="isMobileQuoteViewport"
-                type="button"
-                class="card-group-collapse-btn"
-                :aria-expanded="!cardModalCollapse.general"
-                @click.stop="cardModalCollapse.general = !cardModalCollapse.general"
-              >
-                <span>{{ cardModalCollapse.general ? 'Mở rộng' : 'Thu gọn' }}</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: cardModalCollapse.general ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
+              <div class="pa3-panel-head-right">
+                <span class="pa3-updated-chip" title="Cập nhật lần cuối">
+                  <i class="ri-time-line"></i> {{ formatLastUpdated(getProductLastUpdated(cardEdit)) }}
+                </span>
+                <button
+                  v-if="isMobileQuoteViewport"
+                  type="button"
+                  class="card-group-collapse-btn"
+                  :aria-expanded="!cardModalCollapse.general"
+                  @click.stop="cardModalCollapse.general = !cardModalCollapse.general"
+                >
+                  <span>{{ cardModalCollapse.general ? 'Mở rộng' : 'Thu gọn' }}</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: cardModalCollapse.general ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div v-if="isMobileQuoteViewport && cardModalCollapse.general" class="card-collapse-summary" @click="cardModalCollapse.general = false">
-              {{ cardEdit.Ten_hang || cardEdit.Ma_hang || 'Chạm để mở xem thông tin chung...' }}
+              {{ cardEdit.Ten_hang || cardEdit.Ma_hang || 'Chạm để mở xem thông tin hàng...' }}
             </div>
 
-            <div v-show="!isMobileQuoteViewport || !cardModalCollapse.general" class="card-modal-group-body">
-            
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div class="product-last-updated-inline" style="font-size: 11.5px; font-weight: 600; color: #38bdf8; display: flex; align-items: center; gap: 5px;">
-                <i class="ri-time-line" style="font-size: 13px;"></i>
-                <span>Cập nhật cuối: <strong>{{ formatLastUpdated(getProductLastUpdated(cardEdit)) }}</strong></span>
-              </div>
-              <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Tên hàng <span style="color: #ef4444;">*</span></label>
-              <div class="input-with-picker" :class="{ 'input-loading': productsState === 'loading', 'input-loaded': productsState === 'loaded', 'input-ready': productsState === 'ready' }">
-                <textarea rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="cardEdit.Ten_hang" placeholder="Nhập tên hàng hóa..." @input="updateCardMaHang" style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; font-weight: 500; margin: 0;"></textarea>
-                <i class="lucide-package" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                <button type="button" class="inline-picker-btn" @click="openProductPicker('card')">Chọn</button>
-              </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fbbf24; font-weight: 600; letter-spacing: 0.5px;">Tên hàng hóa báo giá</label>
-              <div style="position: relative; display: flex; align-items: center;">
-                <textarea rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="cardEdit.Ten_hang_bao_gia" placeholder="Nhập tên hàng hóa báo giá (để trống nếu không dùng)..." style="width: 100%; padding: 10px 14px 10px 36px; border-radius: 8px; font-weight: 500; margin: 0;"></textarea>
-                <i class="lucide-file-text" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #f59e0b; pointer-events: none;"></i>
-              </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">SKU Code</label>
-              <div class="input-with-picker">
-                <textarea rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="cardEdit.sku_code" placeholder="Nhập mã SKU (SKU Code)..." style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; font-weight: 500; margin: 0;"></textarea>
-                <i class="lucide-barcode" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                <button type="button" class="inline-picker-btn" @click="openProductPicker('card', 'sku_code')">Chọn</button>
-              </div>
-            </div>
-            
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Danh mục</label>
-                <div class="input-with-picker">
-                  <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="cardEdit.Danh_muc" placeholder="HW, SW, SVR..." style="width: 100%; padding: 10px 60px 10px 14px; border-radius: 8px; margin: 0;"></textarea>
-                  <button type="button" class="inline-picker-btn" @click="openProductPicker('card', 'danh_muc')">Chọn</button>
-                </div>
-              </div>
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">ĐVT</label>
-                <div class="input-with-picker">
-                  <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="cardEdit.DVT" placeholder="CÁI, BỘ, BẢN QUYỀN..." style="width: 100%; padding: 10px 60px 10px 14px; border-radius: 8px; margin: 0;"></textarea>
-                  <button type="button" class="inline-picker-btn" @click="openProductPicker('card', 'dvt')">Chọn</button>
-                </div>
-              </div>
-            </div>
-            
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Hãng</label>
-                <div class="input-with-picker">
-                  <textarea rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="cardEdit.Ten_nha_cung_cap" placeholder="Nhà cung cấp..." @input="updateCardMaNcc" style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; margin: 0;"></textarea>
-                  <i class="lucide-truck" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                  <button type="button" class="inline-picker-btn" @click="openProductPicker('card', 'hang')">Chọn</button>
-                </div>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">License duration</label>
-                <div style="position: relative;">
-                  <textarea rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="cardEdit.License_duration" placeholder="Thời hạn (vd: 1 Year, Perpetual...)" style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px;"></textarea>
-                  <i class="lucide-clock" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                </div>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Thời gian bảo hành</label>
-                <div style="position: relative;">
-                  <textarea rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="cardEdit.thoi_han_bao_hanh" placeholder="VD: 12 tháng, 24 tháng..." style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px;"></textarea>
-                  <i class="lucide-shield-check" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                </div>
-              </div>
-
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Volume</label>
-                <div style="position: relative;">
-                  <textarea rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="cardEdit.volume" placeholder="VD: 1Dvc, 3Dvc, 10Dvc..." style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px;"></textarea>
-                  <i class="lucide-layers" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                </div>
-              </div>
-            </div>
-
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Ghi chú</label>
-              <textarea v-model="cardEdit.Ghi_chu" rows="2" style="width: 100%; padding: 10px 14px; border-radius: 8px; resize: vertical;" />
-            </div>
-
-            <!-- DANH SÁCH FILE HÀNG HÓA -->
-            <div class="modal-file-history-box" style="margin-top: auto; padding: 12px 14px; border-radius: 10px; display: flex; flex-direction: column; gap: 10px;">
-              <!-- DESKTOP: HIỂN THỊ DANH SÁCH TRỰC TIẾP -->
-              <div class="file-box-dt-only">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                  <span class="modal-file-history-title" style="font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 6px;">
-                    <i class="ri-attachment-2" style="font-size: 14px;"></i> Danh sách File / Ảnh báo giá ({{ getCardModalFileHistory().length }})
-                  </span>
-                  <button
-                    type="button"
-                    class="tpl-file-primary-btn"
-                    @click="openProductFileUploadModal('card')"
-                    title="Mở cửa sổ dán ảnh (Ctrl+V), kéo thả hoặc chọn file/ảnh báo giá để đính kèm hoặc đọc giá tự động"
-                  >
-                    <i class="ri-upload-2-line" style="font-size: 13px;"></i>
-                    <span>+ Tải File / Ảnh</span>
-                  </button>
-                </div>
-
-                <div v-if="getCardModalFileHistory().length > 0" style="display: flex; flex-direction: column; gap: 8px; max-height: 205px; overflow-y: auto; padding-right: 4px;">
-                  <div
-                    v-for="(fEntry, fIdx) in getCardModalFileHistory()"
-                    :key="fEntry.id || fIdx"
-                    class="modal-file-entry-item"
-                    style="padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px;"
-                  >
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                      <div class="modal-file-entry-name" style="font-size: 12px; font-weight: 700; min-width: 0; flex: 1; display: inline-flex; align-items: center; gap: 6px;" :title="fEntry.file_name">
-                        <span
-                          class="manual-file-rank-badge"
-                          :class="{ 'is-latest': fIdx === 0 }"
-                        >
-                          {{ fIdx === 0 ? 'MỚI NHẤT' : `#${getCardModalFileHistory().length - fIdx}` }}
-                        </span>
-                        <a
-                          v-if="fEntry.file_url"
-                          :href="getAttachedFileViewHref(fEntry)"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="manual-file-name-link"
-                          :title="`Click để mở xem: ${fEntry.file_name}`"
-                        >{{ fEntry.file_name }}</a>
-                        <span v-else style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ fEntry.file_name }}</span>
-                      </div>
-                      <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                        <a
-                          v-if="fEntry.file_url"
-                          :href="getAttachedFileViewHref(fEntry)"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="tpl-file-neutral-btn"
-                        >
-                          <i class="ri-eye-line"></i> {{ isExcelAttachedFile(fEntry) ? 'ViewOffice' : 'Xem' }}
-                        </a>
-                        <a
-                          v-if="fEntry.file_url"
-                          :href="fEntry.file_url"
-                          :download="fEntry.file_name"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="tpl-file-neutral-btn"
-                        >
-                          <i class="ri-download-2-line"></i> Tải
-                        </a>
-                        <button
-                          type="button"
-                          class="tpl-file-primary-btn tpl-file-btn-sm"
-                          @click="applyFileHistoryPriceToCardEdit(fEntry)"
-                          title="Áp dụng lại mức Giá vốn/off hãng, Giá bán, Giá nhập từ file này vào sản phẩm"
-                        >
-                          Áp giá
-                        </button>
-                        <button
-                          type="button"
-                          class="tpl-file-neutral-btn tpl-file-delete-btn"
-                          @click="removeFileEntryFromCardEdit(fIdx)"
-                          title="Xóa file này khỏi lịch sử của sản phẩm"
-                        >
-                          <i class="ri-close-line"></i>
-                        </button>
-                      </div>
-                    </div>
-                    <div class="modal-file-history-time tpl-file-price-meta">
-                      <span class="tpl-file-meta-item">
-                        <i class="ri-time-line"></i> Thời gian up file: <strong>{{ formatLastUpdated(fEntry.file_uploaded_at) }}</strong>
-                      </span>
-                      <div class="tpl-file-meta-prices">
-                        <span class="tpl-file-meta-item">
-                          Giá vốn/off hãng: <strong>{{ formatCurrency(toNum(fEntry.gia_von, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong>
-                        </span>
-                        <span class="tpl-file-meta-item">
-                          Giá bán: <strong>{{ formatCurrency(toNum(fEntry.don_gia, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong>
-                        </span>
-                        <span v-if="toNum(fEntry.gia_nhap, 0) > 0" class="tpl-file-meta-item">
-                          Giá nhập: <strong>{{ formatCurrency(toNum(fEntry.gia_nhap, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div v-else class="tpl-file-empty-hint">
-                  Chưa có file đính kèm trong lịch sử hàng hóa. Bấm "+ Tải File / Ảnh" ở trên để dán ảnh (Ctrl+V) hoặc chọn file.
-                </div>
-              </div>
-
-              <!-- MOBILE: THẺ TÓM TẮT GỌN MỞ BOTTOM SHEET -->
-              <div
-                class="file-box-mob-trigger"
-                @click="getCardModalFileHistory().length > 0 ? openProductFileListSheet('card') : openProductFileUploadModal('card')"
-              >
-                <div class="file-box-mob-info">
-                  <div class="file-box-mob-title-row">
-                    <i class="ri-attachment-2"></i>
-                    <span class="file-box-mob-title">File / Ảnh báo giá</span>
-                    <span class="file-box-mob-count" :class="{ 'has-files': getCardModalFileHistory().length > 0 }">
-                      {{ getCardModalFileHistory().length }}
-                    </span>
-                  </div>
-                  <div v-if="getCardModalFileHistory().length > 0" class="file-box-mob-sub">
-                    Mới nhất: {{ getCardModalFileHistory()[0].file_name }}
-                  </div>
-                  <div v-else class="file-box-mob-sub is-empty">
-                    Chưa có file đính kèm • Chạm để tải lên
-                  </div>
-                </div>
-                <div class="file-box-mob-btns" @click.stop>
-                  <button
-                    v-if="getCardModalFileHistory().length > 0"
-                    type="button"
-                    class="tpl-file-neutral-btn mob-file-trigger-btn"
-                    @click="openProductFileListSheet('card')"
-                  >
-                    <i class="ri-list-unordered"></i> Xem ({{ getCardModalFileHistory().length }})
-                  </button>
-                  <button
-                    type="button"
-                    class="tpl-file-primary-btn mob-file-trigger-btn"
-                    @click="openProductFileUploadModal('card')"
-                  >
-                    <i class="ri-upload-2-line"></i> + Tải lên
-                  </button>
-                </div>
-              </div>
-            </div>
-            </div>
-          </div>
-
-          <!-- COLUMN 2: MÔ TẢ & CHI TIẾT KỸ THUẬT -->
-          <div class="modal-group" :class="{ 'is-mob-collapsed': isMobileQuoteViewport && cardModalCollapse.tech }" style="margin: 0; display: flex; flex-direction: column; gap: 16px;">
-            <div
-              class="card-modal-group-head"
-              :class="{ 'is-collapsible': isMobileQuoteViewport }"
-              @click="isMobileQuoteViewport && (cardModalCollapse.tech = !cardModalCollapse.tech)"
-            >
-              <h4 class="modal-group-title" style="display: flex; align-items: center; gap: 8px;">
-                <i class="ri-file-list-3-line" style="color: #38bdf8; font-size: 16px;"></i> <span>Mô tả &amp; Cấu hình kỹ thuật</span>
-              </h4>
-              <button
-                v-if="isMobileQuoteViewport"
-                type="button"
-                class="card-group-collapse-btn"
-                :aria-expanded="!cardModalCollapse.tech"
-                @click.stop="cardModalCollapse.tech = !cardModalCollapse.tech"
-              >
-                <span>{{ cardModalCollapse.tech ? 'Mở rộng' : 'Thu gọn' }}</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: cardModalCollapse.tech ? 'rotate(-90deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-            </div>
-            <div v-if="isMobileQuoteViewport && cardModalCollapse.tech" class="card-collapse-summary" @click="cardModalCollapse.tech = false">
-              {{ stripHtmlToPlain(cardEdit.Description || cardEdit.Features || cardEdit.Dien_giai_bao_gia) || 'Chạm để mở xem Description & Diễn giải...' }}
-            </div>
-
-            <div v-show="!isMobileQuoteViewport || !cardModalCollapse.tech" class="card-modal-group-body">
-            <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Description nội bộ</label>
-              <ExcelEditor v-model="cardEdit.Description" placeholder="Nhập Description nội bộ..." />
-            </div>
-
-            <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Diễn giải nội bộ</label>
-              <ExcelEditor v-model="cardEdit.Features" placeholder="Mô tả cấu hình, thông số nổi bật..." />
-            </div>
-
-            <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1;">
-              <label style="font-size: 11px; text-transform: uppercase; color: #fbbf24; font-weight: 600; letter-spacing: 0.5px;">Diễn giải báo giá</label>
-              <ExcelEditor v-model="cardEdit.Dien_giai_bao_gia" placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..." />
-            </div>
-            </div>
-          </div>
-
-          <!-- COLUMN 3: TÀI CHÍNH & GIÁ CẢ -->
-          <div class="modal-group" style="margin: 0; display: flex; flex-direction: column; gap: 16px;">
-            <h4 class="modal-group-title" style="display: flex; align-items: center; gap: 8px;">
-              <i class="ri-coins-line" style="color: #10b981; font-size: 16px;"></i> <span>Tài chính &amp; Giá cả</span>
-            </h4>
-            
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <label>
-                <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Giá Nhập (VND)</span>
-              </label>
-              <div style="position: relative;">
-                <FormattedInput :decimals="0" :modelValue="(cardEdit.gia_nhap || 0) * (Number(cardEdit.Ti_gia) || 1)" @update:modelValue="cardEdit.gia_nhap = $event / (Number(cardEdit.Ti_gia) || 1)" placeholder="0" style="width: 100%; padding: 10px 14px; padding-right: 36px; border-radius: 8px;" />
-                <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #64748b; pointer-events: none;">₫</span>
-              </div>
-              <div v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1" style="font-size: 11px; color: #64748b; margin-top: 2px;">
-                ≈ {{ Number(cardEdit.gia_nhap || 0).toLocaleString('vi-VN') }} {{ cardEdit.Don_vi_tien_te }}
-              </div>
-            </div>
-            
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <label style="margin: 0;">
-                  <span style="font-size: 11px; text-transform: uppercase; color: #fbbf24; font-weight: 600; letter-spacing: 0.5px;">
-                    Giá vốn / Giá off hãng ({{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1) ? 'USD' : 'VND' }})
-                  </span>
-                </label>
-                <div class="vendor-off-inline-chip" title="Nhập % Hãng off để tính Giá vốn từ List Price">
-                  <span class="vendor-off-inline-label">% Hãng off:</span>
-                  <div class="vendor-off-inline-input-wrap">
-                    <FormattedInput
-                      :modelValue="getTargetVendorOffPct(cardEdit)"
-                      :decimals="2"
-                      @update:modelValue="onTargetVendorOffPctInput(cardEdit, $event, cardCostMarkup)"
-                      class="vendor-off-inline-input"
-                      placeholder="0"
-                    />
-                    <span class="vendor-off-inline-unit">%</span>
-                  </div>
-                </div>
-              </div>
-              <div style="position: relative;">
-                <FormattedInput
-                  v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1"
-                  :decimals="2"
-                  :modelValue="cardEdit.Gia_tieu_chuan"
-                  @update:modelValue="cardEdit.Gia_tieu_chuan = $event; onTargetGiaVonInput(cardEdit, cardCostMarkup, false)"
-                  placeholder="0"
-                  style="width: 100%; padding: 10px 14px; padding-right: 36px; border-radius: 8px; color: #fbbf24; font-weight: 700;" />
-                <FormattedInput
-                  v-else
-                  :decimals="0"
-                  :modelValue="(cardEdit.Gia_tieu_chuan || 0) * (Number(cardEdit.Ti_gia) || 1)"
-                  @update:modelValue="cardEdit.Gia_tieu_chuan = $event / (Number(cardEdit.Ti_gia) || 1); onTargetGiaVonInput(cardEdit, cardCostMarkup, false)"
-                  placeholder="0"
-                  style="width: 100%; padding: 10px 14px; padding-right: 36px; border-radius: 8px; color: #fbbf24; font-weight: 700;" />
-                <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #fbbf24; pointer-events: none;">{{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1) ? '$' : '₫' }}</span>
-              </div>
-              <div v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1" style="font-size: 11px; color: #fbbf24; margin-top: 2px;">
-                ≈ {{ Number(cardEdit.Gia_tieu_chuan || 0).toLocaleString('vi-VN') }} {{ cardEdit.Don_vi_tien_te }}
-              </div>
-
-              <!-- KHUNG TÍNH NHANH ĐƠN GIÁ BÁN <-> GIÁ VỐN (1 DÒNG GỌN, ĐẢO CHIỀU ĐƯỢC) -->
-              <div class="cost-markup-quick-box">
-                <button
-                  type="button"
-                  class="cost-markup-flow-btn"
-                  :class="{ 'is-reverse': cardCostMarkup.flow === 'sell_to_cost' }"
-                  @click.stop="toggleCostMarkupFlow(cardEdit, cardCostMarkup)"
-                  :title="cardCostMarkup.flow === 'sell_to_cost' ? 'Đang tính ngược: giữ Đơn giá bán → tính Giá vốn (nhấn để đảo chiều)' : 'Đang tính xuôi: giữ Giá vốn → tính Đơn giá bán (nhấn để đảo chiều)'"
+            <div v-show="!isMobileQuoteViewport || !cardModalCollapse.general" class="card-modal-group-body pa3-panel-body pa3-info-acc-body">
+              <!-- KHỐI ĐỊNH DANH (LUÔN MỞ SẴN) -->
+              <div class="pa3-identity-block">
+                <div
+                  class="pa3-hero-field"
+                  :class="{ 'is-editing': isCardFieldEditing('Ten_hang') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="Ten_hang"
+                  @click="!isCardFieldEditing('Ten_hang') && startCardInlineEdit('Ten_hang')"
                 >
-                  <i class="ri-arrow-left-right-line"></i>
-                  <span>{{ cardCostMarkup.flow === 'sell_to_cost' ? 'Giá bán → Giá vốn' : 'Giá vốn → Giá bán' }}</span>
-                </button>
-                <div class="cost-markup-quick-controls">
-                  <select
-                    v-model="cardCostMarkup.direction"
-                    @change="applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
-                    class="cost-markup-select is-dir is-sign-only"
-                    :class="cardCostMarkup.direction === 'decrease' ? 'is-down' : 'is-up'"
-                    title="Chọn + (Lãi / tăng) hoặc - (Giảm)"
-                    aria-label="Tăng hoặc giảm giá bán"
-                  >
-                    <option value="increase">+</option>
-                    <option value="decrease">-</option>
-                  </select>
-                  <div class="cost-markup-input-group cost-markup-num-wrap">
-                    <FormattedInput
-                      :modelValue="cardCostMarkup.value"
-                      :decimals="cardCostMarkup.type === 'percent' ? 2 : ((!cardEdit.Don_vi_tien_te || cardEdit.Don_vi_tien_te.toUpperCase() === 'VND') ? 0 : 2)"
-                      @update:modelValue="cardCostMarkup.value = $event; applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
-                      class="cost-markup-num-input"
-                    />
-                    <select
-                      v-model="cardCostMarkup.type"
-                      @change="applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
-                      class="cost-markup-select is-unit"
+                  <div class="pa3-field-micro-head">
+                    <span class="pa3-micro-label">Tên hàng <em class="pa3-req">*</em></span>
+                    <button
+                      type="button"
+                      class="pa3-hover-picker-btn"
+                      @mousedown.prevent
+                      @click.stop="openProductPicker('card')"
                     >
-                      <option value="percent">%</option>
-                      <option value="amount">{{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD') ? 'USD' : '₫' }}</option>
-                    </select>
+                      Chọn từ kho
+                    </button>
+                  </div>
+                  <template v-if="isCardFieldEditing('Ten_hang')">
+                    <div class="pa3-inline-input-wrap" :class="{ 'input-loading': productsState === 'loading', 'input-loaded': productsState === 'loaded', 'input-ready': productsState === 'ready' }">
+                      <textarea
+                        id="card-pa3-Ten_hang"
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="cardEdit.Ten_hang"
+                        placeholder="Nhập tên hàng hóa..."
+                        @input="updateCardMaHang"
+                        @keydown.enter.prevent="stopCardInlineEdit('Ten_hang')"
+                        @keydown.esc.prevent="stopCardInlineEdit('Ten_hang')"
+                        @blur="scheduleCardInlineBlur('Ten_hang')"
+                      ></textarea>
+                    </div>
+                  </template>
+                  <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !cardEdit.Ten_hang }">
+                    <span>{{ cardEdit.Ten_hang || 'Chưa có tên hàng — chạm để nhập...' }}</span>
+                    <i class="ri-pencil-line pa3-edit-cue"></i>
+                  </div>
+                </div>
+
+                <div
+                  class="pa3-sub-field"
+                  :class="{ 'is-editing': isCardFieldEditing('Ten_hang_bao_gia') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="Ten_hang_bao_gia"
+                  @click="!isCardFieldEditing('Ten_hang_bao_gia') && startCardInlineEdit('Ten_hang_bao_gia')"
+                >
+                  <div class="pa3-field-micro-head">
+                    <span class="pa3-micro-label">Tên hàng hóa báo giá</span>
+                  </div>
+                  <template v-if="isCardFieldEditing('Ten_hang_bao_gia')">
+                    <textarea
+                      id="card-pa3-Ten_hang_bao_gia"
+                      rows="1"
+                      class="m-wrap-input pa3-inline-textarea"
+                      v-auto-grow
+                      v-model="cardEdit.Ten_hang_bao_gia"
+                      placeholder="Để trống nếu dùng theo tên hàng gốc..."
+                      @keydown.enter.prevent="stopCardInlineEdit('Ten_hang_bao_gia')"
+                      @keydown.esc.prevent="stopCardInlineEdit('Ten_hang_bao_gia')"
+                      @blur="scheduleCardInlineBlur('Ten_hang_bao_gia')"
+                    ></textarea>
+                  </template>
+                  <div v-else class="pa3-sub-val-view is-neutral-sub" :class="{ 'is-empty': !cardEdit.Ten_hang_bao_gia }">
+                    <span>{{ cardEdit.Ten_hang_bao_gia || 'Dùng theo tên hàng gốc (chạm để đặt tên riêng)...' }}</span>
+                    <i class="ri-pencil-line pa3-edit-cue"></i>
+                  </div>
+                </div>
+
+                <!-- SKU Code ngay trong khối định danh -->
+                <div
+                  class="pa3-prop-row is-compact-id-row"
+                  :class="{ 'is-editing': isCardFieldEditing('sku_code') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="sku_code"
+                  @click="!isCardFieldEditing('sku_code') && startCardInlineEdit('sku_code')"
+                >
+                  <span class="pa3-prop-label">SKU Code</span>
+                  <div class="pa3-prop-val-cell">
+                    <template v-if="isCardFieldEditing('sku_code')">
+                      <textarea
+                        id="card-pa3-sku_code"
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-mono"
+                        v-auto-grow
+                        v-model="cardEdit.sku_code"
+                        placeholder="Nhập mã SKU..."
+                        @keydown.enter.prevent="stopCardInlineEdit('sku_code')"
+                        @keydown.esc.prevent="stopCardInlineEdit('sku_code')"
+                        @blur="scheduleCardInlineBlur('sku_code')"
+                      ></textarea>
+                    </template>
+                    <span v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !cardEdit.sku_code }">
+                      {{ cardEdit.sku_code || '—' }}
+                    </span>
+                    <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('card', 'sku_code')">Chọn</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ACCORDION GROUP LIST -->
+              <div class="pa3-acc-stack">
+                <!-- ACCORDION 1: PHÂN LOẠI, BẢO HÀNH & GHI CHÚ -->
+                <div class="pa3-acc-card" :class="{ 'is-open': cardAcc.meta }">
+                  <div class="pa3-acc-head" @click="cardAcc.meta = !cardAcc.meta">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Phân loại, bảo hành &amp; ghi chú</span>
+                    </div>
+                    <span class="pa3-acc-count-pill" v-if="getPa3MetaSummary(cardEdit)">Đã nhập</span>
+                  </div>
+                  <div v-if="!cardAcc.meta" class="pa3-acc-preview" @click="cardAcc.meta = true">
+                    {{ getPa3MetaSummary(cardEdit) || 'Chưa thiết lập (Hãng, Danh mục, ĐVT, Bảo hành, Volume...)' }}
+                  </div>
+                  <div v-else class="pa3-acc-body">
+                    <div class="pa3-prop-grid-2">
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('Danh_muc') }" data-pa3-scope="card" data-pa3-field="Danh_muc" @click="!isCardFieldEditing('Danh_muc') && startCardInlineEdit('Danh_muc')">
+                        <div class="pa3-prop-cell-head">
+                          <span class="pa3-prop-label">Danh mục</span>
+                          <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('card', 'danh_muc')">Chọn</button>
+                        </div>
+                        <template v-if="isCardFieldEditing('Danh_muc')">
+                          <textarea id="card-pa3-Danh_muc" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.Danh_muc" placeholder="HW, SW, SVR..." @keydown.enter.prevent="stopCardInlineEdit('Danh_muc')" @keydown.esc.prevent="stopCardInlineEdit('Danh_muc')" @blur="scheduleCardInlineBlur('Danh_muc')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.Danh_muc }">{{ cardEdit.Danh_muc || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('DVT') }" data-pa3-scope="card" data-pa3-field="DVT" @click="!isCardFieldEditing('DVT') && startCardInlineEdit('DVT')">
+                        <div class="pa3-prop-cell-head">
+                          <span class="pa3-prop-label">ĐVT</span>
+                          <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('card', 'dvt')">Chọn</button>
+                        </div>
+                        <template v-if="isCardFieldEditing('DVT')">
+                          <textarea id="card-pa3-DVT" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.DVT" placeholder="CÁI, BỘ, LIC..." @keydown.enter.prevent="stopCardInlineEdit('DVT')" @keydown.esc.prevent="stopCardInlineEdit('DVT')" @blur="scheduleCardInlineBlur('DVT')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.DVT }">{{ cardEdit.DVT || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('Ten_nha_cung_cap') }" data-pa3-scope="card" data-pa3-field="Ten_nha_cung_cap" @click="!isCardFieldEditing('Ten_nha_cung_cap') && startCardInlineEdit('Ten_nha_cung_cap')">
+                        <div class="pa3-prop-cell-head">
+                          <span class="pa3-prop-label">Hãng / NCC</span>
+                          <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('card', 'hang')">Chọn</button>
+                        </div>
+                        <template v-if="isCardFieldEditing('Ten_nha_cung_cap')">
+                          <textarea id="card-pa3-Ten_nha_cung_cap" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.Ten_nha_cung_cap" placeholder="Nhà cung cấp..." @input="updateCardMaNcc" @keydown.enter.prevent="stopCardInlineEdit('Ten_nha_cung_cap')" @keydown.esc.prevent="stopCardInlineEdit('Ten_nha_cung_cap')" @blur="scheduleCardInlineBlur('Ten_nha_cung_cap')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.Ten_nha_cung_cap }">{{ cardEdit.Ten_nha_cung_cap || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('License_duration') }" data-pa3-scope="card" data-pa3-field="License_duration" @click="!isCardFieldEditing('License_duration') && startCardInlineEdit('License_duration')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Thời hạn License</span></div>
+                        <template v-if="isCardFieldEditing('License_duration')">
+                          <textarea id="card-pa3-License_duration" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.License_duration" placeholder="1 Year, Perpetual..." @keydown.enter.prevent="stopCardInlineEdit('License_duration')" @keydown.esc.prevent="stopCardInlineEdit('License_duration')" @blur="scheduleCardInlineBlur('License_duration')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.License_duration }">{{ cardEdit.License_duration || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('thoi_han_bao_hanh') }" data-pa3-scope="card" data-pa3-field="thoi_han_bao_hanh" @click="!isCardFieldEditing('thoi_han_bao_hanh') && startCardInlineEdit('thoi_han_bao_hanh')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Bảo hành</span></div>
+                        <template v-if="isCardFieldEditing('thoi_han_bao_hanh')">
+                          <textarea id="card-pa3-thoi_han_bao_hanh" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.thoi_han_bao_hanh" placeholder="12 tháng, 24 tháng..." @keydown.enter.prevent="stopCardInlineEdit('thoi_han_bao_hanh')" @keydown.esc.prevent="stopCardInlineEdit('thoi_han_bao_hanh')" @blur="scheduleCardInlineBlur('thoi_han_bao_hanh')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.thoi_han_bao_hanh }">{{ cardEdit.thoi_han_bao_hanh || '—' }}</div>
+                      </div>
+
+                      <div class="pa3-prop-cell" :class="{ 'is-editing': isCardFieldEditing('volume') }" data-pa3-scope="card" data-pa3-field="volume" @click="!isCardFieldEditing('volume') && startCardInlineEdit('volume')">
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Volume</span></div>
+                        <template v-if="isCardFieldEditing('volume')">
+                          <textarea id="card-pa3-volume" rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="cardEdit.volume" placeholder="1Dvc, 3Dvc..." @keydown.enter.prevent="stopCardInlineEdit('volume')" @keydown.esc.prevent="stopCardInlineEdit('volume')" @blur="scheduleCardInlineBlur('volume')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !cardEdit.volume }">{{ cardEdit.volume || '—' }}</div>
+                      </div>
+                    </div>
+
+                    <div class="pa3-prop-row is-note-row" :class="{ 'is-editing': isCardFieldEditing('Ghi_chu') }" data-pa3-scope="card" data-pa3-field="Ghi_chu" @click="!isCardFieldEditing('Ghi_chu') && startCardInlineEdit('Ghi_chu')">
+                      <span class="pa3-prop-label">Ghi chú</span>
+                      <div class="pa3-prop-val-cell">
+                        <template v-if="isCardFieldEditing('Ghi_chu')">
+                          <textarea id="card-pa3-Ghi_chu" v-model="cardEdit.Ghi_chu" rows="2" class="pa3-inline-note-textarea" placeholder="Thêm ghi chú nội bộ..." @keydown.esc.prevent="stopCardInlineEdit('Ghi_chu')" @blur="scheduleCardInlineBlur('Ghi_chu')" />
+                        </template>
+                        <span v-else class="pa3-prop-text is-multiline" :class="{ 'is-empty': !cardEdit.Ghi_chu }">{{ cardEdit.Ghi_chu || 'Chạm để thêm ghi chú...' }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION 2: CHI TIẾT KỸ THUẬT (DESCRIPTION / DIỄN GIẢI) -->
+                <div class="pa3-acc-card" :class="{ 'is-open': cardAcc.tech }">
+                  <div class="pa3-acc-head" @click="cardAcc.tech = !cardAcc.tech">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Chi tiết kỹ thuật</span>
+                      <span class="pa3-acc-count-pill">{{ countPa3TechFilled(cardEdit) }}/3</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="pa3-subtle-btn pa3-acc-action-btn"
+                      @click.stop="openCardTechDrawer()"
+                      title="Mở khung soạn thảo mở rộng"
+                    >
+                      <i class="ri-edit-2-line"></i>
+                      <span>Soạn thảo</span>
+                    </button>
+                  </div>
+                  <div v-if="!cardAcc.tech" class="pa3-acc-preview is-clamp2" @click="cardAcc.tech = true">
+                    {{ getPa3TechPreview(cardEdit) || 'Chưa có mô tả kỹ thuật — chạm để mở hoặc bấm Soạn thảo' }}
+                  </div>
+                  <div v-else class="pa3-acc-body pa3-acc-tech-body">
+                    <div class="pa3-tech-tabs is-compact-tabs" role="tablist">
+                      <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Description' }" @click="cardTechTab = 'Description'">
+                        <span class="pa3-tab-dot is-emerald" v-if="hasRichTextContent(cardEdit.Description)"></span>
+                        <span>Description NB</span>
+                      </button>
+                      <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Features' }" @click="cardTechTab = 'Features'">
+                        <span class="pa3-tab-dot is-sky" v-if="hasRichTextContent(cardEdit.Features)"></span>
+                        <span>Diễn giải NB</span>
+                      </button>
+                      <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Dien_giai_bao_gia' }" @click="cardTechTab = 'Dien_giai_bao_gia'">
+                        <span class="pa3-tab-dot is-amber" v-if="hasRichTextContent(cardEdit.Dien_giai_bao_gia)"></span>
+                        <span>Diễn giải BG</span>
+                      </button>
+                    </div>
+                    <div
+                      class="pa3-acc-tech-read"
+                      :class="{ 'is-empty': !hasRichTextContent((cardEdit as any)[cardTechTab]) }"
+                      @click="openCardTechDrawer(cardTechTab)"
+                      title="Chạm để mở khung soạn thảo đầy đủ"
+                    >
+                      <div v-if="hasRichTextContent((cardEdit as any)[cardTechTab])" class="pa3-tech-html" v-html="(cardEdit as any)[cardTechTab]"></div>
+                      <span v-else>Chưa có nội dung — chạm để soạn thảo...</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION 3: FILE / ẢNH BÁO GIÁ -->
+                <div class="pa3-acc-card pa3-acc-file-card" :class="{ 'is-open': cardAcc.files }">
+                  <div class="file-box-dt-only">
+                    <div class="pa3-acc-head" @click="cardAcc.files = !cardAcc.files">
+                      <div class="pa3-acc-head-left">
+                        <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                        <span class="pa3-acc-title">File / Ảnh báo giá</span>
+                        <span class="pa3-acc-count-pill">{{ getCardModalFileHistory().length }}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="pa3-subtle-btn pa3-acc-action-btn is-blue-hover"
+                        @click.stop="openProductFileUploadModal('card')"
+                        title="Dán ảnh (Ctrl+V), kéo thả hoặc chọn file/ảnh báo giá"
+                      >
+                        <i class="ri-upload-2-line"></i>
+                        <span>+ Tải lên</span>
+                      </button>
+                    </div>
+
+                    <!-- Preview nhanh file mới nhất khi đang đóng -->
+                    <div v-if="!cardAcc.files" class="pa3-acc-preview" @click="cardAcc.files = true">
+                      <template v-if="getCardModalFileHistory().length > 0">
+                        <div class="pa3-file-mini-row" @click.stop>
+                          <span class="pa3-file-mini-name" :title="getCardModalFileHistory()[0].file_name">
+                            <i class="ri-attachment-2"></i> {{ getCardModalFileHistory()[0].file_name }}
+                          </span>
+                          <div class="pa3-file-mini-actions">
+                            <a v-if="getCardModalFileHistory()[0].file_url" :href="getAttachedFileViewHref(getCardModalFileHistory()[0])" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">Xem</a>
+                            <button type="button" class="tpl-file-primary-btn tpl-file-btn-sm" @click="applyFileHistoryPriceToCardEdit(getCardModalFileHistory()[0])">Áp giá</button>
+                          </div>
+                        </div>
+                      </template>
+                      <span v-else>Chưa có file đính kèm — bấm "+ Tải lên" để dán ảnh hoặc chọn file</span>
+                    </div>
+
+                    <!-- Danh sách đầy đủ khi mở -->
+                    <div v-else class="pa3-acc-body">
+                      <div v-if="getCardModalFileHistory().length > 0" style="display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; padding-right: 4px;">
+                        <div
+                          v-for="(fEntry, fIdx) in getCardModalFileHistory()"
+                          :key="fEntry.id || fIdx"
+                          class="modal-file-entry-item"
+                          style="padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px;"
+                        >
+                          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                            <div class="modal-file-entry-name" style="font-size: 12px; font-weight: 700; min-width: 0; flex: 1; display: inline-flex; align-items: center; gap: 6px;" :title="fEntry.file_name">
+                              <span class="manual-file-rank-badge" :class="{ 'is-latest': fIdx === 0 }">
+                                {{ fIdx === 0 ? 'MỚI NHẤT' : `#${getCardModalFileHistory().length - fIdx}` }}
+                              </span>
+                              <a v-if="fEntry.file_url" :href="getAttachedFileViewHref(fEntry)" target="_blank" rel="noopener noreferrer" class="manual-file-name-link">{{ fEntry.file_name }}</a>
+                              <span v-else style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ fEntry.file_name }}</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                              <a v-if="fEntry.file_url" :href="getAttachedFileViewHref(fEntry)" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">
+                                <i class="ri-eye-line"></i> {{ isExcelAttachedFile(fEntry) ? 'ViewOffice' : 'Xem' }}
+                              </a>
+                              <a v-if="fEntry.file_url" :href="fEntry.file_url" :download="fEntry.file_name" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">
+                                <i class="ri-download-2-line"></i> Tải
+                              </a>
+                              <button type="button" class="tpl-file-primary-btn tpl-file-btn-sm" @click="applyFileHistoryPriceToCardEdit(fEntry)">Áp giá</button>
+                              <button type="button" class="tpl-file-neutral-btn tpl-file-delete-btn" @click="removeFileEntryFromCardEdit(fIdx)"><i class="ri-close-line"></i></button>
+                            </div>
+                          </div>
+                          <div class="modal-file-history-time tpl-file-price-meta">
+                            <span class="tpl-file-meta-item"><i class="ri-time-line"></i> {{ formatLastUpdated(fEntry.file_uploaded_at) }}</span>
+                            <div class="tpl-file-meta-prices">
+                              <span class="tpl-file-meta-item">Giá vốn: <strong>{{ formatCurrency(toNum(fEntry.gia_von, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong></span>
+                              <span class="tpl-file-meta-item">Giá bán: <strong>{{ formatCurrency(toNum(fEntry.don_gia, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong></span>
+                              <span v-if="toNum(fEntry.gia_nhap, 0) > 0" class="tpl-file-meta-item">Giá nhập: <strong>{{ formatCurrency(toNum(fEntry.gia_nhap, 0), fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || cardEdit.Don_vi_tien_te || 'VND' }}</strong></span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div v-else class="tpl-file-empty-hint">Chưa có file đính kèm trong lịch sử hàng hóa.</div>
+                    </div>
+                  </div>
+
+                  <!-- MOBILE: THẺ TÓM TẮT GỌN MỞ BOTTOM SHEET -->
+                  <div
+                    class="file-box-mob-trigger"
+                    @click="getCardModalFileHistory().length > 0 ? openProductFileListSheet('card') : openProductFileUploadModal('card')"
+                  >
+                    <div class="file-box-mob-info">
+                      <div class="file-box-mob-title-row">
+                        <i class="ri-attachment-2"></i>
+                        <span class="file-box-mob-title">File / Ảnh báo giá</span>
+                        <span class="file-box-mob-count" :class="{ 'has-files': getCardModalFileHistory().length > 0 }">{{ getCardModalFileHistory().length }}</span>
+                      </div>
+                      <div v-if="getCardModalFileHistory().length > 0" class="file-box-mob-sub">Mới nhất: {{ getCardModalFileHistory()[0].file_name }}</div>
+                      <div v-else class="file-box-mob-sub is-empty">Chưa có file đính kèm • Chạm để tải lên</div>
+                    </div>
+                    <div class="file-box-mob-btns" @click.stop>
+                      <button v-if="getCardModalFileHistory().length > 0" type="button" class="tpl-file-neutral-btn mob-file-trigger-btn" @click="openProductFileListSheet('card')">
+                        <i class="ri-list-unordered"></i> Xem ({{ getCardModalFileHistory().length }})
+                      </button>
+                      <button type="button" class="tpl-file-primary-btn mob-file-trigger-btn" @click="openProductFileUploadModal('card')">
+                        <i class="ri-upload-2-line"></i> + Tải lên
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
 
-            <div style="display: flex; flex-direction: column; gap: 6px;">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px; margin: 0;">
-                    ĐƠN GIÁ BÁN / LIST PRICE ({{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1) ? 'USD' : 'VND' }})
-                  </label>
+          <!-- COLUMN 2: TÀI CHÍNH & GIÁ CẢ (MONOCHROME FINTECH LEDGER) -->
+          <div class="modal-group pa3-panel pa3-ledger-panel">
+            <div class="pa3-panel-head">
+              <h4 class="modal-group-title pa3-panel-title">
+                <i class="ri-coins-line pa3-head-icon-muted"></i>
+                <span>Tài chính &amp; Giá cả</span>
+              </h4>
+            </div>
+
+            <!-- HERO SELLING PRICE / LIST PRICE (MONOCHROME FINTECH) -->
+            <div
+              class="pa3-hero-price-box"
+              :class="{ 'is-editing': isCardFieldEditing('Don_gia') || isCardFieldEditing('Don_gia_usd') }"
+              data-pa3-scope="card"
+              data-pa3-field="Don_gia"
+              @click="!isCardFieldEditing('Don_gia') && startCardInlineEdit('Don_gia')"
+            >
+              <div class="pa3-hero-price-top">
+                <div class="pa3-hero-price-labels">
+                  <span class="pa3-micro-label">
+                    ĐƠN GIÁ BÁN / LIST ({{ isCardDirectUsd(cardEdit) ? 'USD' : 'VND' }})
+                  </span>
                   <button
                     v-if="getCardVendorType(cardEdit)"
                     type="button"
@@ -36247,65 +36710,475 @@ onUnmounted(() => {
                   {{ formatTargetCostDiffBadge(cardEdit) }}
                 </span>
               </div>
-              <div style="position: relative;">
-                <FormattedInput
-                  v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1"
-                  :decimals="2"
-                  :modelValue="cardEdit.Don_gia"
-                  @update:modelValue="cardEdit.Don_gia = $event; onTargetDonGiaInput(cardEdit, cardCostMarkup)"
-                  placeholder="Nhập đơn giá xuất / List price..."
-                  style="width: 100%; padding: 12px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 16px; color: #10b981; border-color: rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important;" />
-                <FormattedInput
-                  v-else
-                  :decimals="0"
-                  :modelValue="(cardEdit.Don_gia || 0) * (Number(cardEdit.Ti_gia) || 1)"
-                  @update:modelValue="cardEdit.Don_gia = $event / (Number(cardEdit.Ti_gia) || 1); onTargetDonGiaInput(cardEdit, cardCostMarkup)"
-                  placeholder="Nhập đơn giá xuất / List price..."
-                  style="width: 100%; padding: 12px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 16px; color: #10b981; border-color: rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important;" />
-                <i class="lucide-tag" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #10b981; pointer-events: none;">{{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD' && Number(cardEdit.Ti_gia || 1) <= 1) ? '$' : '₫' }}</span>
+
+              <template v-if="isCardFieldEditing('Don_gia')">
+                <div class="pa3-hero-price-edit-row">
+                  <FormattedInput
+                    v-if="isCardDirectUsd(cardEdit)"
+                    id="card-pa3-Don_gia"
+                    class="pa3-inline-num-input is-hero-primary"
+                    :decimals="2"
+                    :modelValue="cardEdit.Don_gia"
+                    @update:modelValue="cardEdit.Don_gia = $event; onTargetDonGiaInput(cardEdit, cardCostMarkup)"
+                    @keydown.enter.prevent="stopCardInlineEdit('Don_gia')"
+                    @keydown.esc.prevent="stopCardInlineEdit('Don_gia')"
+                    @blur="scheduleCardInlineBlur('Don_gia')"
+                    placeholder="0"
+                  />
+                  <FormattedInput
+                    v-else
+                    id="card-pa3-Don_gia"
+                    class="pa3-inline-num-input is-hero-primary"
+                    :decimals="0"
+                    :modelValue="(cardEdit.Don_gia || 0) * (Number(cardEdit.Ti_gia) || 1)"
+                    @update:modelValue="cardEdit.Don_gia = $event / (Number(cardEdit.Ti_gia) || 1); onTargetDonGiaInput(cardEdit, cardCostMarkup)"
+                    @keydown.enter.prevent="stopCardInlineEdit('Don_gia')"
+                    @keydown.esc.prevent="stopCardInlineEdit('Don_gia')"
+                    @blur="scheduleCardInlineBlur('Don_gia')"
+                    placeholder="0"
+                  />
+                  <span class="pa3-inline-unit">{{ isCardDirectUsd(cardEdit) ? '$' : '₫' }}</span>
+                </div>
+              </template>
+              <div v-else class="pa3-hero-price-read">
+                <strong class="pa3-hero-amount">
+                  <template v-if="isCardDirectUsd(cardEdit)">
+                    {{ formatPa3Decimal(toNum(cardEdit.Don_gia, 0), 2) }}<small>$</small>
+                  </template>
+                  <template v-else>
+                    {{ formatVND((cardEdit.Don_gia || 0) * (Number(cardEdit.Ti_gia) || 1)) }}<small>₫</small>
+                  </template>
+                </strong>
+                <i class="ri-pencil-line pa3-edit-cue"></i>
               </div>
-              <div v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1" style="font-size: 11px; color: #10b981; margin-top: 2px;">
-                ≈ {{ Number(cardEdit.Don_gia || 0).toLocaleString('vi-VN') }} {{ cardEdit.Don_vi_tien_te }}
+
+              <div
+                v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1"
+                class="pa3-hero-sub-fx-wrap"
+              >
+                <span class="pa3-fx-approx">≈</span>
+                <div
+                  class="pa3-fx-pill pa3-hero-fx-pill"
+                  :class="{ 'is-editing': isCardFieldEditing('Don_gia_usd') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="Don_gia_usd"
+                  @click.stop="!isCardFieldEditing('Don_gia_usd') && startCardInlineEdit('Don_gia_usd')"
+                  title="Chạm để sửa Đơn giá bán theo ngoại tệ"
+                >
+                  <template v-if="isCardFieldEditing('Don_gia_usd')">
+                    <FormattedInput
+                      id="card-pa3-Don_gia_usd"
+                      class="pa3-fx-inline-input"
+                      :decimals="2"
+                      :modelValue="cardEdit.Don_gia"
+                      @update:modelValue="cardEdit.Don_gia = $event; onTargetDonGiaInput(cardEdit, cardCostMarkup)"
+                      @keydown.enter.prevent="stopCardInlineEdit('Don_gia_usd')"
+                      @keydown.esc.prevent="stopCardInlineEdit('Don_gia_usd')"
+                      @blur="scheduleCardInlineBlur('Don_gia_usd')"
+                      placeholder="0"
+                    />
+                    <em>{{ cardEdit.Don_vi_tien_te }}</em>
+                  </template>
+                  <template v-else>
+                    <span>{{ formatPa3Decimal(toNum(cardEdit.Don_gia, 0), 2) }} {{ cardEdit.Don_vi_tien_te }}</span>
+                    <i class="ri-pencil-line pa3-fx-cue"></i>
+                  </template>
+                </div>
               </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Đơn vị tiền tệ</label>
-                <div style="position: relative;">
-                  <input v-model="cardEdit.Don_vi_tien_te" placeholder="VND, USD..." style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px;" />
-                  <i class="lucide-coins" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                </div>
+            <!-- META STRIP: TIỀN TỆ & TỈ GIÁ -->
+            <div class="pa3-meta-strip">
+              <div
+                class="pa3-meta-item"
+                :class="{ 'is-editing': isCardFieldEditing('Don_vi_tien_te') }"
+                data-pa3-scope="card"
+                data-pa3-field="Don_vi_tien_te"
+                @click="!isCardFieldEditing('Don_vi_tien_te') && startCardInlineEdit('Don_vi_tien_te')"
+              >
+                <span class="pa3-meta-lbl">Tiền tệ</span>
+                <template v-if="isCardFieldEditing('Don_vi_tien_te')">
+                  <input
+                    id="card-pa3-Don_vi_tien_te"
+                    class="pa3-inline-mini-text"
+                    v-model="cardEdit.Don_vi_tien_te"
+                    placeholder="VND, USD"
+                    @keydown.enter.prevent="stopCardInlineEdit('Don_vi_tien_te')"
+                    @keydown.esc.prevent="stopCardInlineEdit('Don_vi_tien_te')"
+                    @blur="scheduleCardInlineBlur('Don_vi_tien_te')"
+                  />
+                </template>
+                <template v-else>
+                  <span class="pa3-currency-badge">{{ cardEdit.Don_vi_tien_te || 'VND' }}</span>
+                  <i class="ri-pencil-line pa3-mini-cue"></i>
+                </template>
               </div>
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Tỉ giá</label>
-                <FormattedInput v-model="cardEdit.Ti_gia" :decimals="0" placeholder="1" style="width: 100%; padding: 10px 14px; border-radius: 8px;" />
+
+              <span class="pa3-meta-sep"></span>
+
+              <div
+                class="pa3-meta-item is-right"
+                :class="{ 'is-editing': isCardFieldEditing('Ti_gia') }"
+                data-pa3-scope="card"
+                data-pa3-field="Ti_gia"
+                @click="!isCardFieldEditing('Ti_gia') && startCardInlineEdit('Ti_gia')"
+              >
+                <span class="pa3-meta-lbl">Tỉ giá</span>
+                <template v-if="isCardFieldEditing('Ti_gia')">
+                  <div class="pa3-inline-num-wrap is-compact">
+                    <FormattedInput
+                      id="card-pa3-Ti_gia"
+                      class="pa3-inline-num-input is-sm"
+                      v-model="cardEdit.Ti_gia"
+                      :decimals="0"
+                      placeholder="1"
+                      @keydown.enter.prevent="stopCardInlineEdit('Ti_gia')"
+                      @keydown.esc.prevent="stopCardInlineEdit('Ti_gia')"
+                      @blur="scheduleCardInlineBlur('Ti_gia')"
+                    />
+                    <span class="pa3-inline-unit">₫</span>
+                  </div>
+                </template>
+                <span v-else class="pa3-meta-val">
+                  {{ formatVND(toNum(cardEdit.Ti_gia, 1)) }}<small>₫</small>
+                  <i class="ri-pencil-line pa3-mini-cue"></i>
+                </span>
               </div>
             </div>
-            
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">% Off Khách</label>
-                <div style="position: relative;">
-                  <FormattedInput v-model="cardEdit.muc_phan_tram_off" placeholder="0" style="width: 100%; padding: 10px 14px; padding-right: 30px; border-radius: 8px; color: #f59e0b;" />
-                  <span style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 600; color: #f59e0b; pointer-events: none;">%</span>
+
+            <!-- FINTECH LEDGER ROWS -->
+            <div class="pa3-ledger-list">
+              <!-- ROW 1: % HÃNG OFF (TÁCH DÒNG ĐỘC LẬP, ĐỒNG BỘ MODAL CHỈNH SỬA HÀNG) -->
+              <div
+                class="pa3-ledger-row is-clickable"
+                :class="{ 'is-editing': isCardFieldEditing('vendor_off_pct') }"
+                data-pa3-scope="card"
+                data-pa3-field="vendor_off_pct"
+                @click="!isCardFieldEditing('vendor_off_pct') && startCardInlineEdit('vendor_off_pct')"
+                title="Chạm để nhập % Hãng off tính Giá vốn từ Đơn giá bán"
+              >
+                <div class="pa3-ledger-left">
+                  <span class="pa3-ledger-label">% Hãng Off</span>
                 </div>
-                <div v-if="toNum(cardEdit.muc_phan_tram_off, 0) > 0" style="font-size: 11px; color: #f59e0b; font-weight: 600; margin-top: 1px; font-variant-numeric: tabular-nums;">
-                  Giá khách: <b>{{ formatTargetCustomerAfterOffPrice(cardEdit) }}</b>
+                <div class="pa3-ledger-right">
+                  <template v-if="isCardFieldEditing('vendor_off_pct')">
+                    <div class="pa3-inline-num-wrap is-compact">
+                      <FormattedInput
+                        id="card-pa3-vendor_off_pct"
+                        class="pa3-inline-num-input is-sm"
+                        :modelValue="getTargetVendorOffPct(cardEdit)"
+                        :decimals="2"
+                        @update:modelValue="onTargetVendorOffPctInput(cardEdit, $event, cardCostMarkup)"
+                        @keydown.enter.prevent="stopCardInlineEdit('vendor_off_pct')"
+                        @keydown.esc.prevent="stopCardInlineEdit('vendor_off_pct')"
+                        @blur="scheduleCardInlineBlur('vendor_off_pct')"
+                        placeholder="0"
+                      />
+                      <span class="pa3-inline-unit">%</span>
+                    </div>
+                  </template>
+                  <span v-else class="pa3-ledger-val">
+                    {{ formatPa3Decimal(getTargetVendorOffPct(cardEdit), 2) }}<small>%</small>
+                    <i class="ri-pencil-line pa3-edit-cue"></i>
+                  </span>
                 </div>
               </div>
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Thuế VAT</label>
-                <div style="position: relative;">
-                  <FormattedInput v-model="cardEdit.Thue_VAT" placeholder="VAT" style="width: 100%; padding: 10px 14px; padding-right: 30px; border-radius: 8px; color: #3b82f6;" />
-                  <span style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 600; color: #3b82f6; pointer-events: none;">%</span>
+
+              <!-- ROW 2: GIÁ VỐN + TÍNH NHANH CĂN PHẢI NGAY DƯỚI GIÁ -->
+              <div class="pa3-ledger-group">
+                <div
+                  class="pa3-ledger-row is-clickable"
+                  :class="{ 'is-editing': isCardFieldEditing('Gia_tieu_chuan') || isCardFieldEditing('Gia_tieu_chuan_usd') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="Gia_tieu_chuan"
+                  @click="!isCardFieldEditing('Gia_tieu_chuan') && startCardInlineEdit('Gia_tieu_chuan')"
+                >
+                  <div class="pa3-ledger-left">
+                    <span class="pa3-ledger-label">Giá vốn</span>
+                  </div>
+                  <div class="pa3-ledger-right is-dual-fx">
+                    <template v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1">
+                      <div
+                        class="pa3-fx-pill"
+                        :class="{ 'is-editing': isCardFieldEditing('Gia_tieu_chuan_usd') }"
+                        data-pa3-scope="card"
+                        data-pa3-field="Gia_tieu_chuan_usd"
+                        @click.stop="!isCardFieldEditing('Gia_tieu_chuan_usd') && startCardInlineEdit('Gia_tieu_chuan_usd')"
+                        title="Chạm để sửa Giá vốn theo ngoại tệ"
+                      >
+                        <template v-if="isCardFieldEditing('Gia_tieu_chuan_usd')">
+                          <FormattedInput
+                            id="card-pa3-Gia_tieu_chuan_usd"
+                            class="pa3-fx-inline-input"
+                            :decimals="2"
+                            :modelValue="cardEdit.Gia_tieu_chuan"
+                            @update:modelValue="cardEdit.Gia_tieu_chuan = $event; onTargetGiaVonInput(cardEdit, cardCostMarkup, false)"
+                            @keydown.enter.prevent="stopCardInlineEdit('Gia_tieu_chuan_usd')"
+                            @keydown.esc.prevent="stopCardInlineEdit('Gia_tieu_chuan_usd')"
+                            @blur="scheduleCardInlineBlur('Gia_tieu_chuan_usd')"
+                            placeholder="0"
+                          />
+                          <em>{{ cardEdit.Don_vi_tien_te }}</em>
+                        </template>
+                        <span v-else>{{ formatPa3Decimal(toNum(cardEdit.Gia_tieu_chuan, 0), 2) }} {{ cardEdit.Don_vi_tien_te }}</span>
+                      </div>
+                      <span class="pa3-fx-approx">≈</span>
+                    </template>
+
+                    <template v-if="isCardFieldEditing('Gia_tieu_chuan')">
+                      <div class="pa3-inline-num-wrap">
+                        <FormattedInput
+                          v-if="isCardDirectUsd(cardEdit)"
+                          id="card-pa3-Gia_tieu_chuan"
+                          class="pa3-inline-num-input"
+                          :decimals="2"
+                          :modelValue="cardEdit.Gia_tieu_chuan"
+                          @update:modelValue="cardEdit.Gia_tieu_chuan = $event; onTargetGiaVonInput(cardEdit, cardCostMarkup, false)"
+                          @keydown.enter.prevent="stopCardInlineEdit('Gia_tieu_chuan')"
+                          @keydown.esc.prevent="stopCardInlineEdit('Gia_tieu_chuan')"
+                          @blur="scheduleCardInlineBlur('Gia_tieu_chuan')"
+                          placeholder="0"
+                        />
+                        <FormattedInput
+                          v-else
+                          id="card-pa3-Gia_tieu_chuan"
+                          class="pa3-inline-num-input"
+                          :decimals="0"
+                          :modelValue="(cardEdit.Gia_tieu_chuan || 0) * (Number(cardEdit.Ti_gia) || 1)"
+                          @update:modelValue="cardEdit.Gia_tieu_chuan = $event / (Number(cardEdit.Ti_gia) || 1); onTargetGiaVonInput(cardEdit, cardCostMarkup, false)"
+                          @keydown.enter.prevent="stopCardInlineEdit('Gia_tieu_chuan')"
+                          @keydown.esc.prevent="stopCardInlineEdit('Gia_tieu_chuan')"
+                          @blur="scheduleCardInlineBlur('Gia_tieu_chuan')"
+                          placeholder="0"
+                        />
+                        <span class="pa3-inline-unit">{{ isCardDirectUsd(cardEdit) ? '$' : '₫' }}</span>
+                      </div>
+                    </template>
+                    <span v-else class="pa3-ledger-val">
+                      <template v-if="isCardDirectUsd(cardEdit)">
+                        {{ formatPa3Decimal(toNum(cardEdit.Gia_tieu_chuan, 0), 2) }}<small>$</small>
+                      </template>
+                      <template v-else>
+                        {{ formatVND((cardEdit.Gia_tieu_chuan || 0) * (Number(cardEdit.Ti_gia) || 1)) }}<small>₫</small>
+                      </template>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- TÍNH NHANH GIÁ VỐN <-> GIÁ BÁN (CĂN PHẢI THẲNG TRỤC SỐ) -->
+                <div class="pa3-markup-subrow is-right-aligned">
+                  <button
+                    v-if="!cardMarkupExpanded && !cardViewEditAll"
+                    type="button"
+                    class="pa3-subtle-btn pa3-markup-trigger"
+                    @click.stop="cardMarkupExpanded = true"
+                  >
+                    <i class="ri-arrow-left-right-line"></i>
+                    <span>
+                      Tính nhanh: {{ cardCostMarkup.flow === 'sell_to_cost' ? 'Giá bán → Giá vốn' : 'Giá vốn → Giá bán' }}
+                      <strong v-if="toNum(cardCostMarkup.value, 0) > 0">
+                        ({{ cardCostMarkup.direction === 'decrease' ? '-' : '+' }}{{ formatPa3Decimal(cardCostMarkup.value, 2) }}{{ cardCostMarkup.type === 'percent' ? '%' : ((cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD') ? ' USD' : '₫') }})
+                      </strong>
+                    </span>
+                    <i class="ri-arrow-down-s-line pa3-markup-chev"></i>
+                  </button>
+
+                  <div v-else class="pa3-markup-inline-bar">
+                    <button
+                      type="button"
+                      class="cost-markup-flow-btn pa3-flat-flow-btn"
+                      :class="{ 'is-reverse': cardCostMarkup.flow === 'sell_to_cost' }"
+                      @click.stop="toggleCostMarkupFlow(cardEdit, cardCostMarkup)"
+                      :title="cardCostMarkup.flow === 'sell_to_cost' ? 'Đang tính ngược: giữ Đơn giá bán → tính Giá vốn (nhấn để đảo chiều)' : 'Đang tính xuôi: giữ Giá vốn → tính Đơn giá bán (nhấn để đảo chiều)'"
+                    >
+                      <i class="ri-arrow-left-right-line"></i>
+                      <span>{{ cardCostMarkup.flow === 'sell_to_cost' ? 'Bán → Vốn' : 'Vốn → Bán' }}</span>
+                    </button>
+                    <div class="pa3-markup-controls">
+                      <select
+                        v-model="cardCostMarkup.direction"
+                        @change="applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
+                        class="pa3-flat-select is-dir"
+                        :class="cardCostMarkup.direction === 'decrease' ? 'is-down' : 'is-up'"
+                      >
+                        <option value="increase">+</option>
+                        <option value="decrease">-</option>
+                      </select>
+                      <FormattedInput
+                        :modelValue="cardCostMarkup.value"
+                        :decimals="cardCostMarkup.type === 'percent' ? 2 : ((!cardEdit.Don_vi_tien_te || cardEdit.Don_vi_tien_te.toUpperCase() === 'VND') ? 0 : 2)"
+                        @update:modelValue="cardCostMarkup.value = $event; applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
+                        class="pa3-flat-num-input"
+                      />
+                      <select
+                        v-model="cardCostMarkup.type"
+                        @change="applyCostMarkupToTarget(cardEdit, cardCostMarkup)"
+                        class="pa3-flat-select is-unit"
+                      >
+                        <option value="percent">%</option>
+                        <option value="amount">{{ (cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() === 'USD') ? 'USD' : '₫' }}</option>
+                      </select>
+                      <button
+                        v-if="!cardViewEditAll"
+                        type="button"
+                        class="pa3-markup-close-btn"
+                        @click.stop="cardMarkupExpanded = false"
+                        title="Thu gọn"
+                      >
+                        <i class="ri-check-line"></i>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ROW 3: GIÁ NHẬP (1 DÒNG GỌN USD ≈ VND, SỬA ĐƯỢC CẢ NGOẠI TỆ) -->
+              <div
+                class="pa3-ledger-row is-clickable"
+                :class="{ 'is-editing': isCardFieldEditing('gia_nhap') || isCardFieldEditing('gia_nhap_usd') }"
+                data-pa3-scope="card"
+                data-pa3-field="gia_nhap"
+                @click="!isCardFieldEditing('gia_nhap') && startCardInlineEdit('gia_nhap')"
+              >
+                <div class="pa3-ledger-left">
+                  <span class="pa3-ledger-label">Giá nhập</span>
+                </div>
+                <div class="pa3-ledger-right is-dual-fx">
+                  <template v-if="cardEdit.Don_vi_tien_te && cardEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && cardEdit.Ti_gia > 1">
+                    <div
+                      class="pa3-fx-pill"
+                      :class="{ 'is-editing': isCardFieldEditing('gia_nhap_usd') }"
+                      data-pa3-scope="card"
+                      data-pa3-field="gia_nhap_usd"
+                      @click.stop="!isCardFieldEditing('gia_nhap_usd') && startCardInlineEdit('gia_nhap_usd')"
+                      title="Chạm để sửa Giá nhập theo ngoại tệ"
+                    >
+                      <template v-if="isCardFieldEditing('gia_nhap_usd')">
+                        <FormattedInput
+                          id="card-pa3-gia_nhap_usd"
+                          class="pa3-fx-inline-input"
+                          :decimals="2"
+                          :modelValue="cardEdit.gia_nhap"
+                          @update:modelValue="cardEdit.gia_nhap = $event"
+                          @keydown.enter.prevent="stopCardInlineEdit('gia_nhap_usd')"
+                          @keydown.esc.prevent="stopCardInlineEdit('gia_nhap_usd')"
+                          @blur="scheduleCardInlineBlur('gia_nhap_usd')"
+                          placeholder="0"
+                        />
+                        <em>{{ cardEdit.Don_vi_tien_te }}</em>
+                      </template>
+                      <span v-else>{{ formatPa3Decimal(toNum(cardEdit.gia_nhap, 0), 2) }} {{ cardEdit.Don_vi_tien_te }}</span>
+                    </div>
+                    <span class="pa3-fx-approx">≈</span>
+                  </template>
+
+                  <template v-if="isCardFieldEditing('gia_nhap')">
+                    <div class="pa3-inline-num-wrap">
+                      <FormattedInput
+                        v-if="isCardDirectUsd(cardEdit)"
+                        id="card-pa3-gia_nhap"
+                        class="pa3-inline-num-input"
+                        :decimals="2"
+                        :modelValue="cardEdit.gia_nhap"
+                        @update:modelValue="cardEdit.gia_nhap = $event"
+                        @keydown.enter.prevent="stopCardInlineEdit('gia_nhap')"
+                        @keydown.esc.prevent="stopCardInlineEdit('gia_nhap')"
+                        @blur="scheduleCardInlineBlur('gia_nhap')"
+                        placeholder="0"
+                      />
+                      <FormattedInput
+                        v-else
+                        id="card-pa3-gia_nhap"
+                        class="pa3-inline-num-input"
+                        :decimals="0"
+                        :modelValue="(cardEdit.gia_nhap || 0) * (Number(cardEdit.Ti_gia) || 1)"
+                        @update:modelValue="cardEdit.gia_nhap = $event / (Number(cardEdit.Ti_gia) || 1)"
+                        @keydown.enter.prevent="stopCardInlineEdit('gia_nhap')"
+                        @keydown.esc.prevent="stopCardInlineEdit('gia_nhap')"
+                        @blur="scheduleCardInlineBlur('gia_nhap')"
+                        placeholder="0"
+                      />
+                      <span class="pa3-inline-unit">{{ isCardDirectUsd(cardEdit) ? '$' : '₫' }}</span>
+                    </div>
+                  </template>
+                  <span v-else class="pa3-ledger-val">
+                    <template v-if="isCardDirectUsd(cardEdit)">
+                      {{ formatPa3Decimal(toNum(cardEdit.gia_nhap, 0), 2) }}<small>$</small>
+                    </template>
+                    <template v-else>
+                      {{ formatVND((cardEdit.gia_nhap || 0) * (Number(cardEdit.Ti_gia) || 1)) }}<small>₫</small>
+                    </template>
+                    <i class="ri-pencil-line pa3-edit-cue"></i>
+                  </span>
+                </div>
+              </div>
+
+              <!-- ROW 2-COL: % OFF KHÁCH | THUẾ VAT -->
+              <div class="pa3-split-metric-row">
+                <div
+                  class="pa3-split-cell is-clickable"
+                  :class="{ 'is-editing': isCardFieldEditing('muc_phan_tram_off') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="muc_phan_tram_off"
+                  @click="!isCardFieldEditing('muc_phan_tram_off') && startCardInlineEdit('muc_phan_tram_off')"
+                >
+                  <span class="pa3-split-label">% Off Khách</span>
+                  <template v-if="isCardFieldEditing('muc_phan_tram_off')">
+                    <div class="pa3-inline-num-wrap is-compact">
+                      <FormattedInput
+                        id="card-pa3-muc_phan_tram_off"
+                        class="pa3-inline-num-input is-sm"
+                        v-model="cardEdit.muc_phan_tram_off"
+                        placeholder="0"
+                        @keydown.enter.prevent="stopCardInlineEdit('muc_phan_tram_off')"
+                        @keydown.esc.prevent="stopCardInlineEdit('muc_phan_tram_off')"
+                        @blur="scheduleCardInlineBlur('muc_phan_tram_off')"
+                      />
+                      <span class="pa3-inline-unit">%</span>
+                    </div>
+                  </template>
+                  <strong v-else class="pa3-split-val">
+                    {{ formatPa3Decimal(toNum(cardEdit.muc_phan_tram_off, 0), 2) }}<small>%</small>
+                    <i class="ri-pencil-line pa3-mini-cue"></i>
+                  </strong>
+                  <span v-if="toNum(cardEdit.muc_phan_tram_off, 0) > 0" class="pa3-split-sub">
+                    Giá khách: <b>{{ formatTargetCustomerAfterOffPrice(cardEdit) }}</b>
+                  </span>
+                </div>
+
+                <div
+                  class="pa3-split-cell is-clickable"
+                  :class="{ 'is-editing': isCardFieldEditing('Thue_VAT') }"
+                  data-pa3-scope="card"
+                  data-pa3-field="Thue_VAT"
+                  @click="!isCardFieldEditing('Thue_VAT') && startCardInlineEdit('Thue_VAT')"
+                >
+                  <span class="pa3-split-label">Thuế VAT</span>
+                  <template v-if="isCardFieldEditing('Thue_VAT')">
+                    <div class="pa3-inline-num-wrap is-compact">
+                      <FormattedInput
+                        id="card-pa3-Thue_VAT"
+                        class="pa3-inline-num-input is-sm"
+                        v-model="cardEdit.Thue_VAT"
+                        placeholder="VAT"
+                        @keydown.enter.prevent="stopCardInlineEdit('Thue_VAT')"
+                        @keydown.esc.prevent="stopCardInlineEdit('Thue_VAT')"
+                        @blur="scheduleCardInlineBlur('Thue_VAT')"
+                      />
+                      <span class="pa3-inline-unit">%</span>
+                    </div>
+                  </template>
+                  <strong v-else class="pa3-split-val">
+                    {{ formatPa3Decimal(toNum(cardEdit.Thue_VAT, 0), 2) }}<small>%</small>
+                    <i class="ri-pencil-line pa3-mini-cue"></i>
+                  </strong>
                 </div>
               </div>
             </div>
 
             <!-- SUMMARY BOX INSIDE COL 3 -->
-            <div class="modal-qty-box">
+            <div class="modal-qty-box pa3-qty-footer-row">
               <label class="modal-qty-label"><i class="lucide-layers" style="width: 15px; height: 15px; margin-right: 6px; vertical-align: text-bottom;"></i> SỐ LƯỢNG XUẤT</label>
               <div class="qty">
                 <button type="button" @click="cardEdit.So_luong = Math.max(1, toNum(cardEdit.So_luong, 1) - 1)">&#x2212;</button>
@@ -36323,6 +37196,65 @@ onUnmounted(() => {
           <button style="width: auto !important; margin: 0 !important; background: linear-gradient(135deg, #10b981, #059669); border: none; box-shadow: 0 4px 15px rgba(16,185,129,0.3); padding: 10px 40px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(16,185,129,0.5)'; this.style.transform='translateY(-1px)';" onmouseout="this.style.boxShadow='0 4px 15px rgba(16,185,129,0.3)'; this.style.transform='translateY(0)';" @click="addFromCardModal(); showCardModal = false;">
             + Thêm vào báo giá
           </button>
+        </div>
+
+        <!-- DRAWER SOẠN THẢO CHI TIẾT KỸ THUẬT MỞ RỘNG (CHI TIẾT HÀNG) -->
+        <div v-if="cardTechDrawerOpen" class="pa3-tech-drawer-backdrop" @click.self="cardTechDrawerOpen = false">
+          <div class="pa3-tech-drawer-card">
+            <div class="pa3-tech-drawer-head">
+              <div class="pa3-tech-drawer-title">
+                <i class="ri-file-list-3-line"></i>
+                <span>Soạn thảo Chi tiết kỹ thuật</span>
+              </div>
+              <div class="pa3-tech-drawer-actions">
+                <button type="button" class="pa3-subtle-btn" :class="{ 'is-blue-hover': !cardShowAllTech }" @click="cardShowAllTech = !cardShowAllTech">
+                  <i :class="cardShowAllTech ? 'ri-layout-top-line' : 'ri-layout-row-line'"></i>
+                  <span>{{ cardShowAllTech ? 'Dạng Tab' : 'Xem cả 3' }}</span>
+                </button>
+                <button type="button" class="pa3-drawer-done-btn" @click="cardTechDrawerOpen = false">
+                  <i class="ri-check-line"></i>
+                  <span>Xong</span>
+                </button>
+              </div>
+            </div>
+            <div class="pa3-tech-drawer-body">
+              <template v-if="!cardShowAllTech">
+                <div class="pa3-tech-tabs" role="tablist">
+                  <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Description' }" @click="cardTechTab = 'Description'">
+                    <span class="pa3-tab-dot is-emerald" v-if="hasRichTextContent(cardEdit.Description)"></span>
+                    <span>Description nội bộ</span>
+                  </button>
+                  <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Features' }" @click="cardTechTab = 'Features'">
+                    <span class="pa3-tab-dot is-sky" v-if="hasRichTextContent(cardEdit.Features)"></span>
+                    <span>Diễn giải nội bộ</span>
+                  </button>
+                  <button type="button" class="pa3-tech-tab" :class="{ active: cardTechTab === 'Dien_giai_bao_gia' }" @click="cardTechTab = 'Dien_giai_bao_gia'">
+                    <span class="pa3-tab-dot is-amber" v-if="hasRichTextContent(cardEdit.Dien_giai_bao_gia)"></span>
+                    <span>Diễn giải báo giá</span>
+                  </button>
+                </div>
+                <div class="pa3-tech-editor-wrap">
+                  <ExcelEditor v-if="cardTechTab === 'Description'" v-model="cardEdit.Description" placeholder="Nhập Description nội bộ..." />
+                  <ExcelEditor v-else-if="cardTechTab === 'Features'" v-model="cardEdit.Features" placeholder="Mô tả cấu hình, thông số nổi bật..." />
+                  <ExcelEditor v-else v-model="cardEdit.Dien_giai_bao_gia" placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..." />
+                </div>
+              </template>
+              <template v-else>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Description nội bộ</label>
+                  <ExcelEditor v-model="cardEdit.Description" placeholder="Nhập Description nội bộ..." />
+                </div>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Diễn giải nội bộ</label>
+                  <ExcelEditor v-model="cardEdit.Features" placeholder="Mô tả cấu hình, thông số nổi bật..." />
+                </div>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Diễn giải báo giá</label>
+                  <ExcelEditor v-model="cardEdit.Dien_giai_bao_gia" placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..." />
+                </div>
+              </template>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -37441,18 +38373,19 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- ================== MODAL: CHỈNH SỬA ITEM BÁO GIÁ (FULLSCREEN - 2 TABS) ================== -->
+    <!-- ================== MODAL: CHỈNH SỬA ITEM BÁO GIÁ (PA3 VIEW-FIRST / CLICK-TO-EDIT + FINTECH LEDGER) ================== -->
     <div v-if="showQuoteEditModal && quoteEdit" class="modal vip-modal-overlay modal-fullscreen-overlay" @click.self="closeQuoteEdit()">
-      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card quote-edit-modal-card">
-        <div class="modal-head modal-head-themed" style="justify-content: space-between; position: relative; padding: 12px 24px; border-bottom: none; border-radius: 0; flex-shrink: 0;">
-          <div class="dt-only-head" style="display: flex; align-items: center; gap: 12px; min-width: 0;">
-            <div class="modal-head-title-text" style="color: #ffffff; text-transform: uppercase; font-weight: 900; font-size: 17px; margin: 0; display: flex; align-items: center; gap: 10px; letter-spacing: 0.5px; white-space: nowrap;">
-              <i class="lucide-pencil" style="color: #fff; width: 22px; height: 22px;"></i> CHỈNH SỬA HÀNG TRONG BÁO GIÁ
+      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card quote-edit-modal-card pa3-modal-card" :class="{ 'is-pa3-edit-all': qeViewEditAll }">
+        <div class="modal-head modal-head-themed pa3-modal-head">
+          <div class="dt-only-head pa3-head-left">
+            <div class="modal-head-title-text pa3-head-title">
+              <i class="lucide-pencil" style="color: #fff; width: 20px; height: 20px;"></i>
+              <span>CHỈNH SỬA HÀNG TRONG BÁO GIÁ</span>
             </div>
-            <span v-if="quoteEdit.Ma_hang" class="modal-head-badge" style="background: rgba(0,0,0,0.22); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 800; white-space: nowrap;">
+            <span v-if="quoteEdit.Ma_hang" class="modal-head-badge pa3-head-code-badge">
               {{ quoteEdit.Ma_hang }}
             </span>
-            <span v-if="quoteEdit.Ten_hang" class="modal-head-subtitle" style="color: rgba(255,255,255,0.92); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px;">
+            <span v-if="quoteEdit.Ten_hang" class="modal-head-subtitle pa3-head-sub">
               — {{ quoteEdit.Ten_hang }}
             </span>
           </div>
@@ -37461,11 +38394,21 @@ onUnmounted(() => {
             <span class="m-grab-title">Chỉnh sửa hàng hóa</span>
           </div>
 
-          <button class="x" @click="closeQuoteEdit()" style="color: #fff; transition: all 0.2s; position: absolute; right: 20px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.15); border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer;" onmouseover="this.style.background='rgba(0,0,0,0.3)'" onmouseout="this.style.background='rgba(0,0,0,0.15)'">✕</button>
+          <button
+            type="button"
+            class="pa3-head-edit-btn"
+            :class="{ 'is-active': qeViewEditAll }"
+            @click="toggleQeEditAll"
+            :title="qeViewEditAll ? 'Chuyển về chế độ xem gọn không khung' : 'Mở chỉnh sửa đồng loạt các ô nhập'"
+          >
+            <i :class="qeViewEditAll ? 'ri-check-line' : 'ri-pencil-line'"></i>
+            <span>{{ qeViewEditAll ? 'Xong' : 'Chỉnh sửa' }}</span>
+          </button>
+          <button type="button" class="x pa3-head-close-btn" @click="closeQuoteEdit()">✕</button>
         </div>
 
-        <!-- THANH ĐIỀU HƯỚNG 2 TAB + CHẾ ĐỘ XEM GIÁ + TÓM TẮT NHANH -->
-        <div class="quote-edit-tabbar" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: rgba(15, 23, 42, 0.75); border-bottom: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0; flex-wrap: wrap;">
+        <!-- THANH ĐIỀU HƯỚNG: PC CHỈ HIỆN CHẾ ĐỘ XEM GIÁ 3 TẦNG | MOBILE GIỮ 2 TAB GỌN -->
+        <div class="quote-edit-tabbar pa3-qe-topbar" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: rgba(15, 23, 42, 0.75); border-bottom: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0; flex-wrap: wrap;">
           <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
             <div class="quote-edit-tab-group" style="display: flex; align-items: center; gap: 10px;">
               <button
@@ -37491,7 +38434,7 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <!-- 3-Tier Price View Switcher synced with table header (3 modes only: origin, customer, contract) -->
+            <!-- 3-Tier Price View Switcher synced with table header -->
             <div class="quote-edit-mode-switcher" style="display: inline-flex; align-items: center; gap: 4px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 8px; padding: 3px; flex-wrap: wrap;">
               <button
                 v-for="opt in quoteEditPriceViewOptions"
@@ -37550,50 +38493,12 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Quick Summary Pills -->
-          <div class="quote-edit-quick-pills" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px;">
-            <div class="qe-pill" style="display: inline-flex; align-items: center; gap: 6px;">
-              <span class="qe-pill-label">SL:</span>
-              <strong class="qe-pill-val">{{ quoteEdit.So_luong }}</strong>
-              <button
-                v-if="(toNum(quoteEdit.So_luong, 1) > 1 || hasRowMergeHistory(quoteEdit)) && quoteEditIdx >= 0"
-                type="button"
-                class="q-row-split-chip"
-                :class="{ 'has-hist': hasRowMergeHistory(quoteEdit) }"
-                style="margin-left: 2px;"
-                @click.stop="handleSplitQuoteRow(quoteEditIdx, true)"
-                title="Lưu chỉnh sửa hiện tại và tách dòng hàng hóa này"
-              >
-                <span>{{ hasRowMergeHistory(quoteEdit) ? 'Tách/Khôi phục' : 'Tách dòng' }}</span>
-              </button>
-              <button
-                v-if="getDuplicateRowCountForItem(quoteEdit) > 1 && quoteEditIdx >= 0"
-                type="button"
-                class="q-row-merge-chip"
-                :class="{ 'is-conflict': hasDuplicatePriceConflictForItem(quoteEdit) }"
-                style="margin-left: 2px;"
-                @click.stop="handleMergeQuoteRowByIdx(quoteEditIdx, true)"
-                title="Lưu chỉnh sửa hiện tại và gộp các dòng cùng mã hàng này"
-              >
-                <span>Gộp</span>
-              </button>
-            </div>
-            <div class="qe-pill">
-              <span class="qe-pill-label">List Price:</span>
-              <strong class="qe-pill-val">{{ formatVND(tableListPriceVnd(quoteEdit, false)) }} ₫</strong>
-            </div>
-            <div class="qe-pill">
-              <span class="qe-pill-label">{{ activeDonGiaFieldLabel }}:</span>
-              <strong class="qe-pill-val highlight-emerald">{{ formatVND(tableUnitPrice(quoteEdit)) }} ₫</strong>
-            </div>
-            <div class="qe-pill">
-              <span class="qe-pill-label">TT Trước thuế:</span>
-              <strong class="qe-pill-val highlight-sky">{{ formatVND(tableLineTruocThue(quoteEdit)) }} ₫</strong>
-            </div>
-          </div>
+          <span class="pa3-topbar-hint-pc">
+            <i class="ri-cursor-line"></i> Chạm dòng bất kỳ để sửa nhanh • Mở nhóm ở cột trái để xem thông số &amp; kỹ thuật
+          </span>
         </div>
 
-        <div class="quote-edit-body-scroll" style="display: flex; flex-direction: column; gap: 20px; padding: 20px 24px; flex: 1; min-height: 0; overflow-y: auto;">
+        <div class="quote-edit-body-scroll pa3-qe-scroll">
           <div v-if="false">
             <input v-model="quoteEdit.Ma_nha_cung_cap" />
             <input v-model="quoteEdit.Ma_hang_lien_ket" />
@@ -37602,408 +38507,865 @@ onUnmounted(() => {
             <textarea v-model="quoteEdit.Mo_ta_chi_tiet" />
           </div>
 
-          <!-- ================== TAB 1: THÔNG TIN HÀNG (THÔNG TIN CHUNG + CHI TIẾT KỸ THUẬT) ================== -->
-          <div
-            v-show="activeQuoteEditTab === 'info'"
-            class="quote-edit-tab-panel"
-            style="display: grid; grid-template-columns: 1fr 1.65fr; gap: 20px; flex: 1; min-height: 0; align-items: stretch;"
-          >
-            <!-- CỘT TRÁI: THÔNG TIN CHUNG + FILE -->
-            <div class="modal-group" style="margin: 0; display: flex; flex-direction: column; gap: 14px; background: rgba(0,0,0,0.15); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
-              <div class="modal-section-header" style="padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                <h4 class="modal-group-title" style="margin: 0; padding: 0; border: none; display: flex; align-items: center; gap: 8px;">
-                  <i class="ri-information-line" style="color: #10b981; font-size: 17px;"></i>
-                  <span>Thông tin chung</span>
+          <!-- ================== HƯỚNG 1: 1 MÀN HÌNH 3 CỘT ĐỒNG NHẤT TRÊN PC (MOBILE LỌC THEO 2 TAB) ================== -->
+          <div class="quote-edit-tab-panel pa3-qe-unified-grid">
+            <!-- CỘT 1: THÔNG TIN HÀNG & KỸ THUẬT (GOM NHÓM ACCORDION GỌN) -->
+            <div
+              class="modal-group pa3-panel pa3-info-acc-panel pa3-qe-col-info"
+              :class="{ 'is-mob-hidden-tab': activeQuoteEditTab !== 'info' }"
+            >
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-box-3-line pa3-head-icon-muted"></i>
+                  <span>Thông tin hàng</span>
                 </h4>
-              </div>
-
-              <!-- Hàng 1: Mã hàng + SKU Code -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Mã hàng</label>
-                  <div class="input-with-picker">
-                    <textarea id="qe-Ma_hang" rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Ma_hang" style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; font-weight: 600; margin: 0;"></textarea>
-                    <i class="lucide-tag" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                    <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'ma_hang')">Chọn</button>
-                  </div>
-                </div>
-
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">SKU Code</label>
-                  <div class="input-with-picker">
-                    <textarea id="qe-sku_code" rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.sku_code" placeholder="Nhập mã SKU..." style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; font-weight: 500; margin: 0;"></textarea>
-                    <i class="lucide-barcode" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                    <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'sku_code')">Chọn</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Hàng 2: Tên hàng -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <div class="product-last-updated-inline" style="font-size: 11.5px; font-weight: 600; color: #38bdf8; display: flex; align-items: center; gap: 5px;">
-                  <i class="ri-time-line" style="font-size: 13px;"></i>
-                  <span>Cập nhật cuối: <strong>{{ formatLastUpdated(getProductLastUpdated(quoteEdit)) }}</strong></span>
-                </div>
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Tên hàng <span style="color: #ef4444;">*</span></label>
-                <div class="input-with-picker">
-                  <textarea id="qe-Ten_hang" rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Ten_hang" style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; font-weight: 600; margin: 0;"></textarea>
-                  <i class="lucide-package" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                  <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'ten_hang')">Chọn</button>
-                </div>
-              </div>
-
-              <!-- Hàng 2b: Tên hàng hóa báo giá (chỉ sửa cho báo giá này, không ghi đè DB) -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fbbf24; font-weight: 600; letter-spacing: 0.5px;">Tên hàng hóa báo giá</label>
-                <div style="position: relative; display: flex; align-items: center;">
-                  <textarea id="qe-Ten_hang_bao_gia" rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Ten_hang_bao_gia" placeholder="Nhập tên hàng hóa báo giá (để trống nếu không dùng)..." style="width: 100%; padding: 10px 14px 10px 36px; border-radius: 8px; font-weight: 600; margin: 0;"></textarea>
-                  <i class="lucide-file-text" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #f59e0b; pointer-events: none;"></i>
-                </div>
-              </div>
-
-              <!-- Hàng 3: Hãng + Danh mục -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Hãng</label>
-                  <div class="input-with-picker">
-                    <textarea id="qe-Ten_nha_cung_cap" rows="1" class="m-wrap-input has-left-icon has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Ten_nha_cung_cap" style="width: 100%; padding: 10px 64px 10px 36px; border-radius: 8px; margin: 0;"></textarea>
-                    <i class="lucide-truck" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                    <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'hang')">Chọn</button>
-                  </div>
-                </div>
-
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Danh mục</label>
-                  <div class="input-with-picker">
-                    <textarea id="qe-Danh_muc" rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Danh_muc" placeholder="HW, SW, SVR..." style="width: 100%; padding: 10px 60px 10px 14px; border-radius: 8px; margin: 0;"></textarea>
-                    <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'danh_muc')">Chọn</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Hàng 4: Type + ĐVT -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Type</label>
-                  <div style="position: relative;">
-                    <textarea id="qe-Type" rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.Type" placeholder="Base, Renewal..." style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; font-weight: 500;"></textarea>
-                    <i class="lucide-layers" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                  </div>
-                </div>
-
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">ĐVT</label>
-                  <div class="input-with-picker">
-                    <textarea id="qe-DVT" rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.DVT" style="width: 100%; padding: 10px 60px 10px 14px; border-radius: 8px; font-weight: 500; margin: 0;"></textarea>
-                    <button type="button" class="inline-picker-btn" @click="openProductPicker('quoteEdit', 'dvt')">Chọn</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Hàng 5: License duration + Thời gian bảo hành + Volume -->
-              <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">License duration</label>
-                  <div style="position: relative;">
-                    <textarea id="qe-License_duration" rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.License_duration" placeholder="1 Year..." style="width: 100%; padding: 10px 12px; padding-left: 32px; border-radius: 8px;"></textarea>
-                    <i class="lucide-clock" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: #64748b; pointer-events: none;"></i>
-                  </div>
-                </div>
-
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Bảo hành</label>
-                  <div style="position: relative;">
-                    <textarea id="qe-thoi_han_bao_hanh" rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.thoi_han_bao_hanh" placeholder="12 tháng..." style="width: 100%; padding: 10px 12px; padding-left: 32px; border-radius: 8px;"></textarea>
-                    <i class="lucide-shield-check" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: #64748b; pointer-events: none;"></i>
-                  </div>
-                </div>
-
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Volume</label>
-                  <div style="position: relative;">
-                    <textarea id="qe-volume" rows="1" class="m-wrap-input has-left-icon" v-auto-grow @keydown.enter.prevent v-model="quoteEdit.volume" placeholder="1Dvc, 3Dvc..." style="width: 100%; padding: 10px 12px; padding-left: 32px; border-radius: 8px;"></textarea>
-                    <i class="lucide-layers" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: #64748b; pointer-events: none;"></i>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Hàng 6: Ghi chú -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Ghi chú</label>
-                <textarea id="qe-Ghi_chu" v-model="quoteEdit.Ghi_chu" rows="2" style="width: 100%; padding: 10px 14px; border-radius: 8px; resize: vertical;" />
-              </div>
-
-              <!-- Hàng 7: DANH SÁCH FILE HÀNG HÓA -->
-              <div class="modal-file-history-box" style="margin-top: auto; padding: 12px 14px; border-radius: 10px; display: flex; flex-direction: column; gap: 10px;">
-                <div class="file-box-dt-only">
-                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                    <span class="modal-file-history-title" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 6px;">
-                      <i class="ri-attachment-2" style="font-size: 14px;"></i> File đính kèm ({{ getProductFileHistory(quoteEdit).length }})
-                    </span>
-                  </div>
-
-                  <div v-if="getProductFileHistory(quoteEdit).length > 0" style="display: flex; flex-direction: column; gap: 8px; max-height: 175px; overflow-y: auto; padding-right: 4px;">
-                    <div
-                      v-for="fEntry in getProductFileHistory(quoteEdit)"
-                      :key="fEntry.id"
-                      class="modal-file-entry-item"
-                      style="padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px;"
-                    >
-                      <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                        <div class="modal-file-entry-name" style="font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; display: inline-flex; align-items: center; gap: 6px;" :title="fEntry.file_name">
-                          <a
-                            v-if="fEntry.file_url"
-                            :href="getAttachedFileViewHref(fEntry)"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="manual-file-name-link"
-                          >{{ fEntry.file_name }}</a>
-                          <span v-else style="overflow: hidden; text-overflow: ellipsis;">{{ fEntry.file_name }}</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
-                          <a
-                            v-if="fEntry.file_url"
-                            :href="getAttachedFileViewHref(fEntry)"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="tpl-file-neutral-btn"
-                          >
-                            <i class="ri-eye-line"></i> {{ isExcelAttachedFile(fEntry) ? 'ViewOffice' : 'Xem' }}
-                          </a>
-                          <a
-                            v-if="fEntry.file_url"
-                            :href="fEntry.file_url"
-                            :download="fEntry.file_name"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="tpl-file-neutral-btn"
-                          >
-                            <i class="ri-download-2-line"></i> Tải
-                          </a>
-                          <button
-                            type="button"
-                            class="tpl-file-primary-btn tpl-file-btn-sm"
-                            @click="applyFilePriceToModalTarget(quoteEdit, fEntry)"
-                            title="Áp giá từ file này vào mặt hàng đang sửa"
-                          >
-                            Áp giá
-                          </button>
-                        </div>
-                      </div>
-                      <div class="modal-file-history-time tpl-file-price-meta">
-                        <span class="tpl-file-meta-item"><i class="ri-time-line"></i> {{ formatLastUpdated(fEntry.file_uploaded_at) }}</span>
-                        <div class="tpl-file-meta-prices">
-                          <span class="tpl-file-meta-item">Giá vốn/off hãng: <strong>{{ formatCurrency(toNum(fEntry.gia_von, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
-                          <span class="tpl-file-meta-item">Giá bán: <strong>{{ formatCurrency(toNum(fEntry.don_gia, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
-                          <span v-if="toNum(fEntry.gia_nhap, 0) > 0" class="tpl-file-meta-item">Giá nhập: <strong>{{ formatCurrency(toNum(fEntry.gia_nhap, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div v-else class="tpl-file-empty-hint">
-                    Chưa có file đính kèm trong lịch sử hàng hóa.
-                  </div>
-                </div>
-
-                <!-- MOBILE: THẺ TÓM TẮT GỌN MỞ BOTTOM SHEET -->
-                <div
-                  class="file-box-mob-trigger"
-                  @click="getProductFileHistory(quoteEdit).length > 0 && openProductFileListSheet('quote')"
-                >
-                  <div class="file-box-mob-info">
-                    <div class="file-box-mob-title-row">
-                      <i class="ri-attachment-2"></i>
-                      <span class="file-box-mob-title">File đính kèm</span>
-                      <span class="file-box-mob-count" :class="{ 'has-files': getProductFileHistory(quoteEdit).length > 0 }">
-                        {{ getProductFileHistory(quoteEdit).length }}
-                      </span>
-                    </div>
-                    <div v-if="getProductFileHistory(quoteEdit).length > 0" class="file-box-mob-sub">
-                      Mới nhất: {{ getProductFileHistory(quoteEdit)[0].file_name }}
-                    </div>
-                    <div v-else class="file-box-mob-sub is-empty">
-                      Chưa có file đính kèm trong lịch sử hàng hóa
-                    </div>
-                  </div>
-                  <div v-if="getProductFileHistory(quoteEdit).length > 0" class="file-box-mob-btns" @click.stop>
-                    <button
-                      type="button"
-                      class="tpl-file-neutral-btn mob-file-trigger-btn"
-                      @click="openProductFileListSheet('quote')"
-                    >
-                      <i class="ri-list-unordered"></i> Xem ({{ getProductFileHistory(quoteEdit).length }})
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- CỘT PHẢI: CHI TIẾT KỸ THUẬT (DESCRIPTION NỘI BỘ & DIỄN GIẢI NỘI BỘ) -->
-            <div class="modal-group" style="margin: 0; display: flex; flex-direction: column; gap: 16px; background: rgba(0,0,0,0.15); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
-              <div class="modal-section-header" style="padding-bottom: 10px; border-bottom: 1px dashed rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                <h4 class="modal-group-title" style="margin: 0; padding: 0; border: none; display: flex; align-items: center; gap: 8px;">
-                  <i class="ri-file-list-3-line" style="color: #38bdf8; font-size: 17px;"></i>
-                  <span>Chi tiết kỹ thuật (Description nội bộ &amp; Diễn giải nội bộ)</span>
-                </h4>
-              </div>
-
-              <!-- Description nội bộ -->
-              <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 220px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Description nội bộ</label>
-                <ExcelEditor id="qe-Description" v-model="quoteEdit.Description" placeholder="Nhập Description nội bộ..." />
-              </div>
-
-              <!-- Diễn giải nội bộ / Features -->
-              <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 180px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Diễn giải nội bộ</label>
-                <ExcelEditor id="qe-Features" v-model="quoteEdit.Features" placeholder="Nhập diễn giải nội bộ..." />
-              </div>
-
-              <!-- Diễn giải báo giá -->
-              <div class="modal-form-group" style="display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 180px;">
-                <label style="font-size: 11px; text-transform: uppercase; color: #fbbf24; font-weight: 600; letter-spacing: 0.5px;">Diễn giải báo giá</label>
-                <ExcelEditor id="qe-Dien_giai_bao_gia" v-model="quoteEdit.Dien_giai_bao_gia" placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..." />
-              </div>
-            </div>
-          </div>
-
-          <!-- ================== TAB 2: THÔNG TIN GIÁ (GIÁ MUA & CHI PHÍ + BÁN HÀNG & LỢI NHUẬN) ================== -->
-          <div
-            v-show="activeQuoteEditTab === 'price'"
-            class="quote-edit-tab-panel"
-            style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; flex: 1; min-height: 0; align-items: stretch;"
-          >
-            <!-- CỘT TRÁI TAB GIÁ: GIÁ MUA & CHI PHÍ -->
-            <div class="modal-group" style="margin: 0; display: flex; flex-direction: column; gap: 18px; background: rgba(0,0,0,0.15); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
-              <div class="modal-banner-header modal-banner-cost" style="padding: 14px 18px; border-radius: 15px 15px 0 0; margin: -20px -20px 0 -20px; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <i class="ri-coins-line" style="font-size: 17px; flex-shrink: 0;"></i>
-                  <span style="font-size: 14px; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px;">Giá mua &amp; Chi phí</span>
-                </div>
-                <span style="font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
-                  <i class="ri-time-line" style="font-size: 13px;"></i> {{ formatLastUpdated(getProductLastUpdated(quoteEdit)) }}
+                <span class="pa3-updated-chip" title="Cập nhật lần cuối">
+                  <i class="ri-time-line"></i> {{ formatLastUpdated(getProductLastUpdated(quoteEdit)) }}
                 </span>
               </div>
 
-              <!-- Đơn vị tiền tệ & Tỉ giá -->
-              <div class="qe-2col-mobile" style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Đơn vị tiền tệ</label>
-                  <div class="qe-has-left-icon" style="position: relative;">
-                    <input v-model="quoteEdit.Don_vi_tien_te" readonly style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; background: rgba(255,255,255,0.05); color: #94a3b8;" />
-                    <i class="lucide-coins" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #64748b; pointer-events: none;"></i>
-                  </div>
-                </div>
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Tỉ giá</label>
-                  <FormattedInput id="qe-Ti_gia" :decimals="0" v-model="quoteEdit.Ti_gia" @input="ensureNumberField(quoteEdit, 'Ti_gia')" style="width: 100%; padding: 10px 14px; border-radius: 8px;" />
-                </div>
-              </div>
-
-              <!-- % Hãng Off -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">% Hãng Off</span>
-                </label>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <div class="qe-has-right-unit" style="position: relative; flex: 1; min-width: 0;">
-                    <FormattedInput :modelValue="quoteEditTieuChuanPct" @update:modelValue="updateTieuChuanPct" style="width: 100%; padding: 10px 14px; padding-right: 30px; border-radius: 8px; font-weight: 600; color: #a78bfa; border: 1px solid rgba(139,92,246,0.5); background: rgba(139,92,246,0.1);" />
-                    <span style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 600; color: #a78bfa; pointer-events: none;">%</span>
-                  </div>
-                  <button class="btn btn-sm btn-primary qe-calc-btn" style="width: auto !important; flex: none; padding: 8px 14px; font-size: 12px; background: #8b5cf6; border: none; border-radius: 8px; color: white; cursor: pointer; white-space: nowrap; font-weight: 700;" @click.prevent="openKasperskyCalculator" title="Tính toán % off Kaspersky">
-                    <i class="fas fa-calculator"></i> Tính
-                  </button>
-                </div>
-              </div>
-
-              <!-- Giá Nhập (VND) -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label>
-                  <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Giá Nhập (VND)</span>
-                </label>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <div class="qe-has-right-unit" style="position: relative; flex: 1;">
-                    <FormattedInput id="qe-gia_nhap" :decimals="0" :modelValue="giaNhapVnd(quoteEdit)" @update:modelValue="quoteEdit.gia_nhap = $event / (Number(quoteEdit.Ti_gia) || 1)" @input="ensureNumberField(quoteEdit, 'gia_nhap')" style="width: 100%; padding: 10px 14px; padding-right: 36px; border-radius: 8px; font-weight: 500;" />
-                    <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #94a3b8; pointer-events: none;">₫</span>
-                  </div>
-                  <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
-                    <span style="font-size: 12px; color: #64748b; font-weight: 600;">≈</span>
-                    <div class="qe-has-right-unit" style="position: relative; width: 130px;">
-                      <FormattedInput id="qe-gia_nhap_usd" v-model="quoteEdit.gia_nhap" @input="ensureNumberField(quoteEdit, 'gia_nhap')" style="width: 100%; padding: 10px 10px; padding-right: 36px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px dashed rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); color: #e2e8f0;" />
-                      <span style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 700; color: #94a3b8; pointer-events: none;">{{ quoteEdit.Don_vi_tien_te }}</span>
-                    </div>
-                  </template>
-                </div>
-              </div>
-
-              <!-- Giá vốn / Giá off hãng (VND) -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label>
-                  <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Giá vốn / Giá off hãng (VND)</span>
-                </label>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <div class="qe-has-right-unit" style="position: relative; flex: 1;">
-                    <FormattedInput id="qe-Gia_tieu_chuan" :decimals="0" :modelValue="standardPrice(quoteEdit)" @update:modelValue="quoteEdit.Gia_tieu_chuan = $event / (Number(quoteEdit.Ti_gia) || 1); onQuoteEditGiaVonInput()" @input="ensureNumberField(quoteEdit, 'Gia_tieu_chuan')" style="width: 100%; padding: 10px 14px; padding-right: 36px; border-radius: 8px; font-weight: 600; color: #8b5cf6;" />
-                    <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #8b5cf6; pointer-events: none;">₫</span>
-                  </div>
-                  <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
-                    <span style="font-size: 12px; color: #8b5cf6; font-weight: 600;">≈</span>
-                    <div class="qe-has-right-unit" style="position: relative; width: 130px;">
-                      <FormattedInput id="qe-Gia_tieu_chuan_usd" v-model="quoteEdit.Gia_tieu_chuan" @update:modelValue="onQuoteEditGiaVonInput()" @input="ensureNumberField(quoteEdit, 'Gia_tieu_chuan')" style="width: 100%; padding: 10px 10px; padding-right: 36px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px dashed rgba(139,92,246,0.3); background: rgba(139,92,246,0.05); color: #a78bfa;" />
-                      <span style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 700; color: #8b5cf6; pointer-events: none;">{{ quoteEdit.Don_vi_tien_te }}</span>
-                    </div>
-                  </template>
-                </div>
-
-                <!-- KHUNG TÍNH NHANH GIÁ VỐN <-> GIÁ LIST (1 DÒNG GỌN, ĐẢO CHIỀU ĐƯỢC) -->
-                <div class="cost-markup-quick-box">
-                  <button
-                    type="button"
-                    class="cost-markup-flow-btn"
-                    :class="{ 'is-reverse': quoteEditCostMarkup.flow === 'sell_to_cost' }"
-                    @click.stop="toggleQuoteEditCostMarkupFlow()"
-                    :title="quoteEditCostMarkup.flow === 'sell_to_cost' ? 'Đang tính ngược: giữ Giá List → tính Giá vốn (nhấn để đảo chiều)' : 'Đang tính xuôi: giữ Giá vốn → tính Giá List (nhấn để đảo chiều)'"
+              <div class="pa3-info-acc-body">
+                <!-- KHỐI ĐỊNH DANH (LUÔN MỞ SẴN) -->
+                <div class="pa3-identity-block">
+                  <div
+                    class="pa3-hero-field"
+                    :class="{ 'is-editing': isQeFieldEditing('Ten_hang') }"
+                    data-pa3-scope="qe"
+                    data-pa3-field="Ten_hang"
+                    @click="!isQeFieldEditing('Ten_hang') && startQeInlineEdit('Ten_hang')"
                   >
-                    <i class="ri-arrow-left-right-line"></i>
-                    <span>{{ quoteEditCostMarkup.flow === 'sell_to_cost' ? 'Giá List → Giá vốn' : 'Giá vốn → Giá List' }}</span>
-                  </button>
-                  <div class="cost-markup-quick-controls">
-                    <select
-                      v-model="quoteEditCostMarkup.direction"
-                      @change="applyQuoteEditCostMarkup()"
-                      class="cost-markup-select is-dir is-sign-only"
-                      :class="quoteEditCostMarkup.direction === 'decrease' ? 'is-down' : 'is-up'"
-                      title="Chọn + (tăng) hoặc - (giảm)"
-                      aria-label="Tăng hoặc giảm"
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên hàng <em class="pa3-req">*</em></span>
+                      <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'ten_hang')">Chọn</button>
+                    </div>
+                    <template v-if="isQeFieldEditing('Ten_hang')">
+                      <textarea
+                        id="qe-Ten_hang"
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="quoteEdit.Ten_hang"
+                        placeholder="Nhập tên hàng hóa..."
+                        @keydown.enter.prevent="stopQeInlineEdit('Ten_hang')"
+                        @keydown.esc.prevent="stopQeInlineEdit('Ten_hang')"
+                        @blur="scheduleQeInlineBlur('Ten_hang')"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !quoteEdit.Ten_hang }">
+                      <span>{{ quoteEdit.Ten_hang || 'Chưa có tên hàng — chạm để nhập...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
+                  </div>
+
+                  <div
+                    class="pa3-sub-field"
+                    :class="{ 'is-editing': isQeFieldEditing('Ten_hang_bao_gia') }"
+                    data-pa3-scope="qe"
+                    data-pa3-field="Ten_hang_bao_gia"
+                    @click="!isQeFieldEditing('Ten_hang_bao_gia') && startQeInlineEdit('Ten_hang_bao_gia')"
+                  >
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên hàng hóa báo giá</span>
+                    </div>
+                    <template v-if="isQeFieldEditing('Ten_hang_bao_gia')">
+                      <textarea
+                        id="qe-Ten_hang_bao_gia"
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea"
+                        v-auto-grow
+                        v-model="quoteEdit.Ten_hang_bao_gia"
+                        placeholder="Để trống nếu dùng tên hàng gốc (không ghi đè DB)..."
+                        @keydown.enter.prevent="stopQeInlineEdit('Ten_hang_bao_gia')"
+                        @keydown.esc.prevent="stopQeInlineEdit('Ten_hang_bao_gia')"
+                        @blur="scheduleQeInlineBlur('Ten_hang_bao_gia')"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-sub-val-view is-neutral-sub" :class="{ 'is-empty': !quoteEdit.Ten_hang_bao_gia }">
+                      <span>{{ quoteEdit.Ten_hang_bao_gia || 'Dùng theo tên hàng gốc (chạm để đặt tên riêng)...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
+                  </div>
+
+                  <!-- Mã hàng & SKU Code luôn thấy ngay -->
+                  <div class="pa3-prop-grid-2 pa3-id-code-grid">
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isQeFieldEditing('Ma_hang') }"
+                      data-pa3-scope="qe"
+                      data-pa3-field="Ma_hang"
+                      @click="!isQeFieldEditing('Ma_hang') && startQeInlineEdit('Ma_hang')"
                     >
-                      <option value="increase">+</option>
-                      <option value="decrease">-</option>
-                    </select>
-                    <div class="cost-markup-input-group cost-markup-num-wrap">
-                      <FormattedInput
-                        :modelValue="quoteEditCostMarkup.value"
-                        :decimals="quoteEditCostMarkup.type === 'percent' ? 2 : 0"
-                        @update:modelValue="quoteEditCostMarkup.value = $event; applyQuoteEditCostMarkup()"
-                        class="cost-markup-num-input"
-                      />
-                      <select
-                        v-model="quoteEditCostMarkup.type"
-                        @change="applyQuoteEditCostMarkup()"
-                        class="cost-markup-select is-unit"
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">Mã hàng</span>
+                        <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'ma_hang')">Chọn</button>
+                      </div>
+                      <template v-if="isQeFieldEditing('Ma_hang')">
+                        <textarea
+                          id="qe-Ma_hang"
+                          rows="1"
+                          class="m-wrap-input pa3-inline-textarea is-mono"
+                          v-auto-grow
+                          v-model="quoteEdit.Ma_hang"
+                          @keydown.enter.prevent="stopQeInlineEdit('Ma_hang')"
+                          @keydown.esc.prevent="stopQeInlineEdit('Ma_hang')"
+                          @blur="scheduleQeInlineBlur('Ma_hang')"
+                        ></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !quoteEdit.Ma_hang }">
+                        {{ quoteEdit.Ma_hang || '—' }}
+                      </div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isQeFieldEditing('sku_code') }"
+                      data-pa3-scope="qe"
+                      data-pa3-field="sku_code"
+                      @click="!isQeFieldEditing('sku_code') && startQeInlineEdit('sku_code')"
+                    >
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">SKU Code</span>
+                        <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'sku_code')">Chọn</button>
+                      </div>
+                      <template v-if="isQeFieldEditing('sku_code')">
+                        <textarea
+                          id="qe-sku_code"
+                          rows="1"
+                          class="m-wrap-input pa3-inline-textarea is-mono"
+                          v-auto-grow
+                          v-model="quoteEdit.sku_code"
+                          placeholder="Nhập mã SKU..."
+                          @keydown.enter.prevent="stopQeInlineEdit('sku_code')"
+                          @keydown.esc.prevent="stopQeInlineEdit('sku_code')"
+                          @blur="scheduleQeInlineBlur('sku_code')"
+                        ></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !quoteEdit.sku_code }">
+                        {{ quoteEdit.sku_code || '—' }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION GROUP STACK -->
+                <div class="pa3-acc-stack">
+                  <!-- ACCORDION 1: PHÂN LOẠI, BẢO HÀNH & GHI CHÚ -->
+                  <div class="pa3-acc-card" :class="{ 'is-open': qeAcc.meta }">
+                    <div class="pa3-acc-head" @click="qeAcc.meta = !qeAcc.meta">
+                      <div class="pa3-acc-head-left">
+                        <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                        <span class="pa3-acc-title">Phân loại, bảo hành &amp; ghi chú</span>
+                      </div>
+                      <span class="pa3-acc-count-pill" v-if="getPa3MetaSummary(quoteEdit)">Đã nhập</span>
+                    </div>
+                    <div v-if="!qeAcc.meta" class="pa3-acc-preview" @click="qeAcc.meta = true">
+                      {{ getPa3MetaSummary(quoteEdit) || 'Chưa thiết lập (Hãng, Danh mục, Loại, ĐVT, Bảo hành, Volume...)' }}
+                    </div>
+                    <div v-else class="pa3-acc-body">
+                      <div class="pa3-prop-grid-2">
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('Ten_nha_cung_cap') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="Ten_nha_cung_cap"
+                          @click="!isQeFieldEditing('Ten_nha_cung_cap') && startQeInlineEdit('Ten_nha_cung_cap')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Hãng / NCC</span>
+                            <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'hang')">Chọn</button>
+                          </div>
+                          <template v-if="isQeFieldEditing('Ten_nha_cung_cap')">
+                            <textarea
+                              id="qe-Ten_nha_cung_cap"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.Ten_nha_cung_cap"
+                              @keydown.enter.prevent="stopQeInlineEdit('Ten_nha_cung_cap')"
+                              @keydown.esc.prevent="stopQeInlineEdit('Ten_nha_cung_cap')"
+                              @blur="scheduleQeInlineBlur('Ten_nha_cung_cap')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.Ten_nha_cung_cap }">
+                            {{ quoteEdit.Ten_nha_cung_cap || '—' }}
+                          </div>
+                        </div>
+
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('Danh_muc') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="Danh_muc"
+                          @click="!isQeFieldEditing('Danh_muc') && startQeInlineEdit('Danh_muc')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Danh mục</span>
+                            <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'danh_muc')">Chọn</button>
+                          </div>
+                          <template v-if="isQeFieldEditing('Danh_muc')">
+                            <textarea
+                              id="qe-Danh_muc"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.Danh_muc"
+                              placeholder="HW, SW, SVR..."
+                              @keydown.enter.prevent="stopQeInlineEdit('Danh_muc')"
+                              @keydown.esc.prevent="stopQeInlineEdit('Danh_muc')"
+                              @blur="scheduleQeInlineBlur('Danh_muc')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.Danh_muc }">
+                            <span v-if="quoteEdit.Danh_muc" class="pa3-tag-pill">{{ quoteEdit.Danh_muc }}</span>
+                            <span v-else>—</span>
+                          </div>
+                        </div>
+
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('Type') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="Type"
+                          @click="!isQeFieldEditing('Type') && startQeInlineEdit('Type')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Loại (Type)</span>
+                          </div>
+                          <template v-if="isQeFieldEditing('Type')">
+                            <textarea
+                              id="qe-Type"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.Type"
+                              placeholder="Base, Renewal..."
+                              @keydown.enter.prevent="stopQeInlineEdit('Type')"
+                              @keydown.esc.prevent="stopQeInlineEdit('Type')"
+                              @blur="scheduleQeInlineBlur('Type')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.Type }">
+                            {{ quoteEdit.Type || '—' }}
+                          </div>
+                        </div>
+
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('DVT') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="DVT"
+                          @click="!isQeFieldEditing('DVT') && startQeInlineEdit('DVT')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">ĐVT</span>
+                            <button type="button" class="pa3-hover-picker-btn" @mousedown.prevent @click.stop="openProductPicker('quoteEdit', 'dvt')">Chọn</button>
+                          </div>
+                          <template v-if="isQeFieldEditing('DVT')">
+                            <textarea
+                              id="qe-DVT"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.DVT"
+                              @keydown.enter.prevent="stopQeInlineEdit('DVT')"
+                              @keydown.esc.prevent="stopQeInlineEdit('DVT')"
+                              @blur="scheduleQeInlineBlur('DVT')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.DVT }">
+                            {{ quoteEdit.DVT || '—' }}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="pa3-prop-grid-3">
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('License_duration') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="License_duration"
+                          @click="!isQeFieldEditing('License_duration') && startQeInlineEdit('License_duration')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Thời hạn</span>
+                          </div>
+                          <template v-if="isQeFieldEditing('License_duration')">
+                            <textarea
+                              id="qe-License_duration"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.License_duration"
+                              placeholder="1 Year..."
+                              @keydown.enter.prevent="stopQeInlineEdit('License_duration')"
+                              @keydown.esc.prevent="stopQeInlineEdit('License_duration')"
+                              @blur="scheduleQeInlineBlur('License_duration')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.License_duration }">
+                            {{ quoteEdit.License_duration || '—' }}
+                          </div>
+                        </div>
+
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('thoi_han_bao_hanh') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="thoi_han_bao_hanh"
+                          @click="!isQeFieldEditing('thoi_han_bao_hanh') && startQeInlineEdit('thoi_han_bao_hanh')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Bảo hành</span>
+                          </div>
+                          <template v-if="isQeFieldEditing('thoi_han_bao_hanh')">
+                            <textarea
+                              id="qe-thoi_han_bao_hanh"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.thoi_han_bao_hanh"
+                              placeholder="12 tháng..."
+                              @keydown.enter.prevent="stopQeInlineEdit('thoi_han_bao_hanh')"
+                              @keydown.esc.prevent="stopQeInlineEdit('thoi_han_bao_hanh')"
+                              @blur="scheduleQeInlineBlur('thoi_han_bao_hanh')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.thoi_han_bao_hanh }">
+                            {{ quoteEdit.thoi_han_bao_hanh || '—' }}
+                          </div>
+                        </div>
+
+                        <div
+                          class="pa3-prop-cell"
+                          :class="{ 'is-editing': isQeFieldEditing('volume') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="volume"
+                          @click="!isQeFieldEditing('volume') && startQeInlineEdit('volume')"
+                        >
+                          <div class="pa3-prop-cell-head">
+                            <span class="pa3-prop-label">Volume</span>
+                          </div>
+                          <template v-if="isQeFieldEditing('volume')">
+                            <textarea
+                              id="qe-volume"
+                              rows="1"
+                              class="m-wrap-input pa3-inline-textarea"
+                              v-auto-grow
+                              v-model="quoteEdit.volume"
+                              placeholder="1Dvc, 3Dvc..."
+                              @keydown.enter.prevent="stopQeInlineEdit('volume')"
+                              @keydown.esc.prevent="stopQeInlineEdit('volume')"
+                              @blur="scheduleQeInlineBlur('volume')"
+                            ></textarea>
+                          </template>
+                          <div v-else class="pa3-prop-text" :class="{ 'is-empty': !quoteEdit.volume }">
+                            {{ quoteEdit.volume || '—' }}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-row is-note-row"
+                        :class="{ 'is-editing': isQeFieldEditing('Ghi_chu') }"
+                        data-pa3-scope="qe"
+                        data-pa3-field="Ghi_chu"
+                        @click="!isQeFieldEditing('Ghi_chu') && startQeInlineEdit('Ghi_chu')"
                       >
-                        <option value="percent">%</option>
-                        <option value="amount">₫</option>
-                      </select>
+                        <span class="pa3-prop-label">Ghi chú</span>
+                        <div class="pa3-prop-val-cell">
+                          <template v-if="isQeFieldEditing('Ghi_chu')">
+                            <textarea
+                              id="qe-Ghi_chu"
+                              v-model="quoteEdit.Ghi_chu"
+                              rows="2"
+                              class="pa3-inline-note-textarea"
+                              placeholder="Thêm ghi chú cho mặt hàng này..."
+                              @keydown.esc.prevent="stopQeInlineEdit('Ghi_chu')"
+                              @blur="scheduleQeInlineBlur('Ghi_chu')"
+                            />
+                          </template>
+                          <span v-else class="pa3-prop-text is-multiline" :class="{ 'is-empty': !quoteEdit.Ghi_chu }">
+                            {{ quoteEdit.Ghi_chu || 'Chạm để thêm ghi chú...' }}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- ACCORDION 2: CHI TIẾT KỸ THUẬT (DESCRIPTION / DIỄN GIẢI) -->
+                  <div class="pa3-acc-card" :class="{ 'is-open': qeAcc.tech }">
+                    <div class="pa3-acc-head" @click="qeAcc.tech = !qeAcc.tech">
+                      <div class="pa3-acc-head-left">
+                        <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                        <span class="pa3-acc-title">Chi tiết kỹ thuật</span>
+                        <span class="pa3-acc-count-pill">{{ countPa3TechFilled(quoteEdit) }}/3</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="pa3-subtle-btn pa3-acc-action-btn"
+                        @click.stop="openQeTechDrawer()"
+                        title="Mở khung soạn thảo mở rộng"
+                      >
+                        <i class="ri-edit-2-line"></i>
+                        <span>Soạn thảo</span>
+                      </button>
+                    </div>
+                    <div v-if="!qeAcc.tech" class="pa3-acc-preview is-clamp2" @click="qeAcc.tech = true">
+                      {{ getPa3TechPreview(quoteEdit) || 'Chưa có mô tả kỹ thuật — chạm để mở hoặc bấm Soạn thảo' }}
+                    </div>
+                    <div v-else class="pa3-acc-body pa3-acc-tech-body">
+                      <div class="pa3-tech-tabs is-compact-tabs" role="tablist">
+                        <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Description' }" @click="qeTechTab = 'Description'">
+                          <span class="pa3-tab-dot is-emerald" v-if="hasRichTextContent(quoteEdit.Description)"></span>
+                          <span>Description NB</span>
+                        </button>
+                        <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Features' }" @click="qeTechTab = 'Features'">
+                          <span class="pa3-tab-dot is-sky" v-if="hasRichTextContent(quoteEdit.Features)"></span>
+                          <span>Diễn giải NB</span>
+                        </button>
+                        <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Dien_giai_bao_gia' }" @click="qeTechTab = 'Dien_giai_bao_gia'">
+                          <span class="pa3-tab-dot is-amber" v-if="hasRichTextContent(quoteEdit.Dien_giai_bao_gia)"></span>
+                          <span>Diễn giải BG</span>
+                        </button>
+                      </div>
+                      <div
+                        class="pa3-acc-tech-read"
+                        :class="{ 'is-empty': !hasRichTextContent((quoteEdit as any)[qeTechTab]) }"
+                        @click="openQeTechDrawer(qeTechTab)"
+                        title="Chạm để mở khung soạn thảo đầy đủ"
+                      >
+                        <div v-if="hasRichTextContent((quoteEdit as any)[qeTechTab])" class="pa3-tech-html" v-html="(quoteEdit as any)[qeTechTab]"></div>
+                        <span v-else>Chưa có nội dung — chạm để soạn thảo...</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- ACCORDION 3: FILE ĐÍNH KÈM -->
+                  <div class="pa3-acc-card pa3-acc-file-card" :class="{ 'is-open': qeAcc.files }">
+                    <div class="file-box-dt-only">
+                      <div class="pa3-acc-head" @click="qeAcc.files = !qeAcc.files">
+                        <div class="pa3-acc-head-left">
+                          <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                          <span class="pa3-acc-title">File đính kèm</span>
+                          <span class="pa3-acc-count-pill">{{ getProductFileHistory(quoteEdit).length }}</span>
+                        </div>
+                      </div>
+
+                      <div v-if="!qeAcc.files" class="pa3-acc-preview" @click="qeAcc.files = true">
+                        <template v-if="getProductFileHistory(quoteEdit).length > 0">
+                          <div class="pa3-file-mini-row" @click.stop>
+                            <span class="pa3-file-mini-name" :title="getProductFileHistory(quoteEdit)[0].file_name">
+                              <i class="ri-attachment-2"></i> {{ getProductFileHistory(quoteEdit)[0].file_name }}
+                            </span>
+                            <div class="pa3-file-mini-actions">
+                              <a v-if="getProductFileHistory(quoteEdit)[0].file_url" :href="getAttachedFileViewHref(getProductFileHistory(quoteEdit)[0])" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">Xem</a>
+                              <button type="button" class="tpl-file-primary-btn tpl-file-btn-sm" @click="applyFilePriceToModalTarget(quoteEdit, getProductFileHistory(quoteEdit)[0])">Áp giá</button>
+                            </div>
+                          </div>
+                        </template>
+                        <span v-else>Chưa có file đính kèm trong lịch sử hàng hóa.</span>
+                      </div>
+
+                      <div v-else class="pa3-acc-body">
+                        <div v-if="getProductFileHistory(quoteEdit).length > 0" style="display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; padding-right: 4px;">
+                          <div
+                            v-for="fEntry in getProductFileHistory(quoteEdit)"
+                            :key="fEntry.id"
+                            class="modal-file-entry-item"
+                            style="padding: 8px 10px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px;"
+                          >
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                              <div class="modal-file-entry-name" style="font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; display: inline-flex; align-items: center; gap: 6px;" :title="fEntry.file_name">
+                                <a v-if="fEntry.file_url" :href="getAttachedFileViewHref(fEntry)" target="_blank" rel="noopener noreferrer" class="manual-file-name-link">{{ fEntry.file_name }}</a>
+                                <span v-else style="overflow: hidden; text-overflow: ellipsis;">{{ fEntry.file_name }}</span>
+                              </div>
+                              <div style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                                <a v-if="fEntry.file_url" :href="getAttachedFileViewHref(fEntry)" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">
+                                  <i class="ri-eye-line"></i> {{ isExcelAttachedFile(fEntry) ? 'ViewOffice' : 'Xem' }}
+                                </a>
+                                <a v-if="fEntry.file_url" :href="fEntry.file_url" :download="fEntry.file_name" target="_blank" rel="noopener noreferrer" class="tpl-file-neutral-btn">
+                                  <i class="ri-download-2-line"></i> Tải
+                                </a>
+                                <button type="button" class="tpl-file-primary-btn tpl-file-btn-sm" @click="applyFilePriceToModalTarget(quoteEdit, fEntry)" title="Áp giá từ file này vào mặt hàng đang sửa">
+                                  Áp giá
+                                </button>
+                              </div>
+                            </div>
+                            <div class="modal-file-history-time tpl-file-price-meta">
+                              <span class="tpl-file-meta-item"><i class="ri-time-line"></i> {{ formatLastUpdated(fEntry.file_uploaded_at) }}</span>
+                              <div class="tpl-file-meta-prices">
+                                <span class="tpl-file-meta-item">Giá vốn: <strong>{{ formatCurrency(toNum(fEntry.gia_von, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
+                                <span class="tpl-file-meta-item">Giá bán: <strong>{{ formatCurrency(toNum(fEntry.don_gia, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
+                                <span v-if="toNum(fEntry.gia_nhap, 0) > 0" class="tpl-file-meta-item">Giá nhập: <strong>{{ formatCurrency(toNum(fEntry.gia_nhap, 0), fEntry.don_vi_tien_te || 'VND') }} {{ fEntry.don_vi_tien_te || 'VND' }}</strong></span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                        <div v-else class="tpl-file-empty-hint" style="margin-top: 2px;">
+                          Chưa có file đính kèm trong lịch sử hàng hóa.
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- MOBILE: THẺ TÓM TẮT GỌN MỞ BOTTOM SHEET -->
+                    <div
+                      class="file-box-mob-trigger"
+                      @click="getProductFileHistory(quoteEdit).length > 0 && openProductFileListSheet('quote')"
+                    >
+                      <div class="file-box-mob-info">
+                        <div class="file-box-mob-title-row">
+                          <i class="ri-attachment-2"></i>
+                          <span class="file-box-mob-title">File đính kèm</span>
+                          <span class="file-box-mob-count" :class="{ 'has-files': getProductFileHistory(quoteEdit).length > 0 }">
+                            {{ getProductFileHistory(quoteEdit).length }}
+                          </span>
+                        </div>
+                        <div v-if="getProductFileHistory(quoteEdit).length > 0" class="file-box-mob-sub">
+                          Mới nhất: {{ getProductFileHistory(quoteEdit)[0].file_name }}
+                        </div>
+                        <div v-else class="file-box-mob-sub is-empty">
+                          Chưa có file đính kèm trong lịch sử hàng hóa
+                        </div>
+                      </div>
+                      <div v-if="getProductFileHistory(quoteEdit).length > 0" class="file-box-mob-btns" @click.stop>
+                        <button type="button" class="tpl-file-neutral-btn mob-file-trigger-btn" @click="openProductFileListSheet('quote')">
+                          <i class="ri-list-unordered"></i> Xem ({{ getProductFileHistory(quoteEdit).length }})
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
+            </div>
 
-              <!-- List Price -->
-              <div style="display: flex; flex-direction: column; gap: 6px;">
-                <label style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">{{ activeListPriceFieldLabel }}</span>
+            <!-- CỘT 2: GIÁ MUA & CHI PHÍ -->
+            <div
+              class="modal-group pa3-panel pa3-ledger-panel pa3-qe-col-cost"
+              :class="{ 'is-mob-hidden-tab': activeQuoteEditTab !== 'price' }"
+            >
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-coins-line pa3-head-icon-muted"></i>
+                  <span>Giá mua &amp; Chi phí</span>
+                </h4>
+                <span class="pa3-updated-chip pa3-hide-pc-dup" title="Cập nhật lần cuối">
+                  <i class="ri-time-line"></i> {{ formatLastUpdated(getProductLastUpdated(quoteEdit)) }}
+                </span>
+              </div>
+
+              <!-- COMPACT META STRIP: TIỀN TỆ & TỈ GIÁ (50/50 ĐỐI XỨNG VỚI CỘT PHẢI) -->
+              <div class="pa3-meta-strip pa3-meta-grid-2">
+                <div class="pa3-meta-item is-readonly">
+                  <span class="pa3-meta-lbl">Tiền tệ</span>
+                  <span class="pa3-currency-badge is-static">{{ quoteEdit.Don_vi_tien_te || 'VND' }}</span>
+                </div>
+
+                <div
+                  class="pa3-meta-item"
+                  :class="{ 'is-editing': isQeFieldEditing('Ti_gia') }"
+                  data-pa3-scope="qe"
+                  data-pa3-field="Ti_gia"
+                  @click="!isQeFieldEditing('Ti_gia') && startQeInlineEdit('Ti_gia')"
+                >
+                  <span class="pa3-meta-lbl">Tỉ giá</span>
+                  <template v-if="isQeFieldEditing('Ti_gia')">
+                    <div class="pa3-inline-num-wrap is-compact">
+                      <FormattedInput
+                        id="qe-Ti_gia"
+                        class="pa3-inline-num-input is-sm"
+                        :decimals="0"
+                        v-model="quoteEdit.Ti_gia"
+                        @input="ensureNumberField(quoteEdit, 'Ti_gia')"
+                        @keydown.enter.prevent="stopQeInlineEdit('Ti_gia')"
+                        @keydown.esc.prevent="stopQeInlineEdit('Ti_gia')"
+                        @blur="scheduleQeInlineBlur('Ti_gia')"
+                      />
+                      <span class="pa3-inline-unit">₫</span>
+                    </div>
+                  </template>
+                  <span v-else class="pa3-meta-val">
+                    {{ formatVND(toNum(quoteEdit.Ti_gia, 1)) }}<small>₫</small>
+                    <i class="ri-pencil-line pa3-mini-cue"></i>
+                  </span>
+                </div>
+              </div>
+
+              <!-- FINTECH LEDGER ROWS -->
+              <div class="pa3-ledger-list">
+                <!-- ROW 1: % HÃNG OFF -->
+                <div
+                  class="pa3-ledger-row is-clickable"
+                  :class="{ 'is-editing': isQeFieldEditing('hang_off_pct') }"
+                  data-pa3-scope="qe"
+                  data-pa3-field="hang_off_pct"
+                  @click="!isQeFieldEditing('hang_off_pct') && startQeInlineEdit('hang_off_pct')"
+                >
+                  <div class="pa3-ledger-left">
+                    <span class="pa3-ledger-label">% Hãng Off</span>
+                  </div>
+                  <div class="pa3-ledger-right is-with-btn">
+                    <template v-if="isQeFieldEditing('hang_off_pct')">
+                      <div class="pa3-inline-num-wrap is-compact">
+                        <FormattedInput
+                          id="qe-hang_off_pct"
+                          class="pa3-inline-num-input is-sm"
+                          :modelValue="quoteEditTieuChuanPct"
+                          @update:modelValue="updateTieuChuanPct"
+                          @keydown.enter.prevent="stopQeInlineEdit('hang_off_pct')"
+                          @keydown.esc.prevent="stopQeInlineEdit('hang_off_pct')"
+                          @blur="scheduleQeInlineBlur('hang_off_pct')"
+                        />
+                        <span class="pa3-inline-unit">%</span>
+                      </div>
+                    </template>
+                    <span v-else class="pa3-ledger-val">
+                      {{ formatPa3Decimal(quoteEditTieuChuanPct, 2) }}<small>%</small>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </span>
+                    <button
+                      type="button"
+                      class="pa3-subtle-btn"
+                      @mousedown.prevent
+                      @click.stop.prevent="openKasperskyCalculator"
+                      title="Tính toán % off Kaspersky"
+                    >
+                      <i class="fas fa-calculator"></i>
+                      <span>Tính</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- ROW 2: GIÁ NHẬP -->
+                <div
+                  class="pa3-ledger-row is-clickable"
+                  :class="{ 'is-editing': isQeFieldEditing('gia_nhap') || isQeFieldEditing('gia_nhap_usd') }"
+                  data-pa3-scope="qe"
+                  data-pa3-field="gia_nhap"
+                  @click="!isQeFieldEditing('gia_nhap') && startQeInlineEdit('gia_nhap')"
+                >
+                  <div class="pa3-ledger-left">
+                    <span class="pa3-ledger-label">Giá nhập</span>
+                  </div>
+                  <div class="pa3-ledger-right is-dual-fx">
+                    <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
+                      <div
+                        class="pa3-fx-pill"
+                        :class="{ 'is-editing': isQeFieldEditing('gia_nhap_usd') }"
+                        data-pa3-scope="qe"
+                        data-pa3-field="gia_nhap_usd"
+                        @click.stop="!isQeFieldEditing('gia_nhap_usd') && startQeInlineEdit('gia_nhap_usd')"
+                        title="Chạm để sửa theo ngoại tệ"
+                      >
+                        <template v-if="isQeFieldEditing('gia_nhap_usd')">
+                          <FormattedInput
+                            id="qe-gia_nhap_usd"
+                            class="pa3-fx-inline-input"
+                            v-model="quoteEdit.gia_nhap"
+                            @input="ensureNumberField(quoteEdit, 'gia_nhap')"
+                            @keydown.enter.prevent="stopQeInlineEdit('gia_nhap_usd')"
+                            @keydown.esc.prevent="stopQeInlineEdit('gia_nhap_usd')"
+                            @blur="scheduleQeInlineBlur('gia_nhap_usd')"
+                          />
+                          <em>{{ quoteEdit.Don_vi_tien_te }}</em>
+                        </template>
+                        <span v-else>{{ formatPa3Decimal(toNum(quoteEdit.gia_nhap, 0), 2) }} {{ quoteEdit.Don_vi_tien_te }}</span>
+                      </div>
+                      <span class="pa3-fx-approx">≈</span>
+                    </template>
+
+                    <template v-if="isQeFieldEditing('gia_nhap')">
+                      <div class="pa3-inline-num-wrap">
+                        <FormattedInput
+                          id="qe-gia_nhap"
+                          class="pa3-inline-num-input"
+                          :decimals="0"
+                          :modelValue="giaNhapVnd(quoteEdit)"
+                          @update:modelValue="quoteEdit.gia_nhap = $event / (Number(quoteEdit.Ti_gia) || 1)"
+                          @input="ensureNumberField(quoteEdit, 'gia_nhap')"
+                          @keydown.enter.prevent="stopQeInlineEdit('gia_nhap')"
+                          @keydown.esc.prevent="stopQeInlineEdit('gia_nhap')"
+                          @blur="scheduleQeInlineBlur('gia_nhap')"
+                        />
+                        <span class="pa3-inline-unit">₫</span>
+                      </div>
+                    </template>
+                    <span v-else class="pa3-ledger-val">
+                      {{ formatVND(giaNhapVnd(quoteEdit)) }}<small>₫</small>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- ROW 3: GIÁ VỐN / GIÁ OFF HÃNG + SUB-ROW TÍNH NHANH -->
+                <div class="pa3-ledger-group">
+                  <div
+                    class="pa3-ledger-row is-clickable"
+                    :class="{ 'is-editing': isQeFieldEditing('Gia_tieu_chuan') || isQeFieldEditing('Gia_tieu_chuan_usd') }"
+                    data-pa3-scope="qe"
+                    data-pa3-field="Gia_tieu_chuan"
+                    @click="!isQeFieldEditing('Gia_tieu_chuan') && startQeInlineEdit('Gia_tieu_chuan')"
+                  >
+                    <div class="pa3-ledger-left">
+                      <span class="pa3-ledger-label">Giá vốn</span>
+                    </div>
+                    <div class="pa3-ledger-right is-dual-fx">
+                      <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
+                        <div
+                          class="pa3-fx-pill"
+                          :class="{ 'is-editing': isQeFieldEditing('Gia_tieu_chuan_usd') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="Gia_tieu_chuan_usd"
+                          @click.stop="!isQeFieldEditing('Gia_tieu_chuan_usd') && startQeInlineEdit('Gia_tieu_chuan_usd')"
+                          title="Chạm để sửa Giá vốn theo ngoại tệ"
+                        >
+                          <template v-if="isQeFieldEditing('Gia_tieu_chuan_usd')">
+                            <FormattedInput
+                              id="qe-Gia_tieu_chuan_usd"
+                              class="pa3-fx-inline-input"
+                              v-model="quoteEdit.Gia_tieu_chuan"
+                              @update:modelValue="onQuoteEditGiaVonInput()"
+                              @input="ensureNumberField(quoteEdit, 'Gia_tieu_chuan')"
+                              @keydown.enter.prevent="stopQeInlineEdit('Gia_tieu_chuan_usd')"
+                              @keydown.esc.prevent="stopQeInlineEdit('Gia_tieu_chuan_usd')"
+                              @blur="scheduleQeInlineBlur('Gia_tieu_chuan_usd')"
+                            />
+                            <em>{{ quoteEdit.Don_vi_tien_te }}</em>
+                          </template>
+                          <span v-else>{{ formatPa3Decimal(toNum(quoteEdit.Gia_tieu_chuan, 0), 2) }} {{ quoteEdit.Don_vi_tien_te }}</span>
+                        </div>
+                        <span class="pa3-fx-approx">≈</span>
+                      </template>
+
+                      <template v-if="isQeFieldEditing('Gia_tieu_chuan')">
+                        <div class="pa3-inline-num-wrap">
+                          <FormattedInput
+                            id="qe-Gia_tieu_chuan"
+                            class="pa3-inline-num-input"
+                            :decimals="0"
+                            :modelValue="standardPrice(quoteEdit)"
+                            @update:modelValue="quoteEdit.Gia_tieu_chuan = $event / (Number(quoteEdit.Ti_gia) || 1); onQuoteEditGiaVonInput()"
+                            @input="ensureNumberField(quoteEdit, 'Gia_tieu_chuan')"
+                            @keydown.enter.prevent="stopQeInlineEdit('Gia_tieu_chuan')"
+                            @keydown.esc.prevent="stopQeInlineEdit('Gia_tieu_chuan')"
+                            @blur="scheduleQeInlineBlur('Gia_tieu_chuan')"
+                          />
+                          <span class="pa3-inline-unit">₫</span>
+                        </div>
+                      </template>
+                      <span v-else class="pa3-ledger-val">
+                        {{ formatVND(standardPrice(quoteEdit)) }}<small>₫</small>
+                        <i class="ri-pencil-line pa3-edit-cue"></i>
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- TÍNH NHANH GIÁ VỐN <-> GIÁ LIST (CĂN PHẢI THẲNG TRỤC SỐ) -->
+                  <div class="pa3-markup-subrow is-right-aligned">
+                    <button
+                      v-if="!qeMarkupExpanded && !qeViewEditAll"
+                      type="button"
+                      class="pa3-subtle-btn pa3-markup-trigger"
+                      @click.stop="qeMarkupExpanded = true"
+                    >
+                      <i class="ri-arrow-left-right-line"></i>
+                      <span>
+                        Tính nhanh: {{ quoteEditCostMarkup.flow === 'sell_to_cost' ? 'Giá List → Giá vốn' : 'Giá vốn → Giá List' }}
+                        <strong v-if="toNum(quoteEditCostMarkup.value, 0) > 0">
+                          ({{ quoteEditCostMarkup.direction === 'decrease' ? '-' : '+' }}{{ formatPa3Decimal(quoteEditCostMarkup.value, 2) }}{{ quoteEditCostMarkup.type === 'percent' ? '%' : '₫' }})
+                        </strong>
+                      </span>
+                      <i class="ri-arrow-down-s-line pa3-markup-chev"></i>
+                    </button>
+
+                    <div v-else class="pa3-markup-inline-bar">
+                      <button
+                        type="button"
+                        class="cost-markup-flow-btn pa3-flat-flow-btn"
+                        :class="{ 'is-reverse': quoteEditCostMarkup.flow === 'sell_to_cost' }"
+                        @click.stop="toggleQuoteEditCostMarkupFlow()"
+                        :title="quoteEditCostMarkup.flow === 'sell_to_cost' ? 'Đang tính ngược: giữ Giá List → tính Giá vốn (nhấn để đảo chiều)' : 'Đang tính xuôi: giữ Giá vốn → tính Giá List (nhấn để đảo chiều)'"
+                      >
+                        <i class="ri-arrow-left-right-line"></i>
+                        <span>{{ quoteEditCostMarkup.flow === 'sell_to_cost' ? 'List → Vốn' : 'Vốn → List' }}</span>
+                      </button>
+                      <div class="pa3-markup-controls">
+                        <select
+                          v-model="quoteEditCostMarkup.direction"
+                          @change="applyQuoteEditCostMarkup()"
+                          class="pa3-flat-select is-dir"
+                          :class="quoteEditCostMarkup.direction === 'decrease' ? 'is-down' : 'is-up'"
+                        >
+                          <option value="increase">+</option>
+                          <option value="decrease">-</option>
+                        </select>
+                        <FormattedInput
+                          :modelValue="quoteEditCostMarkup.value"
+                          :decimals="quoteEditCostMarkup.type === 'percent' ? 2 : 0"
+                          @update:modelValue="quoteEditCostMarkup.value = $event; applyQuoteEditCostMarkup()"
+                          class="pa3-flat-num-input"
+                        />
+                        <select
+                          v-model="quoteEditCostMarkup.type"
+                          @change="applyQuoteEditCostMarkup()"
+                          class="pa3-flat-select is-unit"
+                        >
+                          <option value="percent">%</option>
+                          <option value="amount">₫</option>
+                        </select>
+                        <button
+                          v-if="!qeViewEditAll"
+                          type="button"
+                          class="pa3-markup-close-btn"
+                          @click.stop="qeMarkupExpanded = false"
+                          title="Thu gọn"
+                        >
+                          <i class="ri-check-line"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ROW 4: LIST PRICE (SỐ TRÊN THẲNG TRỤC MÉP PHẢI, NÚT ĐỐI CHIẾU & SỬA GIÁ BÊN DƯỚI) -->
+                <div class="pa3-ledger-row is-list-price-row is-stacked-action-row" id="qe-Don_gia">
+                  <div class="pa3-stacked-main">
+                    <div class="pa3-ledger-left">
+                      <span class="pa3-ledger-label is-strong">{{ activeListPriceFieldLabel }}</span>
+                    </div>
+
+                    <div class="pa3-ledger-right is-dual-fx">
+                      <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
+                        <div
+                          class="pa3-fx-pill"
+                          :class="{ 'is-editing': isQeFieldEditing('Don_gia_usd') }"
+                          data-pa3-scope="qe"
+                          data-pa3-field="Don_gia_usd"
+                          @click.stop="!isQeFieldEditing('Don_gia_usd') && startQeInlineEdit('Don_gia_usd')"
+                          title="Chạm để sửa List Price theo ngoại tệ"
+                        >
+                          <template v-if="isQeFieldEditing('Don_gia_usd')">
+                            <FormattedInput
+                              id="qe-Don_gia_usd"
+                              class="pa3-fx-inline-input"
+                              v-model="quoteEditDonGiaUsdModel"
+                              @keydown.enter.prevent="stopQeInlineEdit('Don_gia_usd')"
+                              @keydown.esc.prevent="stopQeInlineEdit('Don_gia_usd')"
+                              @blur="scheduleQeInlineBlur('Don_gia_usd')"
+                            />
+                            <em>{{ quoteEdit.Don_vi_tien_te }}</em>
+                          </template>
+                          <span v-else>{{ formatPa3Decimal(toNum(quoteEditDonGiaUsdModel, 0), 2) }} {{ quoteEdit.Don_vi_tien_te }}</span>
+                        </div>
+                        <span class="pa3-fx-approx">≈</span>
+                      </template>
+
+                      <strong class="pa3-ledger-val is-lg">
+                        {{ formatVND(tableListPriceVnd(quoteEdit, false)) }}<small>₫</small>
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div class="pa3-row-btn-group pa3-stacked-actions">
                     <button
                       v-if="getCardVendorType(quoteEdit)"
                       type="button"
@@ -38019,76 +39381,92 @@ onUnmounted(() => {
                       </svg>
                       <span>Đối chiếu</span>
                     </button>
-                  </div>
-                  <div style="display: flex; gap: 6px;">
-                    <button type="button" data-guide="qe-btn-edit-list-price" class="util-btn small inline-normal-edit" :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }" @click="openAdjustPrice('field', '', activeListPriceFieldLabel, 'Don_gia', true)" title="Sửa List Price (Giá niêm yết gốc)">
+                    <button
+                      type="button"
+                      data-guide="qe-btn-edit-list-price"
+                      class="pa3-subtle-btn is-blue-hover"
+                      :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }"
+                      @click="openAdjustPrice('field', '', activeListPriceFieldLabel, 'Don_gia', true)"
+                      title="Sửa List Price (Giá niêm yết gốc)"
+                    >
                       <i class="ri-edit-line"></i>
                       <span>Sửa giá</span>
                     </button>
                   </div>
-                </label>
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <div class="qe-has-left-icon qe-has-right-unit" style="position: relative; flex: 1;">
-                    <FormattedInput id="qe-Don_gia" :decimals="0" :modelValue="tableListPriceVnd(quoteEdit, false)" :readonly="true" style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #10b981; border-color: rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important;" />
-                    <i class="lucide-tag" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                    <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #10b981; pointer-events: none;">₫</span>
-                  </div>
-                  <template v-if="quoteEdit.Don_vi_tien_te && quoteEdit.Don_vi_tien_te.toUpperCase() !== 'VND' && quoteEdit.Ti_gia > 1">
-                    <span style="font-size: 12px; color: #10b981; font-weight: 600;">≈</span>
-                    <div class="qe-has-right-unit" style="position: relative; width: 130px;">
-                      <FormattedInput id="qe-Don_gia_usd" v-model="quoteEditDonGiaUsdModel" style="width: 100%; padding: 10px 10px; padding-right: 36px; border-radius: 8px; font-weight: 600; font-size: 13px; border: 1px dashed rgba(16,185,129,0.3); background: rgba(16,185,129,0.05); color: #10b981;" />
-                      <span style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; font-weight: 700; color: #10b981; pointer-events: none;">{{ quoteEdit.Don_vi_tien_te }}</span>
-                    </div>
-                  </template>
                 </div>
               </div>
 
-              <!-- Số lượng QTY -->
-              <div style="display: flex; flex-direction: column; gap: 6px; margin-top: auto;">
-                <div class="modal-qty-box">
-                  <span class="modal-qty-label"><i class="lucide-layers" style="width: 16px; height: 16px; margin-right: 6px; vertical-align: text-bottom;"></i> SỐ LƯỢNG (QTY)</span>
-                  <div class="qty">
-                    <button type="button" @click="quoteEdit.So_luong = Math.max(1, toNum(quoteEdit.So_luong, 1) - 1)">&#x2212;</button>
-                    <FormattedInput id="qe-So_luong" class="qty-input-inline" :decimals="0" v-model="quoteEdit.So_luong" @input="ensureNumberField(quoteEdit, 'So_luong')" />
-                    <button type="button" @click="quoteEdit.So_luong = toNum(quoteEdit.So_luong, 1) + 1">+</button>
-                  </div>
+              <!-- SỐ LƯỢNG QTY -->
+              <div class="modal-qty-box pa3-qty-footer-row">
+                <span class="modal-qty-label">SỐ LƯỢNG (QTY)</span>
+                <div class="qty">
+                  <button type="button" @click="quoteEdit.So_luong = Math.max(1, toNum(quoteEdit.So_luong, 1) - 1)">&#x2212;</button>
+                  <FormattedInput id="qe-So_luong" class="qty-input-inline" :decimals="0" v-model="quoteEdit.So_luong" @input="ensureNumberField(quoteEdit, 'So_luong')" />
+                  <button type="button" @click="quoteEdit.So_luong = toNum(quoteEdit.So_luong, 1) + 1">+</button>
                 </div>
               </div>
             </div>
 
-            <!-- CỘT PHẢI TAB GIÁ: BÁN HÀNG & LỢI NHUẬN -->
-            <div data-guide="qe-sales-price-group" class="modal-group" style="margin: 0; display: flex; flex-direction: column; gap: 18px; background: rgba(0,0,0,0.15); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 20px; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
-              <div class="modal-banner-header modal-banner-profit" style="padding: 14px 18px; border-radius: 15px 15px 0 0; margin: -20px -20px 0 -20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                  <i class="ri-pie-chart-line" style="font-size: 17px; flex-shrink: 0;"></i>
-                  <span style="font-size: 14px; text-transform: uppercase; font-weight: 800; letter-spacing: 0.5px;">Bán hàng &amp; Lợi nhuận</span>
-                </div>
-                <span style="font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(0,0,0,0.22); color: #fff; display: inline-flex; align-items: center; gap: 5px;">
+            <!-- CỘT 3: BÁN HÀNG & LỢI NHUẬN (MONOCHROME LEDGER — STRAIGHT NUMBER AXIS) -->
+            <div
+              data-guide="qe-sales-price-group"
+              class="modal-group pa3-panel pa3-ledger-panel pa3-qe-col-sales"
+              :class="{ 'is-mob-hidden-tab': activeQuoteEditTab !== 'price' }"
+            >
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-pie-chart-line pa3-head-icon-muted"></i>
+                  <span>Bán hàng &amp; Lợi nhuận</span>
+                </h4>
+                <span class="pa3-mode-chip-subtle">
                   <span
+                    class="pa3-mode-dot"
                     :style="{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '999px',
-                      background: effectiveQuoteEditPriceViewMode === 'origin' ? '#fbbf24' : effectiveQuoteEditPriceViewMode === 'contract' ? '#34d399' : '#60a5fa'
+                      background: effectiveQuoteEditPriceViewMode === 'origin' ? '#f59e0b' : effectiveQuoteEditPriceViewMode === 'contract' ? '#10b981' : '#2563eb'
                     }"
                   ></span>
                   <span>{{ currentQuoteEditPriceViewOption.label }}</span>
                 </span>
               </div>
 
-              <!-- % Off khách & Thuế VAT -->
-              <div class="qe-2col-mobile" style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label class="price-label-with-round" style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">% Off khách</label>
-                  <div class="qe-has-right-unit" style="position: relative;">
-                    <FormattedInput id="qe-muc_phan_tram_off" v-model="quoteEditMucOffGoc" style="width: 100%; padding: 10px 14px; padding-right: 30px; border-radius: 8px; color: #f59e0b; font-weight: 700;" />
-                    <span style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 600; color: #f59e0b; pointer-events: none;">%</span>
-                  </div>
+              <!-- TOP 2-COL INLINE METRIC STRIP: % OFF KHÁCH | THUẾ VAT -->
+              <div class="pa3-split-metric-row is-top-strip">
+                <div
+                  class="pa3-split-cell is-clickable"
+                  :class="{ 'is-editing': isQeFieldEditing('muc_phan_tram_off') }"
+                  data-pa3-scope="qe"
+                  data-pa3-field="muc_phan_tram_off"
+                  @click="!isQeFieldEditing('muc_phan_tram_off') && startQeInlineEdit('muc_phan_tram_off')"
+                >
+                  <span class="pa3-split-label">% Off khách</span>
+                  <template v-if="isQeFieldEditing('muc_phan_tram_off')">
+                    <div class="pa3-inline-num-wrap is-compact">
+                      <FormattedInput
+                        id="qe-muc_phan_tram_off"
+                        class="pa3-inline-num-input is-sm"
+                        v-model="quoteEditMucOffGoc"
+                        @keydown.enter.prevent="stopQeInlineEdit('muc_phan_tram_off')"
+                        @keydown.esc.prevent="stopQeInlineEdit('muc_phan_tram_off')"
+                        @blur="scheduleQeInlineBlur('muc_phan_tram_off')"
+                      />
+                      <span class="pa3-inline-unit">%</span>
+                    </div>
+                  </template>
+                  <strong v-else class="pa3-split-val">
+                    {{ formatPa3Decimal(toNum(quoteEditMucOffGoc, 0), 2) }}<small>%</small>
+                    <i class="ri-pencil-line pa3-mini-cue"></i>
+                  </strong>
                 </div>
 
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label class="price-label-with-round">
-                    <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Thuế VAT</span>
+                <div
+                  class="pa3-split-cell is-clickable"
+                  :class="{ 'is-editing': isQeFieldEditing('Thue_VAT') }"
+                  data-pa3-scope="qe"
+                  data-pa3-field="Thue_VAT"
+                  @click="!isQeFieldEditing('Thue_VAT') && startQeInlineEdit('Thue_VAT')"
+                >
+                  <div class="pa3-split-head">
+                    <span class="pa3-split-label">Thuế VAT</span>
                     <button
                       v-if="quoteCurrency === 'VND'"
                       type="button"
@@ -38097,18 +39475,35 @@ onUnmounted(() => {
                       title="Làm tròn chẵn .000đ cho Tiền thuế VAT"
                       @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'vat', 'Tiền thuế VAT')"
                     >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'vat')) }}</button>
-                  </label>
-                  <div class="qe-has-right-unit" style="position: relative;">
-                    <FormattedInput id="qe-Thue_VAT" v-model="quoteEdit.Thue_VAT" @input="ensureNumberField(quoteEdit, 'Thue_VAT')" style="width: 100%; padding: 10px 14px; padding-right: 30px; border-radius: 8px; color: #3b82f6; font-weight: 700;" />
-                    <span style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: 600; color: #3b82f6; pointer-events: none;">%</span>
                   </div>
-                  <div v-if="quoteCurrency === 'VND'" class="muted" style="font-size: 11px; color: #60a5fa; text-align: right;">
-                    Tiền VAT: <b>{{ formatVND(tableLineVAT(quoteEdit)) }} ₫</b>
+                  <div class="pa3-split-val-line">
+                    <template v-if="isQeFieldEditing('Thue_VAT')">
+                      <div class="pa3-inline-num-wrap is-compact">
+                        <FormattedInput
+                          id="qe-Thue_VAT"
+                          class="pa3-inline-num-input is-sm"
+                          v-model="quoteEdit.Thue_VAT"
+                          @input="ensureNumberField(quoteEdit, 'Thue_VAT')"
+                          @keydown.enter.prevent="stopQeInlineEdit('Thue_VAT')"
+                          @keydown.esc.prevent="stopQeInlineEdit('Thue_VAT')"
+                          @blur="scheduleQeInlineBlur('Thue_VAT')"
+                        />
+                        <span class="pa3-inline-unit">%</span>
+                      </div>
+                    </template>
+                    <strong v-else class="pa3-split-val">
+                      {{ formatPa3Decimal(toNum(quoteEdit.Thue_VAT, 0), 2) }}<small>%</small>
+                      <i class="ri-pencil-line pa3-mini-cue"></i>
+                    </strong>
+                    <span v-if="quoteCurrency === 'VND'" class="pa3-split-sub">
+                      ({{ formatVND(tableLineVAT(quoteEdit)) }} ₫)
+                    </span>
                   </div>
                 </div>
               </div>
 
-              <div data-guide="qe-edit-price-zone" style="display: flex; flex-direction: column; gap: 16px;">
+              <!-- FINANCIAL LEDGER ZONE (4 DÒNG PHẲNG, THẲNG 1 TRỤC SỐ DỌC) -->
+              <div data-guide="qe-edit-price-zone" class="pa3-ledger-list pa3-sales-ledger">
                 <div v-if="(quoteEdit as any)?._isGuideDemo" class="guide-demo-inline-banner">
                   <div class="gdib-left">
                     <span class="gdib-badge">DỮ LIỆU MẪU</span>
@@ -38125,11 +39520,11 @@ onUnmounted(() => {
                   </button>
                 </div>
 
-                <!-- Đơn giá theo Tab đang chọn (Đơn giá LIST / Đơn giá khách / Đơn giá hợp đồng) -->
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">{{ activeDonGiaFieldLabel }}</span>
+                <!-- ROW 1: ĐƠN GIÁ KHÁCH / LIST / HĐ -->
+                <div class="pa3-ledger-row is-calc-metric" id="qe-unit_price_kh">
+                  <div class="pa3-ledger-left">
+                    <div class="pa3-ledger-label-line">
+                      <span class="pa3-ledger-label is-strong">{{ activeDonGiaFieldLabel }}</span>
                       <button
                         v-if="quoteCurrency === 'VND'"
                         type="button"
@@ -38139,40 +39534,40 @@ onUnmounted(() => {
                         @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'don_gia_kh', activeDonGiaFieldLabel)"
                       >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'don_gia_kh')) }}</button>
                     </div>
-                    <div style="display: flex; gap: 6px;">
-                      <button v-if="canShowNormalEditBtn" type="button" data-guide="qe-btn-edit-unit-price" class="util-btn small inline-normal-edit" :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }" @click="openAdjustPrice('field', '', activeDonGiaFieldLabel, 'unit_price_kh', true)" title="Sửa giá báo khách">
-                        <i class="ri-edit-line"></i>
-                        <span>Sửa Khách</span>
-                      </button>
-                      <button type="button" class="util-btn small inline-adjust" @click="openAdjustPrice('field', '', activeDonGiaFieldLabel, 'unit_price_kh')" title="Sửa giá hợp đồng (tạo chênh lệch)">
-                        <i class="ri-arrow-up-down-fill"></i>
-                        <span>Sửa HĐ</span>
-                      </button>
-                    </div>
-                  </label>
-                  <div class="qe-has-left-icon qe-has-right-unit" style="position: relative;">
-                    <FormattedInput id="qe-unit_price_kh" :modelValue="tableUnitPrice(quoteEdit)" :decimals="quoteCurrency === 'USD' ? 2 : 0" :readonly="true" style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #10b981; border-color: rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important;" />
-                    <i class="lucide-tag" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                    <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #10b981; pointer-events: none;">₫</span>
                   </div>
-                  <div class="muted" style="font-size: 11px; margin-top: 2px; color: #94a3b8; text-align: right; width: 100%;">
-                    <template v-if="effectiveQuoteEditPriceViewMode === 'origin'">
-                      (Đơn giá LIST gốc từ kho sản phẩm)
-                    </template>
-                    <template v-else-if="effectiveQuoteEditPriceViewMode === 'customer'">
-                      (Đơn giá LIST: {{ formatVND(unitPriceKho(quoteEdit)) }} ₫)
-                    </template>
-                    <template v-else>
-                      (Đơn giá khách: {{ formatVND(unitPriceRaw(quoteEdit)) }} ₫ • Đơn giá LIST: {{ formatVND(unitPriceKho(quoteEdit)) }} ₫)
-                    </template>
+                  <strong class="pa3-ledger-val is-lg pa3-calc-amount">
+                    {{ quoteCurrency === 'USD' ? formatPa3Decimal(tableUnitPrice(quoteEdit), 2) : formatVND(tableUnitPrice(quoteEdit)) }}<small>₫</small>
+                  </strong>
+                  <div class="pa3-row-btn-group pa3-calc-actions">
+                    <button
+                      v-if="canShowNormalEditBtn"
+                      type="button"
+                      data-guide="qe-btn-edit-unit-price"
+                      class="pa3-subtle-btn is-blue-hover"
+                      :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }"
+                      @click="openAdjustPrice('field', '', activeDonGiaFieldLabel, 'unit_price_kh', true)"
+                      title="Sửa giá báo khách"
+                    >
+                      <span class="pa3-btn-dot is-blue"></span>
+                      <span>Sửa Khách</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="pa3-subtle-btn is-amber-hover"
+                      @click="openAdjustPrice('field', '', activeDonGiaFieldLabel, 'unit_price_kh')"
+                      title="Sửa giá hợp đồng (tạo chênh lệch)"
+                    >
+                      <span class="pa3-btn-dot is-amber"></span>
+                      <span>Sửa HĐ</span>
+                    </button>
                   </div>
                 </div>
 
-                <!-- TT Trước thuế -->
-                <div style="display: flex; flex-direction: column; gap: 6px;">
-                  <label style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                      <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">{{ activeLineTruocThueFieldLabel }}</span>
+                <!-- ROW 2: TT TRƯỚC THUẾ -->
+                <div class="pa3-ledger-row is-calc-metric" id="qe-line_truoc_thue">
+                  <div class="pa3-ledger-left">
+                    <div class="pa3-ledger-label-line">
+                      <span class="pa3-ledger-label is-strong">{{ activeLineTruocThueFieldLabel }}</span>
                       <button
                         v-if="quoteCurrency === 'VND'"
                         type="button"
@@ -38182,53 +39577,68 @@ onUnmounted(() => {
                         @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'tt_truoc_thue', activeLineTruocThueFieldLabel)"
                       >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'tt_truoc_thue')) }}</button>
                     </div>
-                    <div style="display: flex; gap: 6px;">
-                      <button v-if="canShowNormalEditBtn" type="button" data-guide="qe-btn-edit-line-total" class="util-btn small inline-normal-edit" :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }" @click="openAdjustPrice('field', '', activeLineTruocThueFieldLabel, 'line_truoc_thue', true)" title="Sửa TT trước thuế báo khách">
-                        <i class="ri-edit-line"></i>
-                        <span>Sửa Khách</span>
-                      </button>
-                      <button type="button" class="util-btn small inline-adjust" @click="openAdjustPrice('field', '', activeLineTruocThueFieldLabel, 'line_truoc_thue')" title="Sửa TT trước thuế hợp đồng (tạo chênh lệch)">
-                        <i class="ri-arrow-up-down-fill"></i>
-                        <span>Sửa HĐ</span>
-                      </button>
-                    </div>
-                  </label>
-                  <div class="qe-has-left-icon qe-has-right-unit" style="position: relative;">
-                    <FormattedInput id="qe-line_truoc_thue" :modelValue="tableLineTruocThue(quoteEdit)" :decimals="quoteCurrency === 'USD' ? 2 : 0" :readonly="true" style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #10b981; border-color: rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important;" />
-                    <i class="lucide-calculator" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                    <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #10b981; pointer-events: none;">₫</span>
                   </div>
-                  <div class="muted" style="font-size: 11px; margin-top: 2px; color: #94a3b8; text-align: right; width: 100%;">
-                    <template v-if="effectiveQuoteEditPriceViewMode === 'origin'">
-                      (TT trước thuế (List) gốc từ kho sản phẩm)
-                    </template>
-                    <template v-else-if="effectiveQuoteEditPriceViewMode === 'customer'">
-                      (TT trước thuế (List): {{ formatVND(lineTruocThueKho(quoteEdit)) }} ₫)
-                    </template>
-                    <template v-else>
-                      (TT trước thuế (Khách): {{ formatVND(lineTruocThueRaw(quoteEdit)) }} ₫ • TT trước thuế (List): {{ formatVND(lineTruocThueKho(quoteEdit)) }} ₫)
-                    </template>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Chênh lệch giá -->
-              <div style="display: flex; flex-direction: column; gap: 6px; margin-top: auto;">
-                <label style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 11px; text-transform: uppercase; color: #fff; font-weight: 600; letter-spacing: 0.5px;">Chênh lệch</span>
-                  <div style="display: flex; gap: 6px;">
-                    <button type="button" class="util-btn small inline-adjust" @click="openAdjustPrice('field', '', 'Chênh lệch giá', 'item_chenh_lech')" title="Sửa mức chênh lệch hợp đồng">
-                      <i class="ri-arrow-up-down-fill"></i>
+                  <strong class="pa3-ledger-val is-lg pa3-calc-amount">
+                    {{ quoteCurrency === 'USD' ? formatPa3Decimal(tableLineTruocThue(quoteEdit), 2) : formatVND(tableLineTruocThue(quoteEdit)) }}<small>₫</small>
+                  </strong>
+                  <div class="pa3-row-btn-group pa3-calc-actions">
+                    <button
+                      v-if="canShowNormalEditBtn"
+                      type="button"
+                      data-guide="qe-btn-edit-line-total"
+                      class="pa3-subtle-btn is-blue-hover"
+                      :class="{ 'is-guide-pulse': activeGuideStepId === 'table-item-edit-price' }"
+                      @click="openAdjustPrice('field', '', activeLineTruocThueFieldLabel, 'line_truoc_thue', true)"
+                      title="Sửa TT trước thuế báo khách"
+                    >
+                      <span class="pa3-btn-dot is-blue"></span>
+                      <span>Sửa Khách</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="pa3-subtle-btn is-amber-hover"
+                      @click="openAdjustPrice('field', '', activeLineTruocThueFieldLabel, 'line_truoc_thue')"
+                      title="Sửa TT trước thuế hợp đồng (tạo chênh lệch)"
+                    >
+                      <span class="pa3-btn-dot is-amber"></span>
                       <span>Sửa HĐ</span>
                     </button>
                   </div>
-                </label>
-                <div class="qe-has-left-icon qe-has-right-unit" style="position: relative;">
-                  <input readonly :value="(itemChenhLechHieuDung(quoteEdit) > 0 ? '+' : '') + formatVND(itemChenhLechHieuDung(quoteEdit))" style="width: 100%; padding: 10px 14px; padding-left: 36px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #10b981; border: 1px solid rgba(16,185,129,0.3) !important; background: rgba(16,185,129,0.05) !important; outline: none;" />
-                  <i class="lucide-trending-up" v-if="itemChenhLechHieuDung(quoteEdit) > 0" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                  <i class="lucide-trending-down" v-else-if="itemChenhLechHieuDung(quoteEdit) < 0" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                  <i class="lucide-minus" v-else style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: #10b981; pointer-events: none;"></i>
-                  <span style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 600; color: #10b981; pointer-events: none;">₫</span>
+                </div>
+
+                <!-- ROW 3: CHÊNH LỆCH -->
+                <div class="pa3-ledger-row is-calc-metric is-diff-row">
+                  <div class="pa3-ledger-left">
+                    <span class="pa3-ledger-label is-strong">Chênh lệch</span>
+                  </div>
+                  <strong
+                    class="pa3-ledger-val is-lg pa3-calc-amount"
+                    :class="itemChenhLechHieuDung(quoteEdit) > 0 ? 'is-emerald' : (itemChenhLechHieuDung(quoteEdit) < 0 ? 'is-rose' : 'is-muted')"
+                  >
+                    {{ itemChenhLechHieuDung(quoteEdit) > 0 ? '+' : '' }}{{ formatVND(itemChenhLechHieuDung(quoteEdit)) }}<small>₫</small>
+                  </strong>
+                  <div class="pa3-row-btn-group pa3-calc-actions">
+                    <button
+                      type="button"
+                      class="pa3-subtle-btn is-amber-hover"
+                      @click="openAdjustPrice('field', '', 'Chênh lệch giá', 'item_chenh_lech')"
+                      title="Sửa mức chênh lệch hợp đồng"
+                    >
+                      <span class="pa3-btn-dot is-amber"></span>
+                      <span>Sửa HĐ</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- ROW 4: TT SAU THUẾ (1 DÒNG CHỐT TỔNG, THẲNG TRỤC SỐ) -->
+                <div class="pa3-ledger-row is-calc-metric is-grand-total-row">
+                  <div class="pa3-ledger-left">
+                    <span class="pa3-ledger-label is-total-label">TT sau thuế</span>
+                  </div>
+                  <strong class="pa3-ledger-val is-xl pa3-calc-amount">
+                    {{ quoteCurrency === 'USD' ? formatPa3Decimal(tableLineSauThue(quoteEdit), 2) : formatVND(tableLineSauThue(quoteEdit)) }}<small>₫</small>
+                  </strong>
+                  <div class="pa3-calc-actions" aria-hidden="true"></div>
                 </div>
               </div>
             </div>
@@ -38261,6 +39671,80 @@ onUnmounted(() => {
           <button style="width: auto !important; margin: 0 !important; background: linear-gradient(135deg, #10b981, #059669); border: none; box-shadow: 0 4px 15px rgba(16,185,129,0.3); padding: 10px 42px; border-radius: 8px; font-weight: 700; font-size: 15px; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(16,185,129,0.5)'; this.style.transform='translateY(-1px)';" onmouseout="this.style.boxShadow='0 4px 15px rgba(16,185,129,0.3)'; this.style.transform='translateY(0)';" @click="saveQuoteEdit()">
             Lưu thay đổi
           </button>
+        </div>
+
+        <!-- DRAWER SOẠN THẢO CHI TIẾT KỸ THUẬT MỞ RỘNG (CHỈNH SỬA HÀNG TRONG BÁO GIÁ) -->
+        <div v-if="qeTechDrawerOpen" class="pa3-tech-drawer-backdrop" @click.self="qeTechDrawerOpen = false">
+          <div class="pa3-tech-drawer-card">
+            <div class="pa3-tech-drawer-head">
+              <div class="pa3-tech-drawer-title">
+                <i class="ri-file-list-3-line"></i>
+                <span>Soạn thảo Chi tiết kỹ thuật</span>
+              </div>
+              <div class="pa3-tech-drawer-actions">
+                <button type="button" class="pa3-subtle-btn" :class="{ 'is-blue-hover': !qeShowAllTech }" @click="qeShowAllTech = !qeShowAllTech">
+                  <i :class="qeShowAllTech ? 'ri-layout-top-line' : 'ri-layout-row-line'"></i>
+                  <span>{{ qeShowAllTech ? 'Dạng Tab' : 'Xem cả 3' }}</span>
+                </button>
+                <button type="button" class="pa3-drawer-done-btn" @click="qeTechDrawerOpen = false">
+                  <i class="ri-check-line"></i>
+                  <span>Xong</span>
+                </button>
+              </div>
+            </div>
+            <div class="pa3-tech-drawer-body">
+              <template v-if="!qeShowAllTech">
+                <div class="pa3-tech-tabs" role="tablist">
+                  <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Description' }" @click="qeTechTab = 'Description'">
+                    <span class="pa3-tab-dot is-emerald" v-if="hasRichTextContent(quoteEdit.Description)"></span>
+                    <span>Description nội bộ</span>
+                  </button>
+                  <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Features' }" @click="qeTechTab = 'Features'">
+                    <span class="pa3-tab-dot is-sky" v-if="hasRichTextContent(quoteEdit.Features)"></span>
+                    <span>Diễn giải nội bộ</span>
+                  </button>
+                  <button type="button" class="pa3-tech-tab" :class="{ active: qeTechTab === 'Dien_giai_bao_gia' }" @click="qeTechTab = 'Dien_giai_bao_gia'">
+                    <span class="pa3-tab-dot is-amber" v-if="hasRichTextContent(quoteEdit.Dien_giai_bao_gia)"></span>
+                    <span>Diễn giải báo giá</span>
+                  </button>
+                </div>
+                <div class="pa3-tech-editor-wrap" data-pa3-scope="qe" data-pa3-field="tech_editor">
+                  <ExcelEditor
+                    v-if="qeTechTab === 'Description'"
+                    id="qe-Description"
+                    v-model="quoteEdit.Description"
+                    placeholder="Nhập Description nội bộ..."
+                  />
+                  <ExcelEditor
+                    v-else-if="qeTechTab === 'Features'"
+                    id="qe-Features"
+                    v-model="quoteEdit.Features"
+                    placeholder="Nhập diễn giải nội bộ..."
+                  />
+                  <ExcelEditor
+                    v-else
+                    id="qe-Dien_giai_bao_gia"
+                    v-model="quoteEdit.Dien_giai_bao_gia"
+                    placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..."
+                  />
+                </div>
+              </template>
+              <template v-else>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Description nội bộ</label>
+                  <ExcelEditor id="qe-Description" v-model="quoteEdit.Description" placeholder="Nhập Description nội bộ..." />
+                </div>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Diễn giải nội bộ</label>
+                  <ExcelEditor id="qe-Features" v-model="quoteEdit.Features" placeholder="Nhập diễn giải nội bộ..." />
+                </div>
+                <div class="modal-form-group pa3-tech-split-item">
+                  <label class="pa3-micro-label">Diễn giải báo giá</label>
+                  <ExcelEditor id="qe-Dien_giai_bao_gia" v-model="quoteEdit.Dien_giai_bao_gia" placeholder="Nhập diễn giải báo giá (để trống nếu không dùng)..." />
+                </div>
+              </template>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -39368,48 +40852,48 @@ onUnmounted(() => {
 
     <!-- ================== MODAL: CHỌN KIỂU LƯU HỢP ĐỒNG (FULLSCREEN) ================== -->
     <div v-if="showSaveModal || showExportSaveConfirmModal" class="modal vip-modal-overlay modal-fullscreen-overlay" style="z-index: 10005;" @click.self="showSaveModal = false; showExportSaveConfirmModal = false; pendingExportFormat = null">
-      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card save-export-cust-modal">
-        <div class="modal-head modal-head-themed" style="justify-content: center; position: relative; padding: 14px 24px; border-bottom: none; border-radius: 0; flex-shrink: 0;">
-          <div class="save-modal-head-title dt-only-head" style="color: #fff; text-transform: uppercase; font-weight: 900; font-size: 16px; letter-spacing: 0.5px;">
-            {{ showExportSaveConfirmModal ? 'BẠN CÓ MUỐN LƯU BÁO GIÁ KHÔNG ? — THÔNG TIN KHÁCH HÀNG & LƯU BÁO GIÁ' : 'CHỌN KHÁCH HÀNG • LƯU & XUẤT BÁO GIÁ' }}
+      <div class="modal-card modal-wide vip-modal-card modal-fullscreen-card save-export-cust-modal pa3-modal-card pa3-cust-modal" :class="{ 'is-pa3-edit-all': custViewEditAll }">
+        <div class="modal-head modal-head-themed pa3-modal-head">
+          <div class="dt-only-head pa3-head-left">
+            <div class="save-modal-head-title modal-head-title-text pa3-head-title">
+              <i class="ri-user-search-line" style="color: #fff; font-size: 18px;"></i>
+              <span>{{ showExportSaveConfirmModal ? 'XÁC NHẬN LƯU BÁO GIÁ & THÔNG TIN KHÁCH HÀNG' : 'CHỌN KHÁCH HÀNG • LƯU & XUẤT BÁO GIÁ' }}</span>
+            </div>
+            <span v-if="khach.Ten_cong_ty || tenKHInput" class="modal-head-subtitle pa3-head-sub">
+              — {{ khach.Ten_cong_ty || tenKHInput }}
+            </span>
           </div>
           <div class="m-grab-head-stack">
             <span class="m-grab-eyebrow">{{ showExportSaveConfirmModal ? 'Xác nhận trước khi xuất file' : ('Bước 4 • ' + (maHopDong || 'Hoàn tất báo giá')) }}</span>
             <span class="m-grab-title">{{ showExportSaveConfirmModal ? 'Lưu thông tin & Báo giá' : 'Khách hàng & Lưu báo giá' }}</span>
           </div>
-          <button class="x" @click="showSaveModal = false; showExportSaveConfirmModal = false; pendingExportFormat = null" style="color: #fff; position: absolute; right: 18px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.15); border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none; cursor: pointer;">✕</button>
+          <button
+            type="button"
+            class="pa3-head-edit-btn"
+            :class="{ 'is-active': custViewEditAll }"
+            @click="toggleCustEditAll"
+            :title="custViewEditAll ? 'Chuyển về chế độ xem gọn không khung' : 'Mở đồng loạt tất cả ô nhập'"
+          >
+            <i :class="custViewEditAll ? 'ri-check-line' : 'ri-pencil-line'"></i>
+            <span>{{ custViewEditAll ? 'Xong' : 'Chỉnh sửa' }}</span>
+          </button>
+          <button type="button" class="x pa3-head-close-btn" @click="showSaveModal = false; showExportSaveConfirmModal = false; pendingExportFormat = null">✕</button>
         </div>
 
-        <!-- TOP QUICK ACTION TOOLBAR -->
-        <div class="cust-top-toolbar" style="padding: 12px 32px; border-bottom: 1px solid rgba(148,163,184,0.16); background: rgba(15,23,42,0.35); display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; flex-shrink: 0;">
-          <div class="cust-toolbar-status-row" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <span
-              class="cust-db-badge"
-              :style="{
-                padding: '5px 12px',
-                borderRadius: '999px',
-                fontSize: '11px',
-                fontWeight: '800',
-                letterSpacing: '0.5px',
-                textTransform: 'uppercase',
-                background: isCustomerInDB ? 'rgba(16,185,129,0.16)' : 'rgba(245,158,11,0.16)',
-                color: isCustomerInDB ? '#10b981' : '#f59e0b',
-                border: isCustomerInDB ? '1px solid rgba(16,185,129,0.4)' : '1px solid rgba(245,158,11,0.4)'
-              }"
-            >
-              {{ isCustomerInDB ? 'ĐÃ CÓ TRONG DB' : 'KHÁCH HÀNG MỚI' }}
+        <!-- SLIM MONOCHROME TOOLBAR (BỎ MÀU CẦU VỒNG) -->
+        <div class="cust-top-toolbar pa3-cust-topbar">
+          <div class="cust-toolbar-status-row pa3-cust-status-left">
+            <span class="cust-db-badge pa3-cust-status-pill" :class="isCustomerInDB ? 'is-in-db' : 'is-new'">
+              <span class="pa3-status-dot"></span>
+              <span>{{ isCustomerInDB ? 'Đã có trong DB' : 'Khách hàng mới' }}</span>
             </span>
-            <span v-if="maKHInput || khach.Ma_khach_hang" class="cust-meta-chip" style="font-size: 12px; font-weight: 700; opacity: 0.85;">
-              Mã KH: <strong style="color: #38bdf8;">{{ maKHInput || khach.Ma_khach_hang }}</strong>
+            <span v-if="khach.Ma_cong_ty || khach.Ten_cong_ty" class="cust-meta-chip pa3-cust-meta">
+              • Mã CT: <strong>{{ khach.Ma_cong_ty || genMaCT(khach.Ten_cong_ty) }}</strong>
             </span>
-            <span v-if="khach.Ma_cong_ty || khach.Ten_cong_ty" class="cust-meta-chip" style="font-size: 12px; font-weight: 700; opacity: 0.85;">
-              • Mã CT: <strong style="color: #34d399;">{{ khach.Ma_cong_ty || genMaCT(khach.Ten_cong_ty) }}</strong>
-            </span>
-            <span class="cust-last-updated-inline" style="font-size: 12px; font-weight: 700; opacity: 0.9; display: inline-flex; align-items: center; gap: 4px;">
-              • Cập nhật cuối: <strong style="color: #0284c7;">{{ formatLastUpdated(getCustomerLastUpdated(khach)) }}</strong>
+            <span class="cust-last-updated-inline pa3-cust-meta">
+              • Cập nhật: <strong>{{ formatLastUpdated(getCustomerLastUpdated(khach)) }}</strong>
             </span>
 
-            <!-- Nút Lưu DB & Reset nhỏ gọn nằm cùng hàng trạng thái trên Mobile -->
             <div class="cust-mobile-mini-actions">
               <button v-if="showSaveToDBBtn" type="button" class="cust-mini-btn save-db" @click="saveCustomerToDB(false)" :disabled="savingCustomer">
                 {{ savingCustomer ? '...' : (isCustomerInDB ? 'Lưu DB' : '+ DB') }}
@@ -39420,269 +40904,539 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div data-guide="cust-import-toolbar" class="cust-toolbar-import-row" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <button type="button" class="cust-import-btn dxmh" @click="triggerCustomerFileInput" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #2563eb; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(37,99,235,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-              <span class="dt-lbl">Import khách hàng (File DXMH)</span>
+          <div data-guide="cust-import-toolbar" class="cust-toolbar-import-row pa3-cust-toolbar-actions">
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn dxmh" @click="triggerCustomerFileInput" title="Import khách hàng từ File DXMH">
+              <i class="ri-upload-2-line"></i>
+              <span class="dt-lbl">Import DXMH</span>
               <span class="mb-lbl">File DXMH</span>
             </button>
-            <button type="button" class="cust-import-btn bg" @click="triggerCustomerQuoteFileInput" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #7c3aed; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(124,58,237,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-              <span class="dt-lbl">Import khách hàng (File Báo Giá)</span>
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn bg" @click="triggerCustomerQuoteFileInput" title="Import khách hàng từ File Báo Giá">
+              <i class="ri-file-text-line"></i>
+              <span class="dt-lbl">Import Báo Giá</span>
               <span class="mb-lbl">File Báo Giá</span>
             </button>
-            <button type="button" class="cust-import-btn tax" @click="openSmartImportModal('thue')" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #0ea5e9; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 6px rgba(14,165,233,0.3); margin: 0;">
-              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+            <button type="button" class="pa3-subtle-btn is-blue-hover cust-import-btn tax" @click="openSmartImportModal('thue')" title="Import thông tin Thuế / Giấy phép ĐKKD">
+              <i class="ri-image-line"></i>
               <span class="dt-lbl">Import Thuế / ĐKKD</span>
               <span class="mb-lbl">Thuế / ĐKKD</span>
             </button>
-            <button v-if="showSaveToDBBtn" type="button" class="cust-dt-only-btn" @click="saveCustomerToDB(false)" :disabled="savingCustomer" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #10b981; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; box-shadow: 0 2px 6px rgba(16,185,129,0.3); margin: 0;">
-              {{ savingCustomer ? 'Đang lưu...' : (isCustomerInDB ? 'Lưu khách hàng' : 'Thêm vào DB') }}
+            <span class="pa3-toolbar-sep cust-dt-only-btn" aria-hidden="true"></span>
+            <button v-if="showSaveToDBBtn" type="button" class="pa3-subtle-btn is-emerald-hover cust-dt-only-btn" @click="saveCustomerToDB(false)" :disabled="savingCustomer">
+              <i class="ri-database-2-line"></i>
+              <span>{{ savingCustomer ? 'Đang lưu...' : (isCustomerInDB ? 'Lưu vào DB' : 'Thêm vào DB') }}</span>
             </button>
-            <button type="button" class="cust-dt-only-btn" @click="resetCustomer" style="padding: 7px 12px; border-radius: 7px; font-size: 11px; font-weight: 800; text-transform: uppercase; background: #ef4444; color: #ffffff; border: none; cursor: pointer; white-space: nowrap; width: fit-content; flex-shrink: 0; line-height: 1; box-shadow: 0 2px 6px rgba(239,68,68,0.3); margin: 0;">
-              Reset
+            <button type="button" class="pa3-subtle-btn is-rose-hover cust-dt-only-btn" @click="resetCustomer" title="Xóa trắng thông tin khách hàng">
+              <i class="ri-restart-line"></i>
+              <span>Reset</span>
             </button>
           </div>
         </div>
 
-        <div class="save-modal-body-scroll" style="padding: 20px 32px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 18px;">
-          <div class="save-modal-top-grid" style="display: grid; grid-template-columns: 1fr 1.15fr; gap: 20px; align-items: stretch; flex: 1;">
-            <!-- LEFT COLUMN: NGƯỜI LIÊN HỆ CHÍNH + KHÁCH HÀNG PHỤ -->
-            <div style="display: flex; flex-direction: column; gap: 16px; height: 100%;">
-              <!-- 1. NGƯỜI LIÊN HỆ CHÍNH -->
-              <div class="cust-group-box cust-group-main" style="background: rgba(16,185,129,0.04); border: 1px solid rgba(16,185,129,0.14); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; flex: 1;">
-                <div style="font-size: 12px; text-transform: uppercase; font-weight: 800; color: #10b981; letter-spacing: 0.8px;">THÔNG TIN NGƯỜI LIÊN HỆ CHÍNH</div>
-                <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Mã KH</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="maKHInput" placeholder="Tự động tạo hoặc nhập Mã KH" @change="fillCustomerByMa(maKHInput)" @blur="onBlurMaKH" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ma_kh')">Chọn</button>
-                    </div>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên người liên hệ</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="tenKHInput" placeholder="Tên người liên hệ" @change="fillCustomerByTen(tenKHInput)" @blur="onBlurTenKH" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ten_kh')">Chọn</button>
-                    </div>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT cá nhân</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_ca_nhan" placeholder="Số điện thoại liên hệ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email cá nhân</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_ca_nhan" placeholder="Email cá nhân" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-                <div style="display: flex; flex-direction: column; gap: 5px;">
-                  <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Ghi chú khách hàng</label>
-                  <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Ghi_chu" placeholder="Ghi chú thêm về khách hàng..." style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                </div>
+        <!-- BODY 2 CỘT SẠCH KHÔNG KHUNG MÀU (100% MONOCHROME FINTECH) -->
+        <div class="save-modal-body-scroll pa3-cust-body">
+          <div class="pa3-cust-grid-2col">
+            <!-- CỘT TRÁI: NGƯỜI LIÊN HỆ CHÍNH + ACCORDION KH PHỤ + CÔNG NỢ -->
+            <div class="modal-group pa3-panel cust-group-main pa3-cust-col">
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-user-3-line pa3-head-icon-muted"></i>
+                  <span>Người liên hệ chính</span>
+                </h4>
               </div>
 
-              <!-- NÚT MỞ RỘNG MỤC PHỤ TRÊN MOBILE -->
-              <button
-                type="button"
-                class="mobile-cust-accordion-btn"
-                @click="showMobileCustSubSection = !showMobileCustSubSection"
-              >
-                <span>Khách hàng phụ &amp; Đơn hàng PO (Tiếng Anh)</span>
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: showMobileCustSubSection ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-
-              <!-- 2. KHÁCH HÀNG PHỤ (NGƯỜI NHẬN HÀNG) -->
-              <div class="cust-group-box cust-group-sub cust-collapsible-sub" :class="{ 'is-mobile-open': showMobileCustSubSection }" style="background: rgba(148,163,184,0.04); border: 1px solid rgba(148,163,184,0.14); border-radius: 10px; padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-                <div class="cust-group-title-sub" style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #ffffff; letter-spacing: 0.8px;">KHÁCH HÀNG PHỤ (NGƯỜI NHẬN HÀNG)</div>
-                <div style="display: grid; grid-template-columns: 1.1fr 0.9fr 1.2fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên KH phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Ten_khach_hang_phu" placeholder="Tên người nhận phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_ca_nhan_phu" placeholder="SĐT phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email phụ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_ca_nhan_phu" placeholder="Email phụ" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- RIGHT COLUMN: THÔNG TIN CÔNG TY + PO TIẾNG ANH -->
-            <div style="display: flex; flex-direction: column; gap: 16px; height: 100%;">
-              <!-- 1. THÔNG TIN CÔNG TY & THUẾ -->
-              <div class="cust-group-box cust-group-company" style="background: rgba(56,189,248,0.04); border: 1px solid rgba(56,189,248,0.14); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; flex: 1;">
-                <div style="font-size: 12px; text-transform: uppercase; font-weight: 800; color: #0284c7; letter-spacing: 0.8px;">THÔNG TIN CÔNG TY &amp; PHÁP LÝ</div>
-                <div style="display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Tên công ty</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="khach.Ten_cong_ty" placeholder="Tên công ty đầy đủ" @change="fillCustomerByCongTy(khach.Ten_cong_ty)" @blur="onBlurCongTy" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('ten_cong_ty')">Chọn</button>
-                    </div>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Mã số thuế (MST)</label>
-                    <div class="input-with-picker">
-                      <textarea rows="1" class="m-wrap-input has-right-picker" v-auto-grow @keydown.enter.prevent v-model="khach.MST" @change="onMSTChange" placeholder="Mã số thuế" style="width: 100%; padding: 10px 60px 10px 12px; border-radius: 8px; font-size: 13px; margin: 0;"></textarea>
-                      <button type="button" class="inline-picker-btn" @click="openCustomerPicker('mst')">Chọn</button>
-                    </div>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 2.2fr 1fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Địa chỉ xuất hóa đơn</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Dia_chi_cong_ty" placeholder="Địa chỉ trụ sở / xuất hóa đơn" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Website</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Website_cong_ty" placeholder="Website công ty" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-                <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">SĐT công ty</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_dien_thoai_cong_ty" placeholder="SĐT bàn / công ty" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Email công ty / nhận HĐ</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Email_cong_ty" placeholder="Email nhận hóa đơn" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Ngành nghề kinh doanh</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.Nganh_nghe_cong_ty" placeholder="Ngành nghề chính" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 2. THÔNG TIN GIAO DỊCH PO / TIẾNG ANH -->
-              <div class="cust-group-box cust-group-sub cust-collapsible-sub" :class="{ 'is-mobile-open': showMobileCustSubSection }" style="background: rgba(148,163,184,0.04); border: 1px solid rgba(148,163,184,0.14); border-radius: 10px; padding: 18px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px;">
-                <div class="cust-group-title-sub" style="font-size: 11px; text-transform: uppercase; font-weight: 800; color: #ffffff; letter-spacing: 0.8px;">THÔNG TIN ĐƠN HÀNG PO / TIẾNG ANH (COMPANY • ADDRESS • TEL • FAX)</div>
-                <div style="display: grid; grid-template-columns: 1.5fr 0.8fr 0.8fr 1.8fr; gap: 12px;">
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">COMPANY</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.COMPANY" placeholder="Tên công ty trên PO" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">TEL</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.TEL" placeholder="TEL" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">Fax</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.So_fax_cong_ty" placeholder="Số Fax" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                  <div style="display: flex; flex-direction: column; gap: 5px;">
-                    <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 600;">ADDRESS</label>
-                    <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="khach.ADDRESS" placeholder="Địa chỉ Tiếng Anh trên PO" style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- NÚT MỞ RỘNG CÔNG NỢ & GHI CHÚ HỢP ĐỒNG TRÊN MOBILE -->
-          <button
-            type="button"
-            class="mobile-cust-accordion-btn"
-            @click="showMobileCustDebtSection = !showMobileCustDebtSection"
-          >
-            <span>Công nợ KH ({{ formatVND(getCustomerDebtSummary(khach).congNo) || '0' }} đ) &amp; Ghi chú HĐ</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: showMobileCustDebtSection ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }">
-              <polyline points="6 9 12 15 18 9"></polyline>
-            </svg>
-          </button>
-
-          <!-- BOTTOM FULL-WIDTH: CÔNG NỢ + CONTENT OF CONTRACT / PO -->
-          <div class="save-modal-bottom-grid cust-collapsible-debt" :class="{ 'is-mobile-open': showMobileCustDebtSection }" style="display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: stretch;">
-            <!-- CÔNG NỢ & TIẾN ĐỘ TRẢ NỢ -->
-            <div data-guide="cust-debt-overview" class="cust-group-box cust-debt-box" style="padding: 16px 22px; background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.28); border-radius: 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
-                <div>
-                  <div style="font-size: 11px; font-weight: 800; text-transform: uppercase; color: #0284c7; letter-spacing: 0.6px; margin-bottom: 3px;">Công Nợ Hiện Tại Của Khách Hàng</div>
+              <div class="pa3-cust-col-scroll">
+                <!-- HERO: TÊN NGƯỜI LIÊN HỆ -->
+                <div class="pa3-identity-block">
                   <div
-                    style="font-size: 20px; font-weight: 900;"
-                    :style="{ color: getCustomerDebtSummary(khach).congNo > 0 ? '#ef4444' : '#10b981' }"
+                    class="pa3-hero-field"
+                    :class="{ 'is-editing': isCustFieldEditing('tenKHInput') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="tenKHInput"
+                    @click="!isCustFieldEditing('tenKHInput') && startCustInlineEdit('tenKHInput')"
                   >
-                    {{ formatVND(getCustomerDebtSummary(khach).congNo) || '0' }} đ
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên người liên hệ</span>
+                      <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('ten_kh')">Chọn từ DB</button>
+                    </div>
+                    <template v-if="isCustFieldEditing('tenKHInput')">
+                      <textarea
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="tenKHInput"
+                        placeholder="Nhập hoặc chọn tên người liên hệ..."
+                        @change="fillCustomerByTen(tenKHInput)"
+                        @keydown.enter.prevent="stopCustInlineEdit('tenKHInput'); onBlurTenKH()"
+                        @keydown.esc.prevent="stopCustInlineEdit('tenKHInput')"
+                        @blur="scheduleCustInlineBlur('tenKHInput', onBlurTenKH)"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !tenKHInput }">
+                      <span>{{ tenKHInput || 'Chưa chọn người liên hệ — chạm để nhập...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  @click="openCustomerDebtModal(khach)"
-                  style="background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(56, 189, 248, 0.22)); color: #0284c7; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 8px; padding: 9px 14px; font-size: 12px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; width: fit-content; transition: all 0.2s;"
-                  class="cust-debt-btn"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-                  <span>Xem Tiến Độ Trả Nợ &amp; Lịch Sử TT ({{ getCustomerPaymentHistoryCount(khach) }})</span>
-                </button>
-              </div>
-              <div>
-                <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; flex-wrap: wrap; gap: 6px;">
-                  <span>Đã thanh toán: <strong style="color: #10b981;">{{ formatVND(getCustomerDebtSummary(khach).daThanhToan) || '0' }} đ</strong></span>
-                  <span>Tổng phải thu ({{ getCustomerDebtSummary(khach).poCount }} PO): <strong style="color: #0284c7;">{{ formatVND(getCustomerDebtSummary(khach).tongSauVat) || '0' }} đ</strong> ({{ getCustomerDebtSummary(khach).progressPct }}%)</span>
-                </div>
-                <div style="width: 100%; height: 8px; background: rgba(148, 163, 184, 0.25); border-radius: 999px; overflow: hidden;">
+
+                <!-- PROPERTY LIST KHÔNG KHUNG -->
+                <div class="pa3-prop-list">
+                  <div class="pa3-prop-grid-2">
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_ca_nhan') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="So_dien_thoai_ca_nhan"
+                      @click="!isCustFieldEditing('So_dien_thoai_ca_nhan') && startCustInlineEdit('So_dien_thoai_ca_nhan')"
+                    >
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">SĐT cá nhân</span>
+                      </div>
+                      <template v-if="isCustFieldEditing('So_dien_thoai_ca_nhan')">
+                        <textarea
+                          rows="1"
+                          class="m-wrap-input pa3-inline-textarea is-mono"
+                          v-auto-grow
+                          v-model="khach.So_dien_thoai_ca_nhan"
+                          placeholder="Số điện thoại liên hệ"
+                          @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan')"
+                          @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan')"
+                          @blur="scheduleCustInlineBlur('So_dien_thoai_ca_nhan')"
+                        ></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_ca_nhan }">
+                        {{ khach.So_dien_thoai_ca_nhan || '—' }}
+                      </div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('Email_ca_nhan') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="Email_ca_nhan"
+                      @click="!isCustFieldEditing('Email_ca_nhan') && startCustInlineEdit('Email_ca_nhan')"
+                    >
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">Email cá nhân</span>
+                      </div>
+                      <template v-if="isCustFieldEditing('Email_ca_nhan')">
+                        <textarea
+                          rows="1"
+                          class="m-wrap-input pa3-inline-textarea"
+                          v-auto-grow
+                          v-model="khach.Email_ca_nhan"
+                          placeholder="Email cá nhân"
+                          @keydown.enter.prevent="stopCustInlineEdit('Email_ca_nhan')"
+                          @keydown.esc.prevent="stopCustInlineEdit('Email_ca_nhan')"
+                          @blur="scheduleCustInlineBlur('Email_ca_nhan')"
+                        ></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_ca_nhan }">
+                        {{ khach.Email_ca_nhan || '—' }}
+                      </div>
+                    </div>
+                  </div>
+
                   <div
-                    :style="{
-                      width: getCustomerDebtSummary(khach).progressPct + '%',
-                      height: '100%',
-                      background: getCustomerDebtSummary(khach).congNo <= 0 ? '#10b981' : 'linear-gradient(90deg, #38bdf8, #10b981)',
-                      borderRadius: '999px',
-                      transition: 'width 0.3s ease'
-                    }"
+                    class="pa3-prop-row is-note-row"
+                    :class="{ 'is-editing': isCustFieldEditing('Ghi_chu') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="Ghi_chu"
+                    @click="!isCustFieldEditing('Ghi_chu') && startCustInlineEdit('Ghi_chu')"
+                  >
+                    <span class="pa3-prop-label">Ghi chú KH</span>
+                    <div class="pa3-prop-val-cell">
+                      <template v-if="isCustFieldEditing('Ghi_chu')">
+                        <textarea
+                          rows="2"
+                          class="pa3-inline-note-textarea"
+                          v-model="khach.Ghi_chu"
+                          placeholder="Ghi chú thêm về khách hàng..."
+                          @keydown.esc.prevent="stopCustInlineEdit('Ghi_chu')"
+                          @blur="scheduleCustInlineBlur('Ghi_chu')"
+                        ></textarea>
+                      </template>
+                      <span v-else class="pa3-prop-text is-multiline" :class="{ 'is-empty': !khach.Ghi_chu }">
+                        {{ khach.Ghi_chu || 'Chạm để thêm ghi chú khách hàng...' }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION: KHÁCH HÀNG PHỤ (NGƯỜI NHẬN HÀNG) -->
+                <div class="pa3-acc-card" :class="{ 'is-open': custAcc.sub }">
+                  <div class="pa3-acc-head" @click="custAcc.sub = !custAcc.sub">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Khách hàng phụ (Người nhận hàng)</span>
+                    </div>
+                    <span class="pa3-acc-count-pill" v-if="getPa3CustSubSummary(khach)">Đã nhập</span>
+                  </div>
+                  <div v-if="!custAcc.sub" class="pa3-acc-preview" @click="custAcc.sub = true">
+                    {{ getPa3CustSubSummary(khach) || 'Chưa thiết lập (Tên KH phụ, SĐT phụ, Email phụ)' }}
+                  </div>
+                  <div v-else class="pa3-acc-body">
+                    <div class="pa3-prop-grid-3">
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('Ten_khach_hang_phu') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="Ten_khach_hang_phu"
+                        @click="!isCustFieldEditing('Ten_khach_hang_phu') && startCustInlineEdit('Ten_khach_hang_phu')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Tên KH phụ</span></div>
+                        <template v-if="isCustFieldEditing('Ten_khach_hang_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Ten_khach_hang_phu" placeholder="Tên người nhận phụ" @keydown.enter.prevent="stopCustInlineEdit('Ten_khach_hang_phu')" @keydown.esc.prevent="stopCustInlineEdit('Ten_khach_hang_phu')" @blur="scheduleCustInlineBlur('Ten_khach_hang_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Ten_khach_hang_phu }">{{ khach.Ten_khach_hang_phu || '—' }}</div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_ca_nhan_phu') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="So_dien_thoai_ca_nhan_phu"
+                        @click="!isCustFieldEditing('So_dien_thoai_ca_nhan_phu') && startCustInlineEdit('So_dien_thoai_ca_nhan_phu')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">SĐT phụ</span></div>
+                        <template v-if="isCustFieldEditing('So_dien_thoai_ca_nhan_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_dien_thoai_ca_nhan_phu" placeholder="SĐT phụ" @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan_phu')" @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_ca_nhan_phu')" @blur="scheduleCustInlineBlur('So_dien_thoai_ca_nhan_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_ca_nhan_phu }">{{ khach.So_dien_thoai_ca_nhan_phu || '—' }}</div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('Email_ca_nhan_phu') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="Email_ca_nhan_phu"
+                        @click="!isCustFieldEditing('Email_ca_nhan_phu') && startCustInlineEdit('Email_ca_nhan_phu')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Email phụ</span></div>
+                        <template v-if="isCustFieldEditing('Email_ca_nhan_phu')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Email_ca_nhan_phu" placeholder="Email phụ" @keydown.enter.prevent="stopCustInlineEdit('Email_ca_nhan_phu')" @keydown.esc.prevent="stopCustInlineEdit('Email_ca_nhan_phu')" @blur="scheduleCustInlineBlur('Email_ca_nhan_phu')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_ca_nhan_phu }">{{ khach.Email_ca_nhan_phu || '—' }}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- CÔNG NỢ HIỆN TẠI (MONOCHROME FINTECH CARD GỌN ĐÁY CỘT TRÁI) -->
+              <div data-guide="cust-debt-overview" class="pa3-cust-debt-card">
+                <div class="pa3-cust-debt-top">
+                  <div class="pa3-cust-debt-kpi">
+                    <span class="pa3-micro-label">Công nợ hiện tại</span>
+                    <strong
+                      class="pa3-cust-debt-amount"
+                      :class="getCustomerDebtSummary(khach).congNo > 0 ? 'is-rose' : (getCustomerDebtSummary(khach).poCount > 0 ? 'is-emerald' : 'is-neutral')"
+                    >
+                      {{ formatVND(getCustomerDebtSummary(khach).congNo) || '0' }}<small>₫</small>
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    class="pa3-subtle-btn is-blue-hover cust-debt-btn"
+                    @click="openCustomerDebtModal(khach)"
+                  >
+                    <i class="ri-bank-card-line"></i>
+                    <span>Tiến độ &amp; Lịch sử TT ({{ getCustomerPaymentHistoryCount(khach) }})</span>
+                  </button>
+                </div>
+                <div class="pa3-cust-debt-meta">
+                  <span>Đã thanh toán: <b>{{ formatVND(getCustomerDebtSummary(khach).daThanhToan) || '0' }} ₫</b></span>
+                  <span>Tổng phải thu ({{ getCustomerDebtSummary(khach).poCount }} PO): <b>{{ formatVND(getCustomerDebtSummary(khach).tongSauVat) || '0' }} ₫</b><template v-if="getCustomerDebtSummary(khach).poCount > 0"> ({{ getCustomerDebtSummary(khach).progressPct }}%)</template></span>
+                </div>
+                <div class="pa3-cust-debt-bar">
+                  <div
+                    class="pa3-cust-debt-bar-fill"
+                    :class="{ 'is-empty-po': getCustomerDebtSummary(khach).poCount <= 0, 'has-debt': getCustomerDebtSummary(khach).congNo > 0 }"
+                    :style="{ width: (getCustomerDebtSummary(khach).poCount > 0 ? getCustomerDebtSummary(khach).progressPct : 0) + '%' }"
                   ></div>
                 </div>
               </div>
             </div>
 
-            <!-- CONTENT OF CONTRACT / PO, GHI CHÚ HỢP ĐỒNG & TÊN FILE XUẤT -->
-            <div class="cust-group-box cust-group-sub" style="background: rgba(148,163,184,0.04); border: 1px solid rgba(148,163,184,0.14); border-radius: 10px; padding: 16px 22px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;">
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                <div style="display: flex; flex-direction: column; gap: 5px;">
-                  <label style="font-size: 10px; text-transform: uppercase; color: #d97706; font-weight: 700;">Content of Contract / PO (tùy chọn)</label>
-                  <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="contentOfContractPO" placeholder="Nhập nội dung Contract/PO (nếu có)..." style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
+            <!-- CỘT PHẢI: THÔNG TIN CÔNG TY & PHÁP LÝ + ACCORDION PO TIẾNG ANH + HỢP ĐỒNG & FILE XUẤT -->
+            <div class="modal-group pa3-panel pa3-cust-col">
+              <div class="pa3-panel-head">
+                <h4 class="modal-group-title pa3-panel-title">
+                  <i class="ri-building-2-line pa3-head-icon-muted"></i>
+                  <span>Thông tin Công ty &amp; Pháp lý</span>
+                </h4>
+              </div>
+
+              <div class="pa3-cust-col-scroll">
+                <!-- HERO: TÊN CÔNG TY -->
+                <div class="pa3-identity-block">
+                  <div
+                    class="pa3-hero-field"
+                    :class="{ 'is-editing': isCustFieldEditing('Ten_cong_ty') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="Ten_cong_ty"
+                    @click="!isCustFieldEditing('Ten_cong_ty') && startCustInlineEdit('Ten_cong_ty')"
+                  >
+                    <div class="pa3-field-micro-head">
+                      <span class="pa3-micro-label">Tên công ty</span>
+                      <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('ten_cong_ty')">Chọn từ DB</button>
+                    </div>
+                    <template v-if="isCustFieldEditing('Ten_cong_ty')">
+                      <textarea
+                        rows="1"
+                        class="m-wrap-input pa3-inline-textarea is-title"
+                        v-auto-grow
+                        v-model="khach.Ten_cong_ty"
+                        placeholder="Nhập hoặc chọn tên công ty đầy đủ..."
+                        @change="fillCustomerByCongTy(khach.Ten_cong_ty)"
+                        @keydown.enter.prevent="stopCustInlineEdit('Ten_cong_ty'); onBlurCongTy()"
+                        @keydown.esc.prevent="stopCustInlineEdit('Ten_cong_ty')"
+                        @blur="scheduleCustInlineBlur('Ten_cong_ty', onBlurCongTy)"
+                      ></textarea>
+                    </template>
+                    <div v-else class="pa3-hero-title-view" :class="{ 'is-empty': !khach.Ten_cong_ty }">
+                      <span>{{ khach.Ten_cong_ty || 'Chưa chọn công ty — chạm để nhập...' }}</span>
+                      <i class="ri-pencil-line pa3-edit-cue"></i>
+                    </div>
+                  </div>
                 </div>
-                <div style="display: flex; flex-direction: column; gap: 5px;">
-                  <label style="font-size: 10px; text-transform: uppercase; color: #ffffff; font-weight: 700;">Ghi chú hợp đồng</label>
-                  <textarea rows="1" class="m-wrap-input" v-auto-grow @keydown.enter.prevent v-model="ghiChuHopDong" placeholder="Nhập ghi chú hợp đồng (nếu có)..." style="padding: 10px 12px; border-radius: 8px; font-size: 13px;"></textarea>
+
+                <!-- PROPERTY LIST KHÔNG KHUNG -->
+                <div class="pa3-prop-list">
+                  <div class="pa3-prop-grid-2">
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('MST') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="MST"
+                      @click="!isCustFieldEditing('MST') && startCustInlineEdit('MST')"
+                    >
+                      <div class="pa3-prop-cell-head">
+                        <span class="pa3-prop-label">Mã số thuế (MST)</span>
+                        <button type="button" class="pa3-hover-picker-btn is-always-visible" @mousedown.prevent @click.stop="openCustomerPicker('mst')">Chọn</button>
+                      </div>
+                      <template v-if="isCustFieldEditing('MST')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.MST" @change="onMSTChange" placeholder="Mã số thuế" @keydown.enter.prevent="stopCustInlineEdit('MST')" @keydown.esc.prevent="stopCustInlineEdit('MST')" @blur="scheduleCustInlineBlur('MST')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.MST }">{{ khach.MST || '—' }}</div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('Website_cong_ty') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="Website_cong_ty"
+                      @click="!isCustFieldEditing('Website_cong_ty') && startCustInlineEdit('Website_cong_ty')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Website</span></div>
+                      <template v-if="isCustFieldEditing('Website_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Website_cong_ty" placeholder="Website công ty" @keydown.enter.prevent="stopCustInlineEdit('Website_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Website_cong_ty')" @blur="scheduleCustInlineBlur('Website_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Website_cong_ty }">{{ khach.Website_cong_ty || '—' }}</div>
+                    </div>
+                  </div>
+
+                  <div
+                    class="pa3-prop-row"
+                    :class="{ 'is-editing': isCustFieldEditing('Dia_chi_cong_ty') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="Dia_chi_cong_ty"
+                    @click="!isCustFieldEditing('Dia_chi_cong_ty') && startCustInlineEdit('Dia_chi_cong_ty')"
+                  >
+                    <span class="pa3-prop-label">Địa chỉ HĐ</span>
+                    <div class="pa3-prop-val-cell">
+                      <template v-if="isCustFieldEditing('Dia_chi_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Dia_chi_cong_ty" placeholder="Địa chỉ trụ sở / xuất hóa đơn" @keydown.enter.prevent="stopCustInlineEdit('Dia_chi_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Dia_chi_cong_ty')" @blur="scheduleCustInlineBlur('Dia_chi_cong_ty')"></textarea>
+                      </template>
+                      <span v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Dia_chi_cong_ty }">{{ khach.Dia_chi_cong_ty || 'Chạm để nhập địa chỉ xuất hóa đơn...' }}</span>
+                    </div>
+                  </div>
+
+                  <div class="pa3-prop-grid-3">
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('So_dien_thoai_cong_ty') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="So_dien_thoai_cong_ty"
+                      @click="!isCustFieldEditing('So_dien_thoai_cong_ty') && startCustInlineEdit('So_dien_thoai_cong_ty')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">SĐT công ty</span></div>
+                      <template v-if="isCustFieldEditing('So_dien_thoai_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_dien_thoai_cong_ty" placeholder="SĐT bàn / công ty" @keydown.enter.prevent="stopCustInlineEdit('So_dien_thoai_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('So_dien_thoai_cong_ty')" @blur="scheduleCustInlineBlur('So_dien_thoai_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_dien_thoai_cong_ty }">{{ khach.So_dien_thoai_cong_ty || '—' }}</div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('Email_cong_ty') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="Email_cong_ty"
+                      @click="!isCustFieldEditing('Email_cong_ty') && startCustInlineEdit('Email_cong_ty')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Email nhận HĐ</span></div>
+                      <template v-if="isCustFieldEditing('Email_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Email_cong_ty" placeholder="Email nhận hóa đơn" @keydown.enter.prevent="stopCustInlineEdit('Email_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Email_cong_ty')" @blur="scheduleCustInlineBlur('Email_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Email_cong_ty }">{{ khach.Email_cong_ty || '—' }}</div>
+                    </div>
+
+                    <div
+                      class="pa3-prop-cell"
+                      :class="{ 'is-editing': isCustFieldEditing('Nganh_nghe_cong_ty') }"
+                      data-pa3-scope="cust"
+                      data-pa3-field="Nganh_nghe_cong_ty"
+                      @click="!isCustFieldEditing('Nganh_nghe_cong_ty') && startCustInlineEdit('Nganh_nghe_cong_ty')"
+                    >
+                      <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Ngành nghề</span></div>
+                      <template v-if="isCustFieldEditing('Nganh_nghe_cong_ty')">
+                        <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.Nganh_nghe_cong_ty" placeholder="Ngành nghề chính" @keydown.enter.prevent="stopCustInlineEdit('Nganh_nghe_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('Nganh_nghe_cong_ty')" @blur="scheduleCustInlineBlur('Nganh_nghe_cong_ty')"></textarea>
+                      </template>
+                      <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.Nganh_nghe_cong_ty }">{{ khach.Nganh_nghe_cong_ty || '—' }}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- ACCORDION: THÔNG TIN ĐƠN HÀNG PO / TIẾNG ANH -->
+                <div class="pa3-acc-card" :class="{ 'is-open': custAcc.po }">
+                  <div class="pa3-acc-head" @click="custAcc.po = !custAcc.po">
+                    <div class="pa3-acc-head-left">
+                      <i class="ri-arrow-right-s-line pa3-acc-arrow"></i>
+                      <span class="pa3-acc-title">Thông tin đơn hàng PO / Tiếng Anh</span>
+                    </div>
+                    <span class="pa3-acc-count-pill" v-if="getPa3CustPoSummary(khach)">Đã nhập</span>
+                  </div>
+                  <div v-if="!custAcc.po" class="pa3-acc-preview" @click="custAcc.po = true">
+                    {{ getPa3CustPoSummary(khach) || 'Chưa thiết lập (COMPANY, TEL, Fax, ADDRESS)' }}
+                  </div>
+                  <div v-else class="pa3-acc-body">
+                    <div class="pa3-prop-grid-2">
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('COMPANY') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="COMPANY"
+                        @click="!isCustFieldEditing('COMPANY') && startCustInlineEdit('COMPANY')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">COMPANY</span></div>
+                        <template v-if="isCustFieldEditing('COMPANY')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.COMPANY" placeholder="Tên công ty trên PO" @keydown.enter.prevent="stopCustInlineEdit('COMPANY')" @keydown.esc.prevent="stopCustInlineEdit('COMPANY')" @blur="scheduleCustInlineBlur('COMPANY')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.COMPANY }">{{ khach.COMPANY || '—' }}</div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('ADDRESS') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="ADDRESS"
+                        @click="!isCustFieldEditing('ADDRESS') && startCustInlineEdit('ADDRESS')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">ADDRESS</span></div>
+                        <template v-if="isCustFieldEditing('ADDRESS')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="khach.ADDRESS" placeholder="Địa chỉ Tiếng Anh trên PO" @keydown.enter.prevent="stopCustInlineEdit('ADDRESS')" @keydown.esc.prevent="stopCustInlineEdit('ADDRESS')" @blur="scheduleCustInlineBlur('ADDRESS')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text" :class="{ 'is-empty': !khach.ADDRESS }">{{ khach.ADDRESS || '—' }}</div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('TEL') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="TEL"
+                        @click="!isCustFieldEditing('TEL') && startCustInlineEdit('TEL')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">TEL</span></div>
+                        <template v-if="isCustFieldEditing('TEL')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.TEL" placeholder="TEL" @keydown.enter.prevent="stopCustInlineEdit('TEL')" @keydown.esc.prevent="stopCustInlineEdit('TEL')" @blur="scheduleCustInlineBlur('TEL')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.TEL }">{{ khach.TEL || '—' }}</div>
+                      </div>
+
+                      <div
+                        class="pa3-prop-cell"
+                        :class="{ 'is-editing': isCustFieldEditing('So_fax_cong_ty') }"
+                        data-pa3-scope="cust"
+                        data-pa3-field="So_fax_cong_ty"
+                        @click="!isCustFieldEditing('So_fax_cong_ty') && startCustInlineEdit('So_fax_cong_ty')"
+                      >
+                        <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Fax</span></div>
+                        <template v-if="isCustFieldEditing('So_fax_cong_ty')">
+                          <textarea rows="1" class="m-wrap-input pa3-inline-textarea is-mono" v-auto-grow v-model="khach.So_fax_cong_ty" placeholder="Số Fax" @keydown.enter.prevent="stopCustInlineEdit('So_fax_cong_ty')" @keydown.esc.prevent="stopCustInlineEdit('So_fax_cong_ty')" @blur="scheduleCustInlineBlur('So_fax_cong_ty')"></textarea>
+                        </template>
+                        <div v-else class="pa3-prop-text is-mono" :class="{ 'is-empty': !khach.So_fax_cong_ty }">{{ khach.So_fax_cong_ty || '—' }}</div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div style="padding: 10px 12px; border-radius: 8px; background: rgba(16,185,129,0.1); border: 1px dashed rgba(16,185,129,0.45); font-size: 12px;">
-                Tên file xuất: <b style="color: #10b981; word-break: break-all;">{{ exportFileNamePreview }}.xlsx</b>
+
+              <!-- ĐÁY CỘT PHẢI: HỢP ĐỒNG / GHI CHÚ & TÊN FILE XUẤT (MONOCHROME SẠCH) -->
+              <div class="pa3-cust-contract-card">
+                <div class="pa3-prop-grid-2">
+                  <div
+                    class="pa3-prop-cell"
+                    :class="{ 'is-editing': isCustFieldEditing('contentOfContractPO') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="contentOfContractPO"
+                    @click="!isCustFieldEditing('contentOfContractPO') && startCustInlineEdit('contentOfContractPO')"
+                  >
+                    <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Content of Contract / PO</span></div>
+                    <template v-if="isCustFieldEditing('contentOfContractPO')">
+                      <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="contentOfContractPO" placeholder="Nội dung Contract/PO (nếu có)..." @keydown.enter.prevent="stopCustInlineEdit('contentOfContractPO')" @keydown.esc.prevent="stopCustInlineEdit('contentOfContractPO')" @blur="scheduleCustInlineBlur('contentOfContractPO')"></textarea>
+                    </template>
+                    <div v-else class="pa3-prop-text" :class="{ 'is-empty': !contentOfContractPO }">{{ contentOfContractPO || 'Chạm để nhập (tùy chọn)...' }}</div>
+                  </div>
+
+                  <div
+                    class="pa3-prop-cell"
+                    :class="{ 'is-editing': isCustFieldEditing('ghiChuHopDong') }"
+                    data-pa3-scope="cust"
+                    data-pa3-field="ghiChuHopDong"
+                    @click="!isCustFieldEditing('ghiChuHopDong') && startCustInlineEdit('ghiChuHopDong')"
+                  >
+                    <div class="pa3-prop-cell-head"><span class="pa3-prop-label">Ghi chú hợp đồng</span></div>
+                    <template v-if="isCustFieldEditing('ghiChuHopDong')">
+                      <textarea rows="1" class="m-wrap-input pa3-inline-textarea" v-auto-grow v-model="ghiChuHopDong" placeholder="Ghi chú hợp đồng (nếu có)..." @keydown.enter.prevent="stopCustInlineEdit('ghiChuHopDong')" @keydown.esc.prevent="stopCustInlineEdit('ghiChuHopDong')" @blur="scheduleCustInlineBlur('ghiChuHopDong')"></textarea>
+                    </template>
+                    <div v-else class="pa3-prop-text" :class="{ 'is-empty': !ghiChuHopDong }">{{ ghiChuHopDong || 'Chạm để thêm ghi chú...' }}</div>
+                  </div>
+                </div>
+                <div class="pa3-export-file-line">
+                  <i class="ri-file-excel-2-line"></i>
+                  <span>Tên file xuất:</span>
+                  <strong>{{ exportFileNamePreview }}.xlsx</strong>
+                </div>
               </div>
             </div>
           </div>
         </div>
-        <!-- ACTIONS -->
-        <div v-if="showExportSaveConfirmModal" class="save-modal-actions cust-modal-footer fullscreen-modal-footer" style="padding: 16px 32px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(15, 23, 42, 0.95); display: grid; grid-template-columns: 1fr 1fr 0.6fr; gap: 12px; flex-shrink: 0; border-radius: 0 !important;">
-          <button @click="handleExportSaveConfirmChoice('temp')" style="padding: 12px 20px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #fff; background: linear-gradient(135deg, #3b82f6, #2563eb); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px; box-shadow: 0 2px 8px rgba(59,130,246,0.25);" onmouseover="this.style.boxShadow='0 4px 16px rgba(59,130,246,0.4)'; this.style.transform='translateY(-1px)'" onmouseout="this.style.boxShadow='0 2px 8px rgba(59,130,246,0.25)'; this.style.transform='translateY(0)'">Lưu tạm & chờ duyệt</button>
-          <button @click="handleExportSaveConfirmChoice('official')" style="padding: 12px 20px; border-radius: 8px; font-weight: 800; font-size: 14px; text-transform: uppercase; color: #fff; background: linear-gradient(135deg, #10b981, #059669); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.5px; box-shadow: 0 2px 8px rgba(16,185,129,0.28);" onmouseover="this.style.boxShadow='0 4px 16px rgba(16,185,129,0.45)'; this.style.transform='translateY(-1px)'" onmouseout="this.style.boxShadow='0 2px 8px rgba(16,185,129,0.28)'; this.style.transform='translateY(0)'">CHỐT DEAL & CẬP NHẬT SALE REPORT</button>
-          <button class="modal-btn-secondary" @click="handleExportSaveConfirmChoice('cancel')" style="padding: 12px 20px; border-radius: 8px; font-weight: 700; font-size: 14px; color: #f8fafc; background: #334155; border: 1px solid rgba(255,255,255,0.15); cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px;">Hủy (Chỉ xuất file)</button>
-        </div>
-        <div v-else class="save-modal-actions save-modal-actions-3btn cust-modal-footer fullscreen-modal-footer" style="padding: 16px 32px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(15, 23, 42, 0.95); display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 12px; flex-shrink: 0; border-radius: 0 !important;">
-          <button class="btn-save-temp" @click="() => { showSaveModal = false; saveContractTemp(false, false, true); }" style="padding: 12px 16px; border-radius: 8px; font-weight: 700; font-size: 13.5px; color: #fff; background: linear-gradient(135deg, #3b82f6, #2563eb); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.3px; box-shadow: 0 2px 8px rgba(59,130,246,0.25); display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-            <i class="lucide-save" style="font-size: 14px;"></i>
+
+        <!-- ACTIONS FOOTER (1 PRIMARY CTA CHÍNH + 2 NÚT PHỤ SẠCH, HẾT CHÓI MẮT) -->
+        <div v-if="showExportSaveConfirmModal" class="save-modal-actions cust-modal-footer fullscreen-modal-footer pa3-cust-footer">
+          <button type="button" class="modal-btn-secondary pa3-footer-btn is-muted" @click="handleExportSaveConfirmChoice('cancel')">
+            Hủy (Chỉ xuất file)
+          </button>
+          <button type="button" class="pa3-footer-btn is-outline-blue" @click="handleExportSaveConfirmChoice('temp')">
+            <i class="lucide-save"></i>
             <span>Lưu tạm &amp; chờ duyệt</span>
           </button>
-          <button class="btn-save-deal" @click="() => { showSaveModal = false; saveContractOfficialAndSaleReport(false, false, true); }" style="padding: 12px 16px; border-radius: 8px; font-weight: 800; font-size: 13.5px; text-transform: uppercase; color: #fff; background: linear-gradient(135deg, #10b981, #059669); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.4px; box-shadow: 0 2px 8px rgba(16,185,129,0.28); display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-            <i class="lucide-check-circle" style="font-size: 14px;"></i>
-            <span>CHỐT DEAL &amp; SALE REPORT</span>
+          <button type="button" class="pa3-footer-btn is-primary-emerald" @click="handleExportSaveConfirmChoice('official')">
+            <i class="lucide-check-circle"></i>
+            <span>Chốt Deal &amp; Cập nhật Sale Report</span>
           </button>
-          <button class="btn-save-export" @click="() => { showSaveModal = false; showExportInfoModal = true; }" style="padding: 12px 16px; border-radius: 8px; font-weight: 800; font-size: 13.5px; text-transform: uppercase; color: #fff; background: linear-gradient(135deg, #0ea5e9, #0284c7); border: none; cursor: pointer; transition: all 0.25s; letter-spacing: 0.4px; box-shadow: 0 2px 8px rgba(14,165,233,0.28); display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="6 9 6 2 18 2 18 9"></polyline>
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-              <rect x="6" y="14" width="12" height="8"></rect>
-            </svg>
-            <span>XUẤT &amp; IN BÁO GIÁ</span>
+        </div>
+        <div v-else class="save-modal-actions save-modal-actions-3btn cust-modal-footer fullscreen-modal-footer pa3-cust-footer">
+          <button type="button" class="btn-save-temp pa3-footer-btn is-outline-blue" @click="() => { showSaveModal = false; saveContractTemp(false, false, true); }">
+            <i class="lucide-save"></i>
+            <span>Lưu tạm &amp; chờ duyệt</span>
+          </button>
+          <button type="button" class="btn-save-export pa3-footer-btn is-outline-sky" @click="() => { showSaveModal = false; showExportInfoModal = true; }">
+            <i class="ri-printer-line"></i>
+            <span>Xuất &amp; In báo giá</span>
+          </button>
+          <button type="button" class="btn-save-deal pa3-footer-btn is-primary-emerald" @click="() => { showSaveModal = false; saveContractOfficialAndSaleReport(false, false, true); }">
+            <i class="lucide-check-circle"></i>
+            <span>Chốt Deal &amp; Sale Report</span>
           </button>
         </div>
       </div>
@@ -77158,6 +78912,4050 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
   #app .page.baogia-firebase-page .mobile-screen1-cart-bar .m-step-pill.is-next-pulse::before,
   #app .page.baogia-firebase-page .mobile-screen2-action-bar .m-step-pill.is-next-pulse::before {
     opacity: 0 !important;
+  }
+}
+
+/* ==========================================================================
+   PA3: VIEW-FIRST / CLICK-TO-EDIT (NOTION / LINEAR + FINTECH LEDGER)
+   Áp dụng cho Modal Chi tiết hàng (showCardModal) & Chỉnh sửa hàng / Giá (showQuoteEditModal)
+   ========================================================================== */
+
+/* --- Header chuẩn PA3 (PC) --- */
+#app .page.baogia-firebase-page .pa3-modal-card > .pa3-modal-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 11px 22px !important;
+  border-bottom: none !important;
+  border-radius: 0 !important;
+  flex-shrink: 0 !important;
+  position: relative !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-title {
+  color: #ffffff;
+  text-transform: uppercase;
+  font-weight: 900;
+  font-size: 16px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0.45px;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-code-badge {
+  background: rgba(0, 0, 0, 0.22);
+  color: #ffffff;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-sub {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 420px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-hint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn {
+  width: auto !important;
+  min-width: max-content !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  color: #ffffff !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  transition: all 0.16s ease !important;
+  box-shadow: none !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.26) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active {
+  background: #ffffff !important;
+  border-color: #ffffff !important;
+  color: #047857 !important;
+  -webkit-text-fill-color: #047857 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active i,
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active span,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active i,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active span {
+  color: #047857 !important;
+  -webkit-text-fill-color: #047857 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn {
+  position: static !important;
+  transform: none !important;
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(0, 0, 0, 0.18) !important;
+  border: none !important;
+  color: #ffffff !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+  transition: background 0.16s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-close-btn:hover {
+  background: rgba(0, 0, 0, 0.34) !important;
+}
+
+/* --- Layout Grids --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1.45fr 1fr;
+  gap: 18px;
+  padding: 18px 22px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-items: stretch;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 22px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-info-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1.5fr;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+/* --- Clean Panels (Dark Navy default) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .modal-group.pa3-panel {
+  margin: 0 !important;
+  padding: 16px 18px !important;
+  border-radius: 14px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(148, 163, 184, 0.14) !important;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  min-width: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  margin: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-panel-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  color: #f1f5f9 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-panel-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-updated-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Banner Header cho 2 cột Tab Giá --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-banner-head {
+  padding: 12px 18px !important;
+  border-radius: 13px 13px 0 0 !important;
+  margin: -16px -18px 0 -18px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  flex-wrap: wrap !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: #ffffff;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-banner-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.86);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-banner-mode-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* --- Identity Block (Tên hàng & Tên báo giá — View-First) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-identity-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-field,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-field {
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-field:hover,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-field:hover {
+  background: rgba(56, 189, 248, 0.07);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-field.is-editing,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-field.is-editing {
+  background: rgba(15, 23, 42, 0.45);
+  cursor: default;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-field-micro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-micro-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: #94a3b8;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-micro-label.is-amber {
+  color: #fbbf24;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-req {
+  color: #ef4444;
+  font-style: normal;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-title-view {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.42;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-title-view.is-empty {
+  color: #64748b;
+  font-weight: 500;
+  font-style: italic;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-val-view {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #fbbf24;
+  word-break: break-word;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-val-view.is-empty {
+  color: #64748b;
+  font-weight: 400;
+  font-style: italic;
+  font-size: 12px;
+}
+
+/* --- Hover cues (Pencil & Picker) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-edit-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-mini-cue {
+  font-size: 12.5px;
+  color: #38bdf8;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+  flex-shrink: 0;
+  margin-left: 4px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-field:hover .pa3-edit-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-field:hover .pa3-edit-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-box:hover .pa3-edit-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-clickable:hover .pa3-edit-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-item:not(.is-readonly):hover .pa3-mini-cue,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-cell.is-clickable:hover .pa3-mini-cue {
+  opacity: 0.9;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-hover-picker-btn {
+  width: auto !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  margin: 0 !important;
+  padding: 0 7px !important;
+  border-radius: 5px !important;
+  background: rgba(56, 189, 248, 0.14) !important;
+  border: 1px solid rgba(56, 189, 248, 0.34) !important;
+  color: #38bdf8 !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+  opacity: 0;
+  transition: opacity 0.14s ease, background 0.14s ease !important;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-field:hover button.pa3-hover-picker-btn,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row:hover button.pa3-hover-picker-btn,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-cell:hover button.pa3-hover-picker-btn,
+#app .page.baogia-firebase-page .pa3-modal-card .is-editing button.pa3-hover-picker-btn,
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all button.pa3-hover-picker-btn {
+  opacity: 1;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-hover-picker-btn:hover {
+  background: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+/* --- Notion Property List (Zero Boxes) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row.is-note-row {
+  align-items: flex-start;
+  border-bottom: none;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row:hover,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-cell:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row.is-editing,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-cell.is-editing {
+  background: rgba(15, 23, 42, 0.42);
+  cursor: default;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-val-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 10px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  margin: 0 -8px;
+  border-radius: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  cursor: pointer;
+  min-width: 0;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+  line-height: 1.38;
+  word-break: break-word;
+  min-width: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-text.is-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-text.is-empty {
+  color: #475569;
+  font-weight: 400;
+  font-style: italic;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-text.is-multiline {
+  white-space: pre-wrap;
+  font-weight: 500;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* --- Inline Borderless / Minimal Focus Inputs (only shown when active) --- */
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-textarea,
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-note-textarea {
+  width: 100% !important;
+  min-height: 28px !important;
+  padding: 4px 8px !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  background: rgba(15, 23, 42, 0.82) !important;
+  border: 1.5px solid #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14) !important;
+  color: #f8fafc !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  outline: none !important;
+}
+
+/* Trong chế độ "Chỉnh sửa tất cả": ô chưa focus dùng viền mảnh dịu mắt, chỉ hiện focus ring khi bấm vào */
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all textarea.pa3-inline-textarea:not(:focus),
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all textarea.pa3-inline-note-textarea:not(:focus),
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all input.pa3-inline-num-input:not(:focus),
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all input.pa3-inline-mini-text:not(:focus),
+#app .page.baogia-firebase-page .pa3-modal-card.is-pa3-edit-all input.pa3-fx-inline-input:not(:focus) {
+  border-width: 1px !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow: none !important;
+  background: rgba(15, 23, 42, 0.45) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.is-pa3-edit-all textarea.pa3-inline-textarea:not(:focus),
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.is-pa3-edit-all textarea.pa3-inline-note-textarea:not(:focus),
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.is-pa3-edit-all input.pa3-inline-num-input:not(:focus),
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.is-pa3-edit-all input.pa3-inline-mini-text:not(:focus),
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.is-pa3-edit-all input.pa3-fx-inline-input:not(:focus) {
+  border-width: 1px !important;
+  border-color: #dbe4f0 !important;
+  box-shadow: none !important;
+  background: #f8fbff !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-textarea.is-title {
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-textarea.is-amber {
+  color: #fbbf24 !important;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.14) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-textarea.is-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+  font-size: 12.5px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-note-textarea {
+  resize: vertical !important;
+  min-height: 54px !important;
+}
+
+/* --- Technical Details Tabbed Clean Notion Canvas --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-mini-toggle-btn {
+  width: auto !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 9px !important;
+  border-radius: 6px !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #cbd5e1 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: all 0.15s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-mini-toggle-btn:hover {
+  background: rgba(56, 189, 248, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+  color: #38bdf8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-mini-toggle-btn.is-active {
+  background: rgba(16, 185, 129, 0.18) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #34d399 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-tech-tab {
+  width: auto !important;
+  flex: 1 1 0%;
+  height: 30px !important;
+  min-height: 30px !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #94a3b8 !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: all 0.15s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-tech-tab:hover {
+  color: #f1f5f9 !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-tech-tab.active {
+  background: rgba(56, 189, 248, 0.16) !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  color: #f8fafc !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-tech-tab.is-amber-tab.active {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.35) !important;
+  color: #fbbf24 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tab-dot.is-emerald { background: #10b981; }
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tab-dot.is-sky { background: #38bdf8; }
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tab-dot.is-amber { background: #f59e0b; }
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-canvas {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 260px;
+  padding: 16px 18px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+  overflow-y: auto;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-canvas:hover {
+  border-color: rgba(56, 189, 248, 0.36);
+  background: rgba(56, 189, 248, 0.04);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-canvas-edit-pill {
+  position: sticky;
+  top: 0;
+  float: right;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #38bdf8;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-canvas:hover .pa3-canvas-edit-pill {
+  opacity: 1;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-html {
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: #e2e8f0;
+  word-break: break-word;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-empty {
+  height: 100%;
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-empty i {
+  font-size: 24px;
+  opacity: 0.55;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 280px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-split-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-height: 160px;
+}
+
+/* --- File box clean integration --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-file-box {
+  margin-top: auto !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   FINTECH LEDGER (CHI TIẾT HÀNG COL 3 + TAB THÔNG TIN GIÁ)
+   ========================================================================== */
+
+/* --- Hero Price Block (Chi tiết hàng) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-box {
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-box:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-labels {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-read {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-amount {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-amount small {
+  font-size: 14px;
+  font-weight: 700;
+  margin-left: 3px;
+  opacity: 0.82;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-sub-fx {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.88;
+}
+
+/* --- Meta Strip (Tiền tệ • Tỉ giá gọn 1 hàng) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.36);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-item:not(.is-readonly):hover {
+  background: rgba(56, 189, 248, 0.1);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-item.is-readonly {
+  cursor: default;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-currency-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-currency-badge.is-static {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-val small {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-left: 2px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-mini-text {
+  width: 68px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 7px !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  background: rgba(15, 23, 42, 0.85) !important;
+  border: 1.5px solid #38bdf8 !important;
+  color: #f8fafc !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+}
+
+/* --- Ledger List & Rows --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-group {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  padding-bottom: 6px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-group > .pa3-ledger-row {
+  border-bottom: none;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 9px 10px;
+  margin: 0 -10px;
+  border-radius: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row:last-child {
+  border-bottom: none;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-clickable {
+  cursor: pointer;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-clickable:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-featured-emerald {
+  background: rgba(16, 185, 129, 0.07);
+  border-bottom: none;
+  margin-top: 6px;
+  padding: 11px 12px;
+  border-radius: 10px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric {
+  min-height: 58px;
+  padding: 11px 10px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label.is-strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-caption {
+  font-size: 11px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-right.is-calc-right {
+  gap: 12px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-val-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-val.is-lg {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-val small {
+  font-size: 12px;
+  font-weight: 700;
+  margin-left: 2px;
+  opacity: 0.78;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Semantic Colors --- */
+#app .page.baogia-firebase-page .pa3-modal-card .is-emerald { color: #34d399 !important; }
+#app .page.baogia-firebase-page .pa3-modal-card .is-sky { color: #38bdf8 !important; }
+#app .page.baogia-firebase-page .pa3-modal-card .is-amber { color: #fbbf24 !important; }
+#app .page.baogia-firebase-page .pa3-modal-card .is-violet { color: #a78bfa !important; }
+#app .page.baogia-firebase-page .pa3-modal-card .is-rose { color: #f87171 !important; }
+#app .page.baogia-firebase-page .pa3-modal-card .is-muted { color: #94a3b8 !important; }
+
+/* --- Inline Numeric Inputs (Compact, Right-Aligned, Tabular) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-num-input {
+  width: 145px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 8px !important;
+  margin: 0 !important;
+  border-radius: 6px !important;
+  background: rgba(15, 23, 42, 0.88) !important;
+  border: 1.5px solid #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14) !important;
+  color: #f8fafc !important;
+  font-size: 14.5px !important;
+  font-weight: 800 !important;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums !important;
+  outline: none !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-num-input.is-sm {
+  width: 82px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  font-size: 13.5px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-num-input.is-hero-emerald {
+  width: 100% !important;
+  flex: 1;
+  height: 36px !important;
+  min-height: 36px !important;
+  font-size: 19px !important;
+  text-align: left !important;
+  border-color: #10b981 !important;
+  color: #34d399 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-unit {
+  font-size: 13px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+/* --- Secondary Foreign Currency Pill --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.1);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill:hover {
+  background: rgba(56, 189, 248, 0.18);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill em {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-fx-inline-input {
+  width: 72px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 5px !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1.5px solid #38bdf8 !important;
+  color: #f8fafc !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-approx {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 700;
+}
+
+/* --- Inline Off Chip (Card Detail) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-off-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-off-pill:hover {
+  background: rgba(245, 158, 11, 0.22);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-off-pill em {
+  font-style: normal;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-chip-num-input {
+  width: 48px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 4px !important;
+  margin: 0 !important;
+  border-radius: 4px !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid #f59e0b !important;
+  color: #fbbf24 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-align: right !important;
+}
+
+/* --- Flat Markup Sub-Row (Replaces Nested Dashed Box) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-markup-subrow {
+  padding: 2px 0 4px 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-markup-trigger {
+  width: auto !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 9px !important;
+  border-radius: 6px !important;
+  background: rgba(148, 163, 184, 0.08) !important;
+  border: 1px solid transparent !important;
+  color: #94a3b8 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  transition: all 0.14s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-markup-trigger:hover {
+  background: rgba(56, 189, 248, 0.12) !important;
+  color: #38bdf8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-markup-trigger strong {
+  color: #34d399;
+  font-variant-numeric: tabular-nums;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-markup-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.35);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-flat-flow-btn {
+  width: auto !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-markup-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card select.pa3-flat-select {
+  width: auto !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 6px !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  background: rgba(30, 41, 59, 0.9) !important;
+  border: 1px solid rgba(148, 163, 184, 0.25) !important;
+  color: #f8fafc !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card select.pa3-flat-select.is-up { color: #34d399 !important; }
+#app .page.baogia-firebase-page .pa3-modal-card select.pa3-flat-select.is-down { color: #f87171 !important; }
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-flat-num-input {
+  width: 72px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 6px !important;
+  margin: 0 !important;
+  border-radius: 5px !important;
+  background: rgba(15, 23, 42, 0.9) !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  color: #f8fafc !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-markup-close-btn {
+  width: 24px !important;
+  min-width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 5px !important;
+  background: rgba(16, 185, 129, 0.18) !important;
+  border: none !important;
+  color: #34d399 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  cursor: pointer !important;
+}
+
+/* --- Compact Action Buttons Inside Ledger Rows --- */
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-calc-pill-btn {
+  width: auto !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 10px !important;
+  border-radius: 6px !important;
+  background: #8b5cf6 !important;
+  border: none !important;
+  color: #ffffff !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-row-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-row-action-btn {
+  width: auto !important;
+  height: 27px !important;
+  min-height: 27px !important;
+  margin: 0 !important;
+  padding: 0 9px !important;
+  border-radius: 6px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+
+/* --- 2-Col Inline Split Metric Strip (% Off Khách | Thuế VAT) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-metric-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  margin-top: 4px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-metric-row.is-top-strip {
+  border-top: none;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  margin-top: 0;
+  padding-bottom: 6px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-cell:first-child {
+  border-right: 1px solid rgba(148, 163, 184, 0.12);
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-cell:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  color: #94a3b8;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-val-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-val {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: baseline;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-val small {
+  font-size: 12px;
+  margin-left: 2px;
+  opacity: 0.8;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-sub {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Bottom Qty Footer & Live Profit Summary Strip --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-footer-row {
+  margin-top: auto !important;
+  padding-top: 12px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.14) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-profit-summary-strip {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-col.is-right {
+  align-items: flex-end;
+  text-align: right;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  color: #94a3b8;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-val {
+  font-size: 13.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-val.is-primary {
+  color: #f8fafc;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-val small {
+  font-size: 11px;
+  margin-left: 2px;
+  opacity: 0.78;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ps-pct {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 4px;
+  opacity: 0.9;
+}
+
+/* ==========================================================================
+   PA3 LIGHT BLUE ENTERPRISE THEME (.theme-light-blue)
+   ========================================================================== */
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .modal-group.pa3-panel {
+  background: #ffffff !important;
+  border: 1px solid #dbe4f0 !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-panel-head {
+  border-bottom-color: #e6eef8;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-panel-title {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-updated-chip,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-micro-label,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-label,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-meta-lbl,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-split-label,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ps-lbl,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-caption {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-micro-label.is-amber {
+  color: #b45309 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-identity-block,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-row,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-cell,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-group,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-row,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-split-metric-row,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-split-cell:first-child,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qty-footer-row {
+  border-color: #ebf1f8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-title-view,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-text,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-meta-val,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-val,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-label.is-strong,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ps-val.is-primary {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-label {
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-title-view.is-empty,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-sub-val-view.is-empty,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-text.is-empty {
+  color: #94a3b8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-field:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-sub-field:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-row:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-cell:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-row.is-clickable:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-split-cell.is-clickable:hover {
+  background: #f3f7fe !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-field.is-editing,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-sub-field.is-editing,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-row.is-editing,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-cell.is-editing {
+  background: #f8fbff !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tag-pill {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-edit-cue,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-mini-cue {
+  color: #2563eb !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-hover-picker-btn {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-hover-picker-btn:hover {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card textarea.pa3-inline-textarea,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card textarea.pa3-inline-note-textarea,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-inline-num-input,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-inline-mini-text,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-fx-inline-input,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-flat-num-input {
+  background: #ffffff !important;
+  border-color: #2563eb !important;
+  color: #0f172a !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card textarea.pa3-inline-textarea.is-amber {
+  color: #b45309 !important;
+  border-color: #d97706 !important;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-inline-num-input.is-hero-emerald {
+  color: #059669 !important;
+  border-color: #059669 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-meta-strip,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-profit-summary-strip,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-markup-inline-bar {
+  background: #f5f8fd !important;
+  border-color: #e2ebf6 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-currency-badge {
+  background: #dbeafe !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-currency-badge.is-static {
+  background: #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-price-box {
+  background: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-row.is-featured-emerald {
+  background: #ecfdf5 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-emerald { color: #059669 !important; }
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-sky { color: #0284c7 !important; }
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-amber { color: #d97706 !important; }
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-violet { color: #7c3aed !important; }
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-rose { color: #dc2626 !important; }
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .is-muted { color: #64748b !important; }
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-fx-pill {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-fx-pill:hover {
+  background: #dbeafe !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-inline-off-pill {
+  background: #fef3c7 !important;
+  color: #b45309 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-chip-num-input {
+  background: #ffffff !important;
+  color: #b45309 !important;
+  border-color: #d97706 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-markup-trigger {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-markup-trigger:hover {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-markup-trigger strong {
+  color: #059669 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card select.pa3-flat-select {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-tabs {
+  background: #f1f5f9 !important;
+  border-color: #dbe4f0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-tech-tab {
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-tech-tab.active {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-tech-tab.is-amber-tab.active {
+  color: #b45309 !important;
+  border-color: #fcd34d !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-mini-toggle-btn {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-mini-toggle-btn.is-active {
+  background: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #047857 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-canvas {
+  background: #f8fbff !important;
+  border-color: #e2ebf6 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-canvas:hover {
+  border-color: #93c5fd !important;
+  background: #f0f7ff !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-canvas-edit-pill {
+  background: #ffffff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-html {
+  color: #1e293b !important;
+}
+
+/* ==========================================================================
+   PA3 MOBILE ADAPTIVE (<= 1100px): iOS GROUPED LIST + GRAB HEADER EDIT PILL
+   ========================================================================== */
+@media (max-width: 1100px) {
+  #app .page.baogia-firebase-page .pa3-modal-card > .pa3-modal-head {
+    padding-bottom: 20px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-head-hint-pill {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn {
+    order: 2 !important;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 11px !important;
+    font-size: 11.5px !important;
+    background: rgba(56, 189, 248, 0.16) !important;
+    border-color: rgba(56, 189, 248, 0.36) !important;
+    color: #38bdf8 !important;
+    -webkit-text-fill-color: #38bdf8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn i,
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn span {
+    color: #38bdf8 !important;
+    -webkit-text-fill-color: #38bdf8 !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn {
+    background: #eff6ff !important;
+    border-color: #93c5fd !important;
+    color: #1d4ed8 !important;
+    -webkit-text-fill-color: #1d4ed8 !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn i,
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn span {
+    color: #1d4ed8 !important;
+    -webkit-text-fill-color: #1d4ed8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active,
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active {
+    background: #10b981 !important;
+    border-color: #10b981 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active i,
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-head-edit-btn.is-active span,
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active i,
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-head-edit-btn.is-active span {
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-info-grid,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-info-grid[style*="display: none"],
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-info-grid[style*="display:none"],
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid[style*="display: none"],
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid[style*="display:none"] {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-info-grid,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid {
+    padding: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-scroll {
+    padding: 12px 12px 68px 12px !important;
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .modal-group.pa3-panel {
+    padding: 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-banner-head {
+    margin: -14px -14px 2px -14px !important;
+    padding: 11px 14px !important;
+  }
+
+  /* Trên thiết bị chạm: hiện nhẹ nút Chọn & icon bút để user biết chạm được */
+  #app .page.baogia-firebase-page .pa3-modal-card button.pa3-hover-picker-btn {
+    opacity: 0.9 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-edit-cue,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-mini-cue {
+    opacity: 0.5 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-canvas-edit-pill {
+    opacity: 0.92 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-grid-3 {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* iOS prevent zoom on mobile inputs */
+  #app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-num-input,
+  #app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-textarea,
+  #app .page.baogia-firebase-page .pa3-modal-card textarea.pa3-inline-note-textarea {
+    font-size: 16px !important;
+    min-height: 36px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-featured-emerald {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-featured-emerald .pa3-ledger-right {
+    justify-content: space-between;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-right.is-calc-right {
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-right.is-dual-fx {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-profit-summary-strip {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 8px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-profit-summary-strip .pa3-ps-col.is-right {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.14);
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-canvas {
+    min-height: 170px;
+    max-height: 320px;
+  }
+}
+
+/* ==========================================================================
+   PA3 REFINEMENT: MONOCHROME FINTECH + SMART COMPACT MODAL + STRAIGHT AXIS
+   ========================================================================== */
+
+/* 1. Giữ modal mở rộng 100% fullscreen trên PC, giãn đều 2 thẻ & các dòng cân đối */
+@media (min-width: 1101px) {
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid {
+    gap: 20px;
+    flex: 1 1 0% !important;
+    min-height: 0;
+    align-items: stretch !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-panel {
+    height: 100%;
+    padding: 18px 22px !important;
+    gap: 0 !important;
+  }
+
+  /* Tầng 1 đối xứng 50/50 giữa 2 cột (Tiền tệ | Tỉ giá ↔ % Off khách | Thuế VAT) */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-meta-strip.pa3-meta-grid-2 {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0 !important;
+    padding: 4px 0 !important;
+    min-height: 68px !important;
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+    border-radius: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-price-grid .pa3-meta-strip.pa3-meta-grid-2 {
+    background: transparent !important;
+    border-bottom-color: #ebf1f8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    padding: 8px 12px !important;
+    border-radius: 8px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item:first-child {
+    border-right: 1px solid rgba(148, 163, 184, 0.14) !important;
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    padding-left: 2px !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-price-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item:first-child {
+    border-right-color: #ebf1f8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-split-metric-row.is-top-strip {
+    min-height: 68px !important;
+    padding: 4px 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-split-metric-row.is-top-strip .pa3-split-cell {
+    justify-content: center !important;
+    padding: 8px 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-split-metric-row.is-top-strip .pa3-split-cell:first-child {
+    padding-left: 2px !important;
+  }
+
+  /* Giãn đều các hàng bảng kê để 2 thẻ lấp đầy 100% chiều cao mượt mà */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-list {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-list > .pa3-ledger-row:not(.is-grand-total-row),
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-list > .pa3-ledger-group {
+    flex: 1 1 0% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-list > .pa3-ledger-group {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-row.is-list-price-row {
+    margin-top: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-row.is-list-price-row {
+    background: transparent !important;
+  }
+
+  /* Chân 2 cột ngang hàng nhau tuyệt đối: Số lượng (trái) ↔ TT sau thuế (phải) */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-qty-footer-row {
+    margin-top: 0 !important;
+    min-height: 70px !important;
+    padding: 12px 2px 2px 2px !important;
+    flex-shrink: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-row.is-grand-total-row {
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+    min-height: 70px !important;
+    padding: 12px 10px 2px 10px !important;
+  }
+
+  /* Tỷ lệ chữ thoáng, cân đối trên màn hình rộng */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-label {
+    font-size: 13.5px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-val {
+    font-size: 16.5px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-val.is-lg {
+    font-size: 18px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-ledger-val.is-xl {
+    font-size: 21px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-meta-val,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-price-grid .pa3-split-val {
+    font-size: 17px !important;
+  }
+
+  /* 4 dòng bên phải thẳng tắp 1 trục số dọc (Label | Amount | Fixed 162px Button Track) */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto 162px !important;
+    align-items: center !important;
+    gap: 12px !important;
+    min-height: 52px !important;
+    padding: 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric .pa3-calc-amount {
+    justify-self: end !important;
+    text-align: right !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric .pa3-calc-actions {
+    justify-self: end !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+}
+
+/* 2. Tiêu đề nhóm sạch, bỏ banner xanh đặc & giảm nhiễu màu */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-head-icon-muted {
+  color: #94a3b8 !important;
+  font-size: 15.5px !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-head-icon-muted {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-mode-chip-subtle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-mode-chip-subtle {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+}
+
+/* 3. Gom chặt Meta Strip (Tiền tệ • Tỉ giá) & chip Thuế VAT */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-strip {
+  justify-content: flex-start !important;
+  gap: 14px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-meta-lbl {
+  white-space: nowrap !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-card-detail-modal .pa3-meta-strip,
+#app .page.baogia-firebase-page .pa3-modal-card.pa3-card-detail-modal .pa3-meta-strip {
+  gap: 10px !important;
+  padding: 7px 10px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label-line {
+  flex-wrap: nowrap !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-head {
+  justify-content: flex-start !important;
+  gap: 6px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-split-sub {
+  color: #94a3b8 !important;
+  font-weight: 600 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-split-sub {
+  color: #64748b !important;
+}
+
+/* 4. Dòng List Price & Dòng TT sau thuế (Monochrome sắc nét) */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row {
+  background: rgba(148, 163, 184, 0.05) !important;
+  border-bottom: none !important;
+  margin-top: 4px;
+  padding: 10px !important;
+  border-radius: 9px;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-row.is-list-price-row {
+  background: #f8fafc !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-diff-row {
+  border-bottom: none !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-grand-total-row {
+  margin-top: 4px !important;
+  padding: 13px 10px 6px 10px !important;
+  border-top: 1.5px solid rgba(148, 163, 184, 0.28) !important;
+  border-bottom: none !important;
+  border-radius: 0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-row.is-grand-total-row {
+  border-top-color: #cbd5e1 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label.is-total-label {
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+  color: #f8fafc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-label.is-total-label {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-val.is-xl {
+  font-size: 19px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.02em !important;
+  color: #ffffff !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-ledger-val.is-xl {
+  color: #0f172a !important;
+}
+
+/* 5. Hệ nút Subtle Outline đồng bộ (bỏ nút tím / xanh / cam đặc chói mắt) */
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn {
+  width: auto !important;
+  min-width: max-content !important;
+  height: 27px !important;
+  min-height: 27px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+  transition: all 0.14s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn:hover {
+  background: rgba(148, 163, 184, 0.14) !important;
+  border-color: rgba(148, 163, 184, 0.42) !important;
+  color: #ffffff !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.is-blue-hover:hover {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.is-amber-hover:hover {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: #fcd34d !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn {
+  background: #ffffff !important;
+  border-color: #d5dfec !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn:hover {
+  background: #f1f5f9 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.is-blue-hover:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.is-amber-hover:hover {
+  background: #fffbeb !important;
+  border-color: #fcd34d !important;
+  color: #b45309 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-btn-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-btn-dot.is-blue {
+  background: #2563eb;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-btn-dot.is-amber {
+  background: #d97706;
+}
+
+/* 6. Trung tính hóa QTY stepper, Hero Price Box & Off chip (Chi tiết hàng + Tab Giá) */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-left-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-footer-row .modal-qty-label {
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  color: #94a3b8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .modal-qty-label,
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .modal-qty-label i {
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-footer-row .qty button,
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-footer-row .qty button:last-child {
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  max-height: 28px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(148, 163, 184, 0.26) !important;
+  color: #f8fafc !important;
+  box-shadow: none !important;
+  font-size: 15px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-qty-footer-row .qty button:hover {
+  background: rgba(148, 163, 184, 0.18) !important;
+  border-color: rgba(148, 163, 184, 0.45) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .qty button,
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .qty button:last-child {
+  background: #f1f5f9 !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #0f172a !important;
+  box-shadow: none !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .qty button:hover,
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-modal-card .pa3-qty-footer-row .qty button:last-child:hover {
+  background: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+  box-shadow: none !important;
+}
+
+/* Monochrome Hero Price Box & Off chip trong Chi tiết hàng */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-box {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-price-box:hover {
+  background: rgba(56, 189, 248, 0.06) !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-price-box {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-price-box:hover {
+  background: #f3f7fe !important;
+  border-color: #bfdbfe !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-amount {
+  color: #f8fafc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-amount {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-sub-fx {
+  color: #94a3b8 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-hero-sub-fx {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card input.pa3-inline-num-input.is-hero-primary {
+  width: 100% !important;
+  flex: 1;
+  height: 36px !important;
+  min-height: 36px !important;
+  font-size: 19px !important;
+  text-align: left !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-inline-off-pill {
+  background: rgba(148, 163, 184, 0.12) !important;
+  color: #cbd5e1 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-inline-off-pill {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card input.pa3-chip-num-input {
+  color: #0f172a !important;
+  border-color: #2563eb !important;
+}
+
+/* 7. Mobile layout cho 4 hàng tính toán & TT sau thuế (<= 1100px) */
+@media (max-width: 1100px) {
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    row-gap: 7px !important;
+    column-gap: 8px !important;
+    align-items: center !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric .pa3-calc-amount {
+    justify-self: end !important;
+    text-align: right !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-calc-metric .pa3-calc-actions {
+    grid-column: 1 / -1 !important;
+    display: flex !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-grand-total-row .pa3-calc-actions {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row .pa3-ledger-right {
+    justify-content: space-between !important;
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+}
+
+/* ==========================================================================
+   PA3 HƯỚNG 1: ACCORDION GOM NHÓM KỸ THUẬT + 1 MÀN HÌNH 3 CỘT PC + TECH DRAWER
+   ========================================================================== */
+
+#app .page.baogia-firebase-page .pa3-modal-card {
+  position: relative !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-val-view.is-neutral-sub {
+  color: #cbd5e1 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-sub-val-view.is-neutral-sub {
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-sub-val-view.is-neutral-sub.is-empty {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-sub-val-view.is-neutral-sub.is-empty {
+  color: #94a3b8 !important;
+}
+
+/* --- Identity Code Grid (Mã hàng & SKU nằm gọn trong khối định danh) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-id-code-grid {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-id-code-grid {
+  border-top-color: #ebf1f8;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-id-code-grid .pa3-prop-cell {
+  border-bottom: none !important;
+  padding: 6px 8px 2px 8px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-prop-row.is-compact-id-row {
+  border-bottom: none !important;
+  padding: 6px 8px 2px 8px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-prop-row.is-compact-id-row {
+  border-top-color: #ebf1f8;
+}
+
+/* --- Accordion Stack (Phân loại & Bảo hành | Chi tiết kỹ thuật | File đính kèm) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-info-acc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-card {
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.36);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-card.is-open {
+  background: rgba(15, 23, 42, 0.54);
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-card {
+  background: #f8fafc !important;
+  border-color: #e2ebf5 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-card.is-open {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-head:hover {
+  background: rgba(148, 163, 184, 0.08);
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-head:hover {
+  background: #f1f5f9 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-arrow {
+  font-size: 16px;
+  line-height: 1;
+  color: #94a3b8;
+  transition: transform 0.16s ease, color 0.16s ease;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-card.is-open .pa3-acc-arrow {
+  transform: rotate(90deg);
+  color: #e2e8f0;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-arrow {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-card.is-open .pa3-acc-arrow {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-title {
+  color: #1e293b !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-count-pill {
+  background: #e2e8f0 !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-acc-action-btn {
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 11px !important;
+  border-radius: 6px !important;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-preview {
+  padding: 0 11px 10px 33px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+  cursor: pointer;
+  word-break: break-word;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-preview {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-preview.is-clamp2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-bottom: 0;
+  margin-bottom: 10px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-body {
+  padding: 6px 11px 11px 11px;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-body {
+  border-top-color: #ebf1f8 !important;
+}
+
+/* Compact 3-tab inside Tech Accordion */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-tabs.is-compact-tabs {
+  padding: 2px;
+  gap: 3px;
+  border-radius: 7px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-tabs.is-compact-tabs button.pa3-tech-tab {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 6px !important;
+  font-size: 11px !important;
+  border-radius: 5px !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-tech-read {
+  min-height: 76px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 10px 11px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.34);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-tech-read:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.05);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-tech-read.is-empty {
+  color: #64748b;
+  font-style: italic;
+  display: flex;
+  align-items: center;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-tech-read {
+  background: #f8fafc !important;
+  border-color: #e2ebf5 !important;
+  color: #1e293b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-tech-read:hover {
+  border-color: #93c5fd !important;
+  background: #f0f7ff !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-acc-tech-read.is-empty {
+  color: #94a3b8 !important;
+}
+
+/* File Mini Preview Row when Accordion collapsed */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-file-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-file-mini-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-file-mini-name {
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-file-mini-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* --- Tech Editor Overlay Drawer (Mở rộng thoải mái khi soạn thảo) --- */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  background: rgba(2, 6, 23, 0.58);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-card {
+  width: min(940px, 86%);
+  height: min(760px, 90%);
+  max-height: 100%;
+  border-radius: 14px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-drawer-card {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 18px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.9);
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-drawer-head {
+  background: #f8fafc !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-tech-drawer-title {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-drawer-done-btn {
+  width: auto !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  margin: 0 !important;
+  padding: 0 13px !important;
+  border-radius: 7px !important;
+  background: #10b981 !important;
+  border: none !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-drawer-done-btn:hover {
+  background: #059669 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body .pa3-tech-editor-wrap {
+  flex: 1 1 0%;
+  min-height: 360px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body .pa3-tech-editor-wrap .excel-editor {
+  flex: 1 1 0% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body .pa3-tech-editor-wrap .excel-editor .editor-content {
+  flex: 1 1 0% !important;
+  min-height: 280px !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+}
+
+/* ==========================================================================
+   PC DESKTOP (>= 1101px): 2-COL (CHI TIẾT HÀNG) & 3-COL UNIFIED (CHỈNH SỬA HÀNG)
+   ========================================================================== */
+@media (min-width: 1101px) {
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-file-card .file-box-mob-trigger {
+    display: none !important;
+  }
+
+  /* Slim Topbar trên PC: ẩn 2 nút Tab vì cả 3 cột đã hiện trên cùng 1 màn hình */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-topbar {
+    padding: 8px 20px !important;
+    min-height: 44px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-topbar .quote-edit-tab-group {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-topbar-hint-pc {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #94a3b8;
+    white-space: nowrap;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-topbar-hint-pc {
+    color: #64748b !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-hide-pc-dup {
+    display: none !important;
+  }
+
+  /* --- Modal 1 (Chi tiết hàng): 2 Cột cân đối full 100% chiều cao --- */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col {
+    display: grid !important;
+    grid-template-columns: 1.08fr 1fr !important;
+    gap: 20px !important;
+    padding: 18px 22px !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    align-items: stretch !important;
+    overflow: hidden !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col > .modal-group.pa3-panel {
+    height: 100%;
+    min-height: 0;
+    padding: 18px 22px !important;
+    overflow: hidden;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-info-acc-body {
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel {
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list {
+    flex: 1 1 0% !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list > .pa3-ledger-row,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list > .pa3-ledger-group,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list > .pa3-split-metric-row {
+    flex: 1 1 0% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list > .pa3-ledger-group {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-ledger-list > .pa3-split-metric-row {
+    align-items: center !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col .pa3-ledger-panel .pa3-qty-footer-row {
+    margin-top: 0 !important;
+    min-height: 62px !important;
+    padding: 12px 2px 2px 2px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Dòng List Price: số trên bám thẳng mép phải, hàng nút [Đối chiếu][Sửa giá] gọn bên dưới */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-ledger-row.is-list-price-row.is-stacked-action-row {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: stretch !important;
+    gap: 7px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-stacked-main {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    width: 100% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-stacked-main .pa3-ledger-label {
+    white-space: nowrap !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-stacked-actions {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-stacked-actions .ref-compare-chip-btn {
+    height: 27px !important;
+    min-height: 27px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+  }
+
+  /* --- Modal 2 (Chỉnh sửa hàng báo giá): 3 Cột đồng nhất cân đối full 100% chiều rộng & chiều cao --- */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-scroll {
+    padding: 16px 20px !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid {
+    display: grid !important;
+    grid-template-columns: minmax(320px, 0.96fr) minmax(380px, 1.02fr) minmax(380px, 1.02fr) !important;
+    gap: 16px !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    align-items: stretch !important;
+    overflow: hidden !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid > .modal-group.pa3-panel {
+    height: 100%;
+    min-height: 0;
+    padding: 16px 18px !important;
+    overflow: hidden;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-info-acc-body {
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  /* Giữ nguyên hệ đối xứng Fintech 100% chiều cao cho Col 2 & Col 3 trong lưới 3 cột */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-panel {
+    gap: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-strip.pa3-meta-grid-2 {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0 !important;
+    padding: 4px 0 !important;
+    min-height: 66px !important;
+    background: transparent !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+    border-radius: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-strip.pa3-meta-grid-2 {
+    background: transparent !important;
+    border-bottom-color: #ebf1f8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    padding: 8px 10px !important;
+    border-radius: 8px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item:first-child {
+    border-right: 1px solid rgba(148, 163, 184, 0.14) !important;
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+    padding-left: 2px !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-strip.pa3-meta-grid-2 .pa3-meta-item:first-child {
+    border-right-color: #ebf1f8 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-split-metric-row.is-top-strip {
+    min-height: 66px !important;
+    padding: 4px 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-split-metric-row.is-top-strip .pa3-split-cell {
+    justify-content: center !important;
+    padding: 8px 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-split-metric-row.is-top-strip .pa3-split-cell:first-child {
+    padding-left: 2px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-list {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-list > .pa3-ledger-row:not(.is-grand-total-row),
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-list > .pa3-ledger-group {
+    flex: 1 1 0% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-list > .pa3-ledger-group {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-list-price-row {
+    margin-top: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  #app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-list-price-row {
+    background: transparent !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-qty-footer-row {
+    margin-top: 0 !important;
+    min-height: 68px !important;
+    padding: 12px 2px 2px 2px !important;
+    flex-shrink: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-grand-total-row {
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+    min-height: 68px !important;
+    padding: 12px 10px 2px 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-label {
+    font-size: 13px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val {
+    font-size: 15.5px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val.is-lg {
+    font-size: 17px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val.is-xl {
+    font-size: 20px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-meta-val,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-split-val {
+    font-size: 16.5px !important;
+  }
+
+  /* Cột 3 trên PC: giá tiền thẳng tắp mép phải, nút Sửa Khách / Sửa HĐ nằm sát bên dưới */
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-calc-metric {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    align-content: center !important;
+    align-items: center !important;
+    row-gap: 7px !important;
+    column-gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-calc-metric .pa3-calc-amount {
+    justify-self: end !important;
+    text-align: right !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-calc-metric .pa3-calc-actions {
+    grid-column: 1 / -1 !important;
+    justify-self: end !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    width: auto !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-grand-total-row .pa3-calc-actions {
+    display: none !important;
+  }
+}
+
+/* Laptop trung bình (1101px – 1480px): tinh chỉnh gọn để 3 cột vừa khít không xuống dòng */
+@media (min-width: 1101px) and (max-width: 1480px) {
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-scroll {
+    padding: 12px 14px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid {
+    grid-template-columns: minmax(290px, 0.92fr) minmax(350px, 1.04fr) minmax(350px, 1.04fr) !important;
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid > .modal-group.pa3-panel {
+    padding: 14px 15px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row {
+    gap: 8px !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    margin-left: -8px !important;
+    margin-right: -8px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-label {
+    font-size: 12.5px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val {
+    font-size: 15px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val.is-lg {
+    font-size: 16.5px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-val.is-xl {
+    font-size: 19px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-fx-pill {
+    font-size: 11px !important;
+    padding: 2px 6px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid .pa3-ledger-row.is-calc-metric {
+    row-gap: 6px !important;
+    column-gap: 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid button.pa3-subtle-btn,
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-col-cost .pa3-stacked-actions .ref-compare-chip-btn {
+    padding: 0 7px !important;
+    font-size: 11px !important;
+    height: 25px !important;
+    min-height: 25px !important;
+  }
+}
+
+/* ==========================================================================
+   MOBILE ADAPTIVE (<= 1100px): HƯỚNG 1 ACCORDION + 2-TAB FILTER + FULLSCREEN DRAWER
+   ========================================================================== */
+@media (max-width: 1100px) {
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-topbar-hint-pc {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .is-mob-collapsed .card-modal-group-head .pa3-updated-chip {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .card-modal-group-head .pa3-panel-title {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-card-grid-2col {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 12px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    padding: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-qe-unified-grid > .is-mob-hidden-tab {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-file-card .file-box-dt-only {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-acc-file-card .file-box-mob-trigger {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    width: 100% !important;
+    padding: 10px 11px !important;
+    cursor: pointer !important;
+    box-sizing: border-box !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row.is-stacked-action-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 7px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row .pa3-stacked-main {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row .pa3-stacked-main .pa3-ledger-right {
+    width: auto !important;
+    justify-content: flex-end !important;
+    margin-left: auto !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row .pa3-stacked-actions {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-row.is-list-price-row .pa3-stacked-actions .ref-compare-chip-btn {
+    height: 27px !important;
+    min-height: 27px !important;
+    padding: 0 9px !important;
+    font-size: 11.5px !important;
+    border-radius: 6px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-backdrop {
+    padding: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-card {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+    border: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-modal-card .pa3-tech-drawer-body {
+    padding: 12px !important;
+  }
+}
+
+/* ==========================================================================
+   PA1 POLISH: GIÁ VỐN & TÍNH NHANH CĂN PHẢI THẲNG TRỤC SỐ (ĐỒNG BỘ 2 MODAL)
+   ========================================================================== */
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-hero-sub-fx-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill {
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill:hover {
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #7dd3fc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card .pa3-fx-pill:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-cue {
+  font-size: 11px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill:hover .pa3-fx-cue {
+  opacity: 0.9;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-fx-pill.is-editing {
+  background: transparent !important;
+  border-color: transparent !important;
+  padding: 0 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-group > .pa3-ledger-row {
+  min-height: 40px;
+  padding-top: 8px;
+  padding-bottom: 6px;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-markup-subrow.is-right-aligned {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  padding: 1px 0 8px 0 !important;
+  margin: 0 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card .pa3-markup-subrow.is-right-aligned .pa3-markup-inline-bar {
+  width: 100%;
+  justify-content: space-between;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 9px !important;
+  border-radius: 6px !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #cbd5e1 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger:hover {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger {
+  background: #ffffff !important;
+  border: 1px solid #d5dfec !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger strong {
+  color: #10b981 !important;
+  font-weight: 700 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.pa3-markup-trigger strong {
+  color: #059669 !important;
+}
+
+/* ==========================================================================
+   PA3 MONOCHROME FINTECH: MODAL KHÁCH HÀNG (LƯU & XUẤT + CHI TIẾT KHÁCH HÀNG)
+   ========================================================================== */
+
+/* 1. Xóa triệt để màu nền xanh lá / xanh dương lòe loẹt cũ ở theme-light-blue */
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-cust-modal .modal-group.pa3-panel.cust-group-main,
+#app .page.baogia-firebase-page.theme-light-blue .modal-card:not(.export-vip-modal):not(.load-invoice-modal).pa3-cust-modal .modal-group.pa3-panel {
+  background: #ffffff !important;
+  border: 1px solid #dbe4f0 !important;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* Nút "Chọn" luôn hiện nhẹ nhàng ở 4 trường tra cứu DB chính (Mã KH, Tên LH, Công ty, MST) */
+#app .page.baogia-firebase-page .pa3-modal-card.pa3-cust-modal button.pa3-hover-picker-btn.is-always-visible {
+  opacity: 0.9 !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+  color: #cbd5e1 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card.pa3-cust-modal button.pa3-hover-picker-btn.is-always-visible:hover {
+  opacity: 1 !important;
+  background: rgba(56, 189, 248, 0.18) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.pa3-cust-modal button.pa3-hover-picker-btn.is-always-visible {
+  background: #f8fafc !important;
+  border-color: #d5dfec !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card.pa3-cust-modal button.pa3-hover-picker-btn.is-always-visible:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+/* Hover semantic cho nút Subtle trong thanh công cụ Khách hàng */
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.is-emerald-hover:hover {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+  color: #6ee7b7 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.is-emerald-hover:hover {
+  background: #ecfdf5 !important;
+  border-color: #6ee7b7 !important;
+  color: #047857 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-modal-card button.pa3-subtle-btn.is-rose-hover:hover {
+  background: rgba(239, 68, 68, 0.14) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #fca5a5 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-modal-card button.pa3-subtle-btn.is-rose-hover:hover {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+  color: #dc2626 !important;
+}
+
+/* 2. Thanh công cụ Monochrome (bỏ 5 nút cầu vồng) */
+#app .page.baogia-firebase-page .pa3-cust-modal .cust-top-toolbar.pa3-cust-topbar {
+  padding: 9px 22px !important;
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .cust-top-toolbar.pa3-cust-topbar {
+  background: #ffffff !important;
+  border-bottom: 1px solid #e2ebf5 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-status-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-status-pill {
+  background: #f8fafc !important;
+  border-color: #dbe4f0 !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-status-pill.is-in-db .pa3-status-dot {
+  background: #10b981;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-status-pill.is-new .pa3-status-dot {
+  background: #f59e0b;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-meta strong {
+  color: #f1f5f9;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-meta {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-meta strong {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-toolbar-actions .pa3-subtle-btn {
+  height: 29px !important;
+  min-height: 29px !important;
+  padding: 0 10px !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-toolbar-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.24);
+  margin: 0 2px;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-toolbar-sep {
+  background: #dbe4f0;
+}
+
+/* 3. Khối Công nợ & Khối Hợp đồng / File xuất gọn đáy 2 cột */
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-card,
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-contract-card {
+  margin-top: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-debt-card,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-contract-card {
+  background: #f8fafc !important;
+  border-color: #e2ebf5 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-amount {
+  font-size: 20px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  color: #f8fafc;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-amount small {
+  font-size: 13px;
+  font-weight: 700;
+  margin-left: 2px;
+  opacity: 0.75;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-debt-amount.is-neutral {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.cust-debt-btn {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.cust-debt-btn {
+  background: #ffffff !important;
+  border: 1px solid #d5dfec !important;
+  color: #334155 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.cust-debt-btn:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-meta b {
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-debt-meta {
+  color: #64748b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-debt-meta b {
+  color: #0f172a !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-debt-bar {
+  background: #e2e8f0;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.25s ease;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-debt-bar-fill.has-debt {
+  background: #3b82f6;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-contract-card .pa3-prop-cell {
+  border-bottom: none !important;
+  padding: 4px 8px;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-export-file-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-export-file-line i {
+  color: #10b981;
+  font-size: 14px;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-export-file-line strong {
+  color: #f1f5f9;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-export-file-line {
+  border-top-color: #e2ebf5;
+  color: #64748b;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-export-file-line strong {
+  color: #0f172a;
+}
+
+/* 4. Footer 1 Primary CTA + Nút phụ viền mảnh sạch sẽ */
+#app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer {
+  padding: 13px 22px !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.14) !important;
+  background: rgba(15, 23, 42, 0.92) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  flex-shrink: 0 !important;
+  border-radius: 0 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal .pa3-cust-footer {
+  background: #ffffff !important;
+  border-top: 1px solid #e2ebf5 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn {
+  width: auto !important;
+  min-width: max-content !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  margin: 0 !important;
+  padding: 0 18px !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  text-transform: none !important;
+  letter-spacing: 0.1px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: all 0.15s ease !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-muted {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #cbd5e1 !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.pa3-footer-btn.is-muted {
+  background: #f8fafc !important;
+  border-color: #cbd5e1 !important;
+  color: #475569 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-outline-blue,
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-outline-sky {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+  color: #f1f5f9 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-outline-blue:hover,
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-outline-sky:hover {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.pa3-footer-btn.is-outline-blue,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.pa3-footer-btn.is-outline-sky {
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.pa3-footer-btn.is-outline-blue:hover,
+#app .page.baogia-firebase-page.theme-light-blue .pa3-cust-modal button.pa3-footer-btn.is-outline-sky:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-primary-emerald {
+  background: #10b981 !important;
+  border: none !important;
+  color: #ffffff !important;
+  padding: 0 24px !important;
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.24) !important;
+}
+
+#app .page.baogia-firebase-page .pa3-cust-modal button.pa3-footer-btn.is-primary-emerald:hover {
+  background: #059669 !important;
+}
+
+/* 5. Desktop 2-Col Fullscreen (>= 1101px) */
+@media (min-width: 1101px) {
+  #app .page.baogia-firebase-page .pa3-cust-modal .cust-import-btn .mb-lbl,
+  #app .page.baogia-firebase-page .pa3-cust-modal .cust-mobile-mini-actions {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-body {
+    padding: 18px 22px !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-grid-2col {
+    display: grid !important;
+    grid-template-columns: 0.96fr 1.12fr !important;
+    gap: 20px !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    align-items: stretch !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-col {
+    height: 100%;
+    min-height: 0;
+    padding: 18px 22px !important;
+    overflow: hidden;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-col-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+}
+
+/* 6. Mobile Adaptive (<= 1100px) */
+@media (max-width: 1100px) {
+  #app .page.baogia-firebase-page .pa3-cust-modal .cust-dt-only-btn,
+  #app .page.baogia-firebase-page .pa3-cust-modal button.pa3-subtle-btn.cust-dt-only-btn,
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-toolbar-sep {
+    display: none !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-body {
+    padding: 12px !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-grid-2col {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-col {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 14px !important;
+    gap: 10px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-col-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: visible !important;
+    padding-right: 0 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-topbar .pa3-cust-toolbar-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-topbar .pa3-cust-toolbar-actions .cust-import-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 31px !important;
+    min-height: 31px !important;
+    padding: 0 6px !important;
+    font-size: 11px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    padding: 10px 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn button.pa3-footer-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.save-modal-actions-3btn button.btn-save-deal {
+    grid-column: 1 / -1 !important;
+  }
+
+  #app .page.baogia-firebase-page .pa3-cust-modal .pa3-cust-footer.is-detail-footer {
+    padding: 10px 12px !important;
   }
 }
 </style>
