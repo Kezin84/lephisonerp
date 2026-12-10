@@ -5,7 +5,7 @@
       { 'theme-light-blue': uiTheme === 'light', 'is-mobile-shell': isMobileShell },
       isMobileShell ? 'm-tab-' + mobileActiveTab : ''
     ]"
-    @click="showDisplaySettingPopover = false"
+    @click="closeHeaderPopovers"
   >
     <!-- Minimal Page Identity Header (chuẩn SaleReportFirebase.vue) -->
     <header class="bg-topbar">
@@ -78,6 +78,47 @@
         >
           <span>Đặt lại lọc</span>
         </button>
+      </div>
+
+      <!-- Thanh thu gọn 1 chạm Dự báo Hết hạn trên Mobile (nhấn vào mở Bottom Sheet riêng) -->
+      <div
+        v-if="!loading && rawData.length > 0"
+        class="lic-mob-fc-trigger-bar"
+        :class="{ 'is-active': forecastPreset !== 'none' }"
+        role="button"
+        tabindex="0"
+        @click="openMobileForecastSheet()"
+        @keydown.enter.prevent="openMobileForecastSheet()"
+      >
+        <div class="lic-mob-fct-left">
+          <span class="lic-mob-fct-ico" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          <span class="lic-mob-fct-text">
+            {{ forecastPreset !== 'none' ? forecastTriggerShortLabel : 'Dự báo hết hạn theo kỳ' }}
+          </span>
+          <span v-if="forecastPreset !== 'none'" class="lic-mob-fct-count">
+            {{ filteredData.length }} Lic
+          </span>
+          <span v-else-if="forecastPresetCounts.next_30d > 0 || forecastPresetCounts.next_year > 0" class="lic-mob-fct-hint">
+            30N: {{ forecastPresetCounts.next_30d }} · Năm tới: {{ forecastPresetCounts.next_year }}
+          </span>
+        </div>
+
+        <div class="lic-mob-fct-right">
+          <button
+            v-if="forecastPreset !== 'none'"
+            type="button"
+            class="lic-mob-fct-clear"
+            @click.stop="clearForecastFilter()"
+            title="Bỏ lọc kỳ hết hạn"
+            aria-label="Bỏ lọc kỳ hết hạn"
+          >✕</button>
+          <span class="lic-mob-fct-action">
+            <span>{{ forecastPreset !== 'none' ? 'Đổi kỳ' : 'Chọn kỳ' }}</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
+        </div>
       </div>
     </div>
 
@@ -722,6 +763,10 @@
                   >
                     Tên Cty (DB): <span v-html="highlightMatch(cGroup.dbCompanyName, searchQuery)"></span>
                   </div>
+                  <div v-if="isForecastActive && cGroup.nearestForecastDateStr" class="lic-sidebar-nearest-badge">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span>{{ forecastTargetField === 'grace' ? 'Ân hạn sớm nhất:' : 'Hết hạn sớm nhất:' }} <strong>{{ cGroup.nearestForecastDateStr }}</strong></span>
+                  </div>
                 </div>
               </div>
 
@@ -830,7 +875,7 @@
                 <button
                   type="button"
                   class="sr-ctt-mode-btn is-price-hd"
-                  :class="{ active: quickFilter === 'all' && filterExpirationStatus === 'all' && filterGraceStatus === 'all' }"
+                  :class="{ active: quickFilter === 'all' && filterExpirationStatus === 'all' && filterGraceStatus === 'all' && !isForecastActive }"
                   @click.stop="setQuickFilter('all')"
                 >
                   <span class="sr-ctt-mode-label">Tất cả</span>
@@ -924,6 +969,192 @@
             </div>
 
             <div class="sr-ctt-right">
+              <!-- Nút Popover Dự báo Hết hạn siêu gọn (PC Kiểu 1) -->
+              <div v-if="!isMobileShell && !loading && rawData.length > 0" class="lic-fc-popover-wrap">
+                <div
+                  class="lic-fc-trigger-group"
+                  :class="{
+                    'is-active': forecastPreset !== 'none',
+                    'is-open': showForecastPopover,
+                    'is-rolling-group': forecastPreset === 'next_30d' || forecastPreset === 'next_90d'
+                  }"
+                >
+                  <button
+                    type="button"
+                    class="sr-hdr-action-btn lic-fc-trigger-btn"
+                    :class="{
+                      active: showForecastPopover || forecastPreset !== 'none',
+                      'is-rolling-active': forecastPreset === 'next_30d' || forecastPreset === 'next_90d'
+                    }"
+                    :title="isForecastActive && activeForecastWindow ? `${forecastTriggerShortLabel} (${activeForecastWindow.rangeText}) • ${filteredData.length} License / ${allCustomerGroups.length} Công ty • Đang xếp gấp nhất lên đầu` : 'Mở bộ lọc Dự báo Hết hạn theo kỳ (30 ngày, Tháng tới, Năm tới, Khoảng ngày)'"
+                    @click.stop="toggleForecastPopover()"
+                  >
+                    <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <span class="lic-fc-trigger-lbl">{{ forecastTriggerShortLabel }}</span>
+                    <strong v-if="forecastPreset !== 'none'" class="lic-fc-trigger-badge">{{ filteredData.length }}</strong>
+                    <strong v-else-if="forecastPresetCounts.next_30d > 0" class="lic-fc-trigger-badge is-subtle" title="Số License hết hạn trong 30 ngày tới">{{ forecastPresetCounts.next_30d }}</strong>
+                    <svg class="lic-fc-trigger-caret" :class="{ 'is-open': showForecastPopover }" width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <button
+                    v-if="forecastPreset !== 'none'"
+                    type="button"
+                    class="lic-fc-trigger-clear"
+                    title="Bỏ lọc dự báo hết hạn"
+                    aria-label="Bỏ lọc dự báo hết hạn"
+                    @click.stop="clearForecastFilter()"
+                  >✕</button>
+                </div>
+
+                <!-- Popover Dự báo Hết hạn (PC) — Lưới vuông vức, không rớt dòng -->
+                <div v-if="showForecastPopover" class="lic-fc-popover" @click.stop>
+                  <div class="sr-ds-head">
+                    <span class="sr-ds-title">Dự báo Hết hạn theo kỳ</span>
+                    <button type="button" class="sr-ds-close" @click="showForecastPopover = false" aria-label="Đóng">✕</button>
+                  </div>
+
+                  <!-- 1. Mốc ngày & Hiện đã xử lý -->
+                  <div class="lic-fc-pop-controls">
+                    <div class="lic-fc-field-switch" role="group" aria-label="Loại mốc ngày dự báo">
+                      <button
+                        type="button"
+                        class="lic-fc-field-btn"
+                        :class="{ active: forecastTargetField === 'expiration' }"
+                        @click="forecastTargetField = 'expiration'"
+                      >Bản quyền</button>
+                      <button
+                        type="button"
+                        class="lic-fc-field-btn"
+                        :class="{ active: forecastTargetField === 'grace' }"
+                        @click="forecastTargetField = 'grace'"
+                      >Ân hạn</button>
+                    </div>
+                    <label class="lic-fc-handled-toggle" :class="{ active: forecastIncludeHandled }" title="Mặc định ẩn các License Đã gia hạn / Không gia hạn">
+                      <input type="checkbox" v-model="forecastIncludeHandled" />
+                      <span>Hiện đã xử lý</span>
+                    </label>
+                  </div>
+
+                  <!-- 2. Chọn nhanh theo kỳ (gộp chung 1 khối gọn) -->
+                  <div class="lic-fc-pop-sec">
+                    <div class="sr-ds-label">Chọn nhanh theo kỳ</div>
+                    <div class="lic-fc-pop-grid-2">
+                      <button
+                        v-for="p in FORECAST_ROLLING_PRESETS"
+                        :key="p.key"
+                        type="button"
+                        class="lic-fc-pop-btn is-rolling"
+                        :class="{ active: forecastPreset === p.key, 'is-zero': forecastPresetCounts[p.key] === 0 }"
+                        :title="getForecastPresetTooltip(p.key)"
+                        @click="selectForecastPreset(p.key)"
+                      >
+                        <span>{{ p.label }}</span>
+                        <strong>{{ forecastPresetCounts[p.key] }}</strong>
+                      </button>
+                    </div>
+                    <div class="lic-fc-pop-grid-3">
+                      <button
+                        v-for="p in FORECAST_CALENDAR_TOP_PRESETS"
+                        :key="p.key"
+                        type="button"
+                        class="lic-fc-pop-btn"
+                        :class="{ active: forecastPreset === p.key, 'is-zero': forecastPresetCounts[p.key] === 0 }"
+                        :title="getForecastPresetTooltip(p.key)"
+                        @click="selectForecastPreset(p.key)"
+                      >
+                        <span>{{ p.label }}</span>
+                        <strong>{{ forecastPresetCounts[p.key] }}</strong>
+                      </button>
+                    </div>
+                    <div class="lic-fc-pop-grid-2">
+                      <button
+                        v-for="p in FORECAST_CALENDAR_BOTTOM_PRESETS"
+                        :key="p.key"
+                        type="button"
+                        class="lic-fc-pop-btn"
+                        :class="{ active: forecastPreset === p.key, 'is-zero': forecastPresetCounts[p.key] === 0 }"
+                        :title="getForecastPresetTooltip(p.key)"
+                        @click="selectForecastPreset(p.key)"
+                      >
+                        <span>{{ p.label }}</span>
+                        <strong>{{ forecastPresetCounts[p.key] }}</strong>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- 4. Chọn đích danh Tháng / Năm / Khoảng ngày -->
+                  <div class="lic-fc-pop-sec is-last">
+                    <div class="sr-ds-label">Chọn kỳ đích danh</div>
+                    <div class="lic-fc-pop-custom-tabs">
+                      <button
+                        type="button"
+                        class="lic-fc-pop-tab"
+                        :class="{ active: forecastPreset === 'custom_month' }"
+                        @click="selectForecastPreset('custom_month')"
+                      >Chọn Tháng</button>
+                      <button
+                        type="button"
+                        class="lic-fc-pop-tab"
+                        :class="{ active: forecastPreset === 'custom_year' }"
+                        @click="selectForecastPreset('custom_year')"
+                      >Chọn Năm</button>
+                      <button
+                        type="button"
+                        class="lic-fc-pop-tab"
+                        :class="{ active: forecastPreset === 'custom_range' }"
+                        @click="selectForecastPreset('custom_range')"
+                      >Từ – Đến ngày</button>
+                    </div>
+
+                    <div v-if="forecastPreset === 'custom_month'" class="lic-fc-pop-picker-box">
+                      <button type="button" class="lic-fc-step-btn" @click="stepForecastCustomMonth(-1)" title="Tháng trước">−</button>
+                      <input type="month" v-model="forecastCustomMonth" class="lic-fc-date-input is-grow" />
+                      <button type="button" class="lic-fc-step-btn" @click="stepForecastCustomMonth(1)" title="Tháng sau">+</button>
+                    </div>
+
+                    <div v-else-if="forecastPreset === 'custom_year'" class="lic-fc-pop-picker-box">
+                      <button type="button" class="lic-fc-step-btn" @click="forecastCustomYear--" title="Năm trước">−</button>
+                      <strong class="lic-fc-year-val is-grow">Năm {{ forecastCustomYear }}</strong>
+                      <button type="button" class="lic-fc-step-btn" @click="forecastCustomYear++" title="Năm sau">+</button>
+                    </div>
+
+                    <div v-else-if="forecastPreset === 'custom_range'" class="lic-fc-pop-range-grid">
+                      <label class="lic-fc-pop-range-col">
+                        <span>Từ ngày</span>
+                        <input type="date" v-model="forecastRangeStart" class="lic-fc-date-input" />
+                      </label>
+                      <label class="lic-fc-pop-range-col">
+                        <span>Đến ngày</span>
+                        <input type="date" v-model="forecastRangeEnd" class="lic-fc-date-input" />
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Chân Popover: Tóm tắt + Bỏ lọc / Xong -->
+                  <div class="lic-fc-pop-foot">
+                    <div class="lic-fc-pop-foot-meta">
+                      <template v-if="isForecastActive && activeForecastWindow">
+                        <strong>{{ filteredData.length }} Lic / {{ allCustomerGroups.length }} Cty</strong>
+                        <span>{{ activeForecastWindow.rangeText }} · Xếp gấp nhất</span>
+                      </template>
+                      <span v-else>Tự xếp License sắp hết hạn gần nhất lên đầu</span>
+                    </div>
+                    <div class="lic-fc-pop-foot-acts">
+                      <button
+                        v-if="forecastPreset !== 'none'"
+                        type="button"
+                        class="lic-fc-pop-reset"
+                        @click="clearForecastFilter()"
+                      >Bỏ lọc</button>
+                      <button
+                        type="button"
+                        class="lic-fc-pop-done"
+                        @click="showForecastPopover = false"
+                      >Xong</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="button"
                 class="sr-hdr-action-btn is-add"
@@ -940,7 +1171,7 @@
                   type="button"
                   class="sr-hdr-action-btn is-setting"
                   :class="{ active: showDisplaySettingPopover }"
-                  @click.stop="showDisplaySettingPopover = !showDisplaySettingPopover"
+                  @click.stop="toggleDisplaySettingPopoverPc()"
                   title="Thiết lập hiển thị cột Card, bố cục nhóm & giao diện"
                 >
                   <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
@@ -2237,7 +2468,7 @@
       <button
         type="button"
         class="sr-dock-btn is-slot-overview"
-        :class="{ active: mobileActiveTab === 'overview' && !showMobileFilterSheet && !showDisplaySettingPopover }"
+        :class="{ active: mobileActiveTab === 'overview' && !showMobileFilterSheet && !showMobileForecastSheet && !showDisplaySettingPopover }"
         @click="switchMobileTab('overview')"
       >
         <div class="sr-dock-icon-wrap">
@@ -2305,7 +2536,7 @@
         type="button"
         class="sr-dock-btn is-company-slot"
         :class="{
-          active: mobileActiveTab === 'company_detail' && !showMobileFilterSheet && !showDisplaySettingPopover,
+          active: mobileActiveTab === 'company_detail' && !showMobileFilterSheet && !showMobileForecastSheet && !showDisplaySettingPopover,
           'is-disabled': !activeMobileLicRow
         }"
         @click="activeMobileLicRow ? selectMobileLicDetail(activeMobileLicRow) : switchMobileTab('overview')"
@@ -2348,7 +2579,7 @@
                 <button
                   type="button"
                   class="lic-ms-opt-btn"
-                  :class="{ active: quickFilter === 'all' && filterExpirationStatus === 'all' && filterGraceStatus === 'all' }"
+                  :class="{ active: quickFilter === 'all' && filterExpirationStatus === 'all' && filterGraceStatus === 'all' && !isForecastActive }"
                   @click="setQuickFilter('all')"
                 >
                   <span>Tất cả</span>
@@ -2450,6 +2681,19 @@
                   <span>Chưa gắn Mã KH</span>
                 </button>
               </div>
+            </div>
+
+            <!-- 1B. Lối tắt mở Bottom Sheet Dự báo Hết hạn theo kỳ -->
+            <div class="lic-ms-section">
+              <div class="lic-ms-label">Dự báo hết hạn theo kỳ</div>
+              <button
+                type="button"
+                class="lic-ms-toggle-row"
+                @click="openMobileForecastSheet()"
+              >
+                <span>{{ forecastPreset !== 'none' ? forecastTriggerShortLabel : 'Xem theo 30 ngày, Tháng tới, Năm tới, Khoảng ngày...' }}</span>
+                <strong>{{ forecastPreset !== 'none' ? 'Đổi kỳ ▸' : 'Chọn kỳ ▸' }}</strong>
+              </button>
             </div>
 
             <!-- 2. Giới hạn kỳ hạn Còn hạn / Hiệu lực tùy chỉnh -->
@@ -2567,6 +2811,150 @@
               type="button"
               class="lic-ms-foot-btn is-apply"
               @click="showMobileFilterSheet = false"
+            >
+              Xem {{ filteredData.length }} License
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- ================= BOTTOM SHEET 3 (MOBILE): DỰ BÁO HẾT HẠN THEO KỲ ================= -->
+    <Teleport to="body">
+      <div
+        v-if="isMobileShell && showMobileForecastSheet"
+        class="lic-mob-sheet-overlay"
+        :class="{ 'is-light': uiTheme === 'light' }"
+        @click.self="showMobileForecastSheet = false"
+      >
+        <div class="lic-mob-sheet-card" @click.stop>
+          <div class="lic-mob-sheet-grab" @click="showMobileForecastSheet = false">
+            <span class="lic-mob-sheet-handle"></span>
+          </div>
+
+          <div class="lic-mob-sheet-head">
+            <span class="lic-mob-sheet-title">Dự báo Hết hạn theo kỳ</span>
+            <button type="button" class="lic-mob-sheet-close" @click="showMobileForecastSheet = false" aria-label="Đóng">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+
+          <div class="lic-mob-sheet-body">
+            <!-- 1. Loại mốc ngày -->
+            <div class="lic-ms-section">
+              <div class="lic-ms-fc-head">
+                <div class="lic-ms-label">Tính theo mốc ngày</div>
+                <div class="lic-ms-fc-switch">
+                  <button
+                    type="button"
+                    class="lic-ms-fc-sw-btn"
+                    :class="{ active: forecastTargetField === 'expiration' }"
+                    @click="forecastTargetField = 'expiration'"
+                  >Bản quyền</button>
+                  <button
+                    type="button"
+                    class="lic-ms-fc-sw-btn"
+                    :class="{ active: forecastTargetField === 'grace' }"
+                    @click="forecastTargetField = 'grace'"
+                  >Ân hạn</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Chọn nhanh theo kỳ (gộp 1 khối gọn) -->
+            <div class="lic-ms-section">
+              <div class="lic-ms-label">Chọn nhanh theo kỳ</div>
+              <div class="lic-ms-chip-grid">
+                <button
+                  v-for="p in FORECAST_QUICK_PRESETS"
+                  :key="p.key"
+                  type="button"
+                  class="lic-ms-opt-btn"
+                  :class="{ active: forecastPreset === p.key, 'is-amber': p.group === 'rolling' }"
+                  @click="selectForecastPreset(p.key)"
+                >
+                  <span>{{ p.label }}</span>
+                  <strong>{{ forecastPresetCounts[p.key] }}</strong>
+                </button>
+              </div>
+            </div>
+
+            <!-- 4. Chọn đích danh Tháng / Năm / Từ – Đến ngày -->
+            <div class="lic-ms-section">
+              <div class="lic-ms-label">Chọn kỳ đích danh</div>
+              <div class="lic-ms-fc-custom-tabs">
+                <button
+                  type="button"
+                  class="lic-ms-seg-btn"
+                  :class="{ active: forecastPreset === 'custom_month' }"
+                  @click="selectForecastPreset('custom_month')"
+                >Chọn Tháng</button>
+                <button
+                  type="button"
+                  class="lic-ms-seg-btn"
+                  :class="{ active: forecastPreset === 'custom_year' }"
+                  @click="selectForecastPreset('custom_year')"
+                >Chọn Năm</button>
+                <button
+                  type="button"
+                  class="lic-ms-seg-btn"
+                  :class="{ active: forecastPreset === 'custom_range' }"
+                  @click="selectForecastPreset('custom_range')"
+                >Từ – Đến ngày</button>
+              </div>
+
+              <div v-if="forecastPreset === 'custom_month'" class="lic-ms-date-box">
+                <div class="lic-ms-year-stepper">
+                  <button type="button" class="lic-ms-year-btn" @click="stepForecastCustomMonth(-1)">−</button>
+                  <input type="month" v-model="forecastCustomMonth" class="lic-ms-date-input is-inline" />
+                  <button type="button" class="lic-ms-year-btn" @click="stepForecastCustomMonth(1)">+</button>
+                </div>
+              </div>
+              <div v-else-if="forecastPreset === 'custom_year'" class="lic-ms-date-box">
+                <div class="lic-ms-year-stepper">
+                  <button type="button" class="lic-ms-year-btn" @click="forecastCustomYear--">−</button>
+                  <strong>Năm {{ forecastCustomYear }}</strong>
+                  <button type="button" class="lic-ms-year-btn" @click="forecastCustomYear++">+</button>
+                </div>
+              </div>
+              <div v-else-if="forecastPreset === 'custom_range'" class="lic-ms-fc-range-grid">
+                <label class="lic-ms-fc-range-col">
+                  <span>Từ ngày</span>
+                  <input type="date" v-model="forecastRangeStart" class="lic-ms-date-input" />
+                </label>
+                <label class="lic-ms-fc-range-col">
+                  <span>Đến ngày</span>
+                  <input type="date" v-model="forecastRangeEnd" class="lic-ms-date-input" />
+                </label>
+              </div>
+            </div>
+
+            <!-- 5. Tùy chọn hiển thị đã xử lý + Tóm tắt -->
+            <div class="lic-ms-section is-last">
+              <label class="lic-ms-fc-handled-check" :class="{ active: forecastIncludeHandled }">
+                <input type="checkbox" v-model="forecastIncludeHandled" />
+                <span>Hiện cả License đã xử lý (Đã gia hạn / Không gia hạn)</span>
+              </label>
+
+              <div v-if="isForecastActive && activeForecastWindow" class="lic-ms-fc-summary">
+                <span>{{ activeForecastWindow.label }} ({{ activeForecastWindow.rangeText }}) • Xếp gấp nhất lên đầu</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="lic-mob-sheet-foot">
+            <button
+              type="button"
+              class="lic-ms-foot-btn is-reset"
+              :disabled="forecastPreset === 'none'"
+              @click="clearForecastFilter()"
+            >
+              Bỏ lọc kỳ
+            </button>
+            <button
+              type="button"
+              class="lic-ms-foot-btn is-apply"
+              @click="showMobileForecastSheet = false"
             >
               Xem {{ filteredData.length }} License
             </button>
@@ -2711,7 +3099,7 @@
             <button
               type="button"
               class="lic-ms-foot-btn is-apply"
-              @click="showDisplaySettingPopover = false"
+              @click="closeHeaderPopovers"
             >
               Xong
             </button>
@@ -2823,6 +3211,41 @@ const isKpiCollapsed = ref(false)
 const isAllCardsCollapsed = ref(false)
 const collapsedCardsMap = ref({})
 const showDisplaySettingPopover = ref(false)
+const showForecastPopover = ref(false)
+const showMobileForecastSheet = ref(false)
+
+const closeHeaderPopovers = () => {
+  showDisplaySettingPopover.value = false
+  showForecastPopover.value = false
+}
+
+const toggleForecastPopover = () => {
+  showDisplaySettingPopover.value = false
+  showForecastPopover.value = !showForecastPopover.value
+}
+
+const toggleDisplaySettingPopoverPc = () => {
+  showForecastPopover.value = false
+  showDisplaySettingPopover.value = !showDisplaySettingPopover.value
+}
+
+const openMobileForecastSheet = () => {
+  showMobileFilterSheet.value = false
+  showDisplaySettingPopover.value = false
+  showForecastPopover.value = false
+  showMobileForecastSheet.value = true
+}
+
+const forecastTriggerShortLabel = computed(() => {
+  if (forecastPreset.value === 'none') return 'Dự báo hết hạn'
+  const fieldTag = forecastTargetField.value === 'grace' ? 'Ân hạn' : 'Hết hạn'
+  const w = activeForecastWindow.value
+  if (!w) return `${fieldTag}: Chọn kỳ`
+  if (forecastPreset.value === 'custom_range') {
+    return `${fieldTag}: ${w.rangeText}`
+  }
+  return `${fieldTag}: ${w.label}`
+})
 const isSidebarFilterExpanded = ref(false)
 const selectedMasterCustomer = ref('')
 
@@ -2964,6 +3387,185 @@ const filterNhaSanXuat = ref('all')
 const filterCustomer = ref('all')
 const quickFilter = ref('all')
 
+// Bộ lọc Dự báo Hết hạn theo kỳ (Preset 1 chạm + Chọn Tháng / Năm / Khoảng ngày)
+const forecastPreset = ref('none')
+const forecastTargetField = ref('expiration') // 'expiration' (EXPIRATION_TIME) | 'grace' (SO_NGAY_HIEU_LUC)
+const forecastIncludeHandled = ref(false)
+const forecastCustomMonth = ref(getNextMonthStr())
+const forecastCustomYear = ref(new Date().getFullYear() + 1)
+const forecastRangeStart = ref(getTodayStr())
+const forecastRangeEnd = ref(getOffsetDateStr(30))
+
+const FORECAST_QUICK_PRESETS = [
+  { key: 'next_30d', label: '30 ngày tới', group: 'rolling' },
+  { key: 'next_90d', label: '90 ngày tới', group: 'rolling' },
+  { key: 'this_month', label: 'Tháng này', group: 'calendar' },
+  { key: 'next_month', label: 'Tháng tới', group: 'calendar' },
+  { key: 'next_quarter', label: 'Quý tới', group: 'calendar' },
+  { key: 'this_year', label: 'Năm nay', group: 'calendar' },
+  { key: 'next_year', label: 'Năm tới', group: 'calendar' },
+]
+const FORECAST_ROLLING_PRESETS = FORECAST_QUICK_PRESETS.filter(p => p.group === 'rolling')
+const FORECAST_CALENDAR_TOP_PRESETS = FORECAST_QUICK_PRESETS.filter(p => ['this_month', 'next_month', 'next_quarter'].includes(p.key))
+const FORECAST_CALENDAR_BOTTOM_PRESETS = FORECAST_QUICK_PRESETS.filter(p => ['this_year', 'next_year'].includes(p.key))
+const FORECAST_CALENDAR_PRESETS = FORECAST_QUICK_PRESETS.filter(p => p.group === 'calendar')
+
+function getNextMonthStr() {
+  const d = new Date()
+  const next = new Date(d.getFullYear(), d.getMonth() + 1, 1)
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`
+}
+
+function getOffsetDateStr(days) {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function formatShortDateVi(dateObj) {
+  if (!dateObj || isNaN(dateObj.getTime())) return ''
+  return `${String(dateObj.getDate()).padStart(2, '0')}/${String(dateObj.getMonth() + 1).padStart(2, '0')}/${dateObj.getFullYear()}`
+}
+
+function parseIsoDateLocal(isoStr, endOfDay = false) {
+  if (!isoStr) return null
+  const parts = String(isoStr).trim().split('-').map(Number)
+  if (parts.length !== 3 || parts.some(isNaN)) return null
+  const [y, m, d] = parts
+  return endOfDay ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d, 0, 0, 0, 0)
+}
+
+function buildForecastWindow(presetKey) {
+  if (!presetKey || presetKey === 'none') return null
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  const d = now.getDate()
+  const todayStart = new Date(y, m, d, 0, 0, 0, 0)
+
+  const wrap = (start, end, label) => ({
+    start,
+    end,
+    label,
+    rangeText:
+      start && end
+        ? `${formatShortDateVi(start)} – ${formatShortDateVi(end)}`
+        : start
+          ? `Từ ${formatShortDateVi(start)}`
+          : end
+            ? `Đến ${formatShortDateVi(end)}`
+            : '',
+  })
+
+  if (presetKey === 'next_30d') {
+    const end = new Date(y, m, d + 30, 23, 59, 59, 999)
+    return wrap(todayStart, end, '30 ngày tới')
+  }
+  if (presetKey === 'next_90d') {
+    const end = new Date(y, m, d + 90, 23, 59, 59, 999)
+    return wrap(todayStart, end, '90 ngày tới')
+  }
+  if (presetKey === 'this_month') {
+    const start = new Date(y, m, 1, 0, 0, 0, 0)
+    const end = new Date(y, m + 1, 0, 23, 59, 59, 999)
+    return wrap(start, end, `Tháng này (${String(m + 1).padStart(2, '0')}/${y})`)
+  }
+  if (presetKey === 'next_month') {
+    const start = new Date(y, m + 1, 1, 0, 0, 0, 0)
+    const end = new Date(y, m + 2, 0, 23, 59, 59, 999)
+    return wrap(start, end, `Tháng tới (${String(start.getMonth() + 1).padStart(2, '0')}/${start.getFullYear()})`)
+  }
+  if (presetKey === 'next_quarter') {
+    const nextQStartMonth = (Math.floor(m / 3) + 1) * 3
+    const start = new Date(y, nextQStartMonth, 1, 0, 0, 0, 0)
+    const end = new Date(y, nextQStartMonth + 3, 0, 23, 59, 59, 999)
+    const qNum = Math.floor(start.getMonth() / 3) + 1
+    return wrap(start, end, `Quý tới (Q${qNum}/${start.getFullYear()})`)
+  }
+  if (presetKey === 'this_year') {
+    return wrap(new Date(y, 0, 1, 0, 0, 0, 0), new Date(y, 11, 31, 23, 59, 59, 999), `Năm nay (${y})`)
+  }
+  if (presetKey === 'next_year') {
+    return wrap(new Date(y + 1, 0, 1, 0, 0, 0, 0), new Date(y + 1, 11, 31, 23, 59, 59, 999), `Năm tới (${y + 1})`)
+  }
+  if (presetKey === 'custom_month') {
+    const [cy, cm] = String(forecastCustomMonth.value || getNextMonthStr()).split('-').map(Number)
+    if (!cy || !cm) return null
+    const start = new Date(cy, cm - 1, 1, 0, 0, 0, 0)
+    const end = new Date(cy, cm, 0, 23, 59, 59, 999)
+    return wrap(start, end, `Tháng ${String(cm).padStart(2, '0')}/${cy}`)
+  }
+  if (presetKey === 'custom_year') {
+    const cy = Number(forecastCustomYear.value) || (y + 1)
+    return wrap(new Date(cy, 0, 1, 0, 0, 0, 0), new Date(cy, 11, 31, 23, 59, 59, 999), `Năm ${cy}`)
+  }
+  if (presetKey === 'custom_range') {
+    let start = parseIsoDateLocal(forecastRangeStart.value, false)
+    let end = parseIsoDateLocal(forecastRangeEnd.value, true)
+    if (!start && !end) return null
+    if (start && end && start.getTime() > end.getTime()) {
+      const tmpStart = parseIsoDateLocal(forecastRangeEnd.value, false)
+      const tmpEnd = parseIsoDateLocal(forecastRangeStart.value, true)
+      start = tmpStart
+      end = tmpEnd
+    }
+    return wrap(start, end, 'Khoảng ngày')
+  }
+  return null
+}
+
+const activeForecastWindow = computed(() => buildForecastWindow(forecastPreset.value))
+const isForecastActive = computed(() => forecastPreset.value !== 'none' && Boolean(activeForecastWindow.value))
+
+const getForecastDateForItem = (item) => {
+  if (!item) return null
+  const raw = forecastTargetField.value === 'grace' ? item.SO_NGAY_HIEU_LUC : item.EXPIRATION_TIME
+  return parseDateForCalc(raw)
+}
+
+const getForecastPresetTooltip = (key) => {
+  const w = buildForecastWindow(key)
+  if (!w) return ''
+  const targetLbl = forecastTargetField.value === 'grace' ? 'Hạn ân hạn' : 'Ngày hết hạn bản quyền'
+  return `${targetLbl}: ${w.rangeText}`
+}
+
+const stepForecastCustomMonth = (delta) => {
+  const [cy, cm] = String(forecastCustomMonth.value || getNextMonthStr()).split('-').map(Number)
+  const base = new Date(cy || new Date().getFullYear(), (cm || 1) - 1 + delta, 1)
+  forecastCustomMonth.value = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}`
+}
+
+const clearForecastFilter = () => {
+  clearSessionPinnedCards()
+  forecastPreset.value = 'none'
+}
+
+const selectForecastPreset = (key) => {
+  clearSessionPinnedCards()
+  const isCustomKey = key === 'custom_month' || key === 'custom_year' || key === 'custom_range'
+  if (key === 'none' || (!isCustomKey && forecastPreset.value === key)) {
+    forecastPreset.value = 'none'
+    return
+  }
+  if (isCustomKey && forecastPreset.value === key) {
+    forecastPreset.value = 'none'
+    return
+  }
+  // Xóa các bộ lọc thời hạn cũ để tránh lọc chồng chéo gây ra 0 kết quả ngoài ý muốn
+  filterMode.value = 'all'
+  filterExpirationStatus.value = 'all'
+  filterExpirationMonths.value = 'all'
+  filterExpirationValue.value = ''
+  filterGraceStatus.value = 'all'
+  filterGraceMonths.value = 'all'
+  filterGraceValue.value = ''
+  if (['da_xu_ly', 'da_gia_han', 'khong_gia_han'].includes(quickFilter.value)) {
+    quickFilter.value = 'all'
+  }
+  forecastPreset.value = key
+}
+
 const convertDurationToDays = (val, unit) => {
   const num = parseFloat(val)
   if (isNaN(num) || num <= 0) return null
@@ -2974,15 +3576,27 @@ const convertDurationToDays = (val, unit) => {
 
 watch(filterExpirationValue, (newVal) => {
   const num = parseFloat(newVal)
-  if (!isNaN(num) && num > 0 && filterExpirationStatus.value === 'all') {
-    filterExpirationStatus.value = 'active'
+  if (!isNaN(num) && num > 0) {
+    if (forecastPreset.value !== 'none') forecastPreset.value = 'none'
+    if (filterExpirationStatus.value === 'all') {
+      filterExpirationStatus.value = 'active'
+    }
   }
 })
 
 watch(filterGraceValue, (newVal) => {
   const num = parseFloat(newVal)
-  if (!isNaN(num) && num > 0 && filterGraceStatus.value === 'all') {
-    filterGraceStatus.value = 'active'
+  if (!isNaN(num) && num > 0) {
+    if (forecastPreset.value !== 'none') forecastPreset.value = 'none'
+    if (filterGraceStatus.value === 'all') {
+      filterGraceStatus.value = 'active'
+    }
+  }
+})
+
+watch([filterExpirationStatus, filterGraceStatus, filterMode], ([expSt, graceSt, mode]) => {
+  if (forecastPreset.value !== 'none' && (expSt !== 'all' || graceSt !== 'all' || mode !== 'all')) {
+    forecastPreset.value = 'none'
   }
 })
 
@@ -2990,6 +3604,7 @@ const activeFilterCount = computed(() => {
   let c = 0
   if (searchQuery.value.trim()) c++
   if (filterMode.value !== 'all') c++
+  if (isForecastActive.value) c++
   if (filterExpirationStatus.value !== 'all' || convertDurationToDays(filterExpirationValue.value, filterExpirationUnit.value) !== null) c++
   if (filterGraceStatus.value !== 'all' || convertDurationToDays(filterGraceValue.value, filterGraceUnit.value) !== null) c++
   if (filterNhaSanXuat.value !== 'all') c++
@@ -3002,6 +3617,9 @@ const resetAllFilters = () => {
   clearSessionPinnedCards()
   searchQuery.value = ''
   filterMode.value = 'all'
+  forecastPreset.value = 'none'
+  forecastTargetField.value = 'expiration'
+  forecastIncludeHandled.value = false
   filterExpirationStatus.value = 'all'
   filterExpirationMonths.value = 'all'
   filterExpirationValue.value = ''
@@ -3064,6 +3682,7 @@ const totalRawCustomerCount = computed(() => {
 
 const setQuickFilter = (type) => {
   clearSessionPinnedCards()
+  forecastPreset.value = 'none'
   filterExpirationStatus.value = 'all'
   filterExpirationMonths.value = 'all'
   filterExpirationValue.value = ''
@@ -4183,8 +4802,51 @@ const linkedKhPct = computed(() => {
   return Math.round((kpiStats.value.linkedKh / baseData.value.length) * 100)
 })
 
+const forecastPresetCounts = computed(() => {
+  const counts = {
+    next_30d: 0,
+    next_90d: 0,
+    this_month: 0,
+    next_month: 0,
+    next_quarter: 0,
+    this_year: 0,
+    next_year: 0,
+  }
+  const windows = FORECAST_QUICK_PRESETS.map((p) => {
+    const w = buildForecastWindow(p.key)
+    return {
+      key: p.key,
+      startTs: w?.start ? w.start.getTime() : -Infinity,
+      endTs: w?.end ? w.end.getTime() : Infinity,
+    }
+  })
+  const includeHandled = forecastIncludeHandled.value
+
+  for (const item of baseData.value) {
+    if (!includeHandled && Boolean(getHandlingStatus(item))) continue
+    const d = getForecastDateForItem(item)
+    if (!d) continue
+    const ts = d.getTime()
+    for (const w of windows) {
+      if (ts >= w.startTs && ts <= w.endTs) {
+        counts[w.key]++
+      }
+    }
+  }
+  return counts
+})
+
 const matchesHandlingAndExpiryFilters = (item, statusStr, targetDate, expLimitDays, graceLimitDays) => {
   const handled = Boolean(statusStr);
+
+  if (isForecastActive.value && activeForecastWindow.value) {
+    if (!forecastIncludeHandled.value && handled) return false;
+    const fDate = getForecastDateForItem(item);
+    if (!fDate) return false;
+    const fTs = fDate.getTime();
+    if (activeForecastWindow.value.start && fTs < activeForecastWindow.value.start.getTime()) return false;
+    if (activeForecastWindow.value.end && fTs > activeForecastWindow.value.end.getTime()) return false;
+  }
 
   if (filterExpirationStatus.value !== 'all' || expLimitDays !== null) {
     const expDate = parseDateForCalc(item.EXPIRATION_TIME);
@@ -4395,8 +5057,18 @@ const allCustomerGroups = computed(() => {
     keys.push('KHÁCH HÀNG ẨN DANH')
   }
 
-  return keys.map(customer => {
-    const items = map.get(customer) || []
+  const groups = keys.map(customer => {
+    const rawItems = map.get(customer) || []
+    const items = isForecastActive.value
+      ? [...rawItems].sort((a, b) => {
+          const ha = Boolean(getHandlingStatus(a)) ? 1 : 0
+          const hb = Boolean(getHandlingStatus(b)) ? 1 : 0
+          if (ha !== hb) return ha - hb
+          const da = getForecastDateForItem(a)?.getTime() ?? Number.MAX_SAFE_INTEGER
+          const db = getForecastDateForItem(b)?.getTime() ?? Number.MAX_SAFE_INTEGER
+          return da - db
+        })
+      : rawItems
     let conHan = 0
     let quaHan = 0
     let conHieuLuc = 0
@@ -4412,6 +5084,8 @@ const allCustomerGroups = computed(() => {
     let maKhachHang = ''
     let vendorCustomer = ''
     let dbCompanyName = ''
+    let nearestForecastTs = Number.MAX_SAFE_INTEGER
+    let nearestForecastDateStr = ''
     const nsxSet = new Set()
 
     for (const i of items) {
@@ -4421,6 +5095,14 @@ const allCustomerGroups = computed(() => {
         daXuLy++
         if (status === 'Đã gia hạn') daGiaHan++
         else if (status === 'Không gia hạn') khongGiaHan++
+      }
+
+      if (isForecastActive.value) {
+        const dFc = getForecastDateForItem(i)
+        if (dFc && dFc.getTime() < nearestForecastTs) {
+          nearestForecastTs = dFc.getTime()
+          nearestForecastDateStr = formatShortDateVi(dFc)
+        }
       }
 
       const dExp = parseDateForCalc(i.EXPIRATION_TIME)
@@ -4472,9 +5154,24 @@ const allCustomerGroups = computed(() => {
       daXuLyExp,
       daXuLyGrace,
       nsxList: Array.from(nsxSet),
-      linkedPoPct
+      linkedPoPct,
+      nearestForecastTs,
+      nearestForecastDateStr
     }
   })
+
+  if (isForecastActive.value) {
+    groups.sort((a, b) => {
+      if (a.nearestForecastTs !== b.nearestForecastTs) {
+        return a.nearestForecastTs - b.nearestForecastTs
+      }
+      if (a.customer === 'KHÁCH HÀNG ẨN DANH') return 1
+      if (b.customer === 'KHÁCH HÀNG ẨN DANH') return -1
+      return a.customer.localeCompare(b.customer, 'vi')
+    })
+  }
+
+  return groups
 })
 
 const totalGroupsCount = computed(() => allCustomerGroups.value.length)
@@ -4516,11 +5213,15 @@ const updateMobileShellViewport = () => {
   isMobileShell.value = window.innerWidth <= MOBILE_SHELL_BREAKPOINT
   if (!isMobileShell.value) {
     showMobileFilterSheet.value = false
+    showMobileForecastSheet.value = false
+  } else {
+    showForecastPopover.value = false
   }
 }
 
 const switchMobileTab = (tab) => {
   showMobileFilterSheet.value = false
+  showMobileForecastSheet.value = false
   showDisplaySettingPopover.value = false
   mobileActiveTab.value = tab
   if (typeof window !== 'undefined') {
@@ -4530,16 +5231,19 @@ const switchMobileTab = (tab) => {
 
 const toggleMobileFilterSheet = () => {
   showDisplaySettingPopover.value = false
+  showMobileForecastSheet.value = false
   showMobileFilterSheet.value = !showMobileFilterSheet.value
 }
 
 const toggleMobileDisplaySheet = () => {
   showMobileFilterSheet.value = false
+  showMobileForecastSheet.value = false
   showDisplaySettingPopover.value = !showDisplaySettingPopover.value
 }
 
 const openMobileImportModal = () => {
   showMobileFilterSheet.value = false
+  showMobileForecastSheet.value = false
   showDisplaySettingPopover.value = false
   showImportModal.value = true
 }
@@ -4547,6 +5251,7 @@ const openMobileImportModal = () => {
 const mobileSheetFilterCount = computed(() => {
   let c = 0
   if (filterMode.value !== 'all') c++
+  if (isForecastActive.value) c++
   if (filterExpirationStatus.value !== 'all' || convertDurationToDays(filterExpirationValue.value, filterExpirationUnit.value) !== null) c++
   if (filterGraceStatus.value !== 'all' || convertDurationToDays(filterGraceValue.value, filterGraceUnit.value) !== null) c++
   if (filterNhaSanXuat.value !== 'all') c++
@@ -4558,6 +5263,9 @@ const mobileSheetFilterCount = computed(() => {
 const resetMobileSheetFilters = () => {
   clearSessionPinnedCards()
   filterMode.value = 'all'
+  forecastPreset.value = 'none'
+  forecastTargetField.value = 'expiration'
+  forecastIncludeHandled.value = false
   filterExpirationStatus.value = 'all'
   filterExpirationMonths.value = 'all'
   filterExpirationValue.value = ''
@@ -4707,6 +5415,19 @@ const flatSortedCards = computed(() => {
     }
   }
 
+  if (isForecastActive.value) {
+    return rows.sort((a, b) => {
+      const pa = pinnedSnapshot[getCardScopeKey(a)]
+      const pb = pinnedSnapshot[getCardScopeKey(b)]
+      const ha = Boolean(pa ? pa.initialStatus : getHandlingStatus(a)) ? 1 : 0
+      const hb = Boolean(pb ? pb.initialStatus : getHandlingStatus(b)) ? 1 : 0
+      if (ha !== hb) return ha - hb
+      const da = getForecastDateForItem(a)?.getTime() ?? Number.MAX_SAFE_INTEGER
+      const db = getForecastDateForItem(b)?.getTime() ?? Number.MAX_SAFE_INTEGER
+      return da - db
+    })
+  }
+
   return rows.sort((a, b) => {
     const ma = getSortMeta(a)
     const mb = getSortMeta(b)
@@ -4723,6 +5444,13 @@ watch(
     filterWeek,
     filterMonth,
     filterYear,
+    forecastPreset,
+    forecastTargetField,
+    forecastIncludeHandled,
+    forecastCustomMonth,
+    forecastCustomYear,
+    forecastRangeStart,
+    forecastRangeEnd,
     filterExpirationStatus,
     filterExpirationMonths,
     filterExpirationValue,
@@ -4804,6 +5532,7 @@ const selectMobileLicDetail = (row) => {
   selectedMasterCustomer.value = getDisplayCompanyForItem(row)
   if (isMobileShell.value) {
     showMobileFilterSheet.value = false
+    showMobileForecastSheet.value = false
     showDisplaySettingPopover.value = false
     mobileActiveTab.value = 'company_detail'
     if (typeof window !== 'undefined') {
@@ -4844,6 +5573,7 @@ const isAnyLicenseModalOpen = computed(() => {
     showAIChat.value ||
     asyncModal.value.show ||
     showMobileFilterSheet.value ||
+    showMobileForecastSheet.value ||
     (isMobileShell.value && showDisplaySettingPopover.value)
   )
 })
@@ -4875,7 +5605,7 @@ const renderedMainGroups = computed(() => {
   return allCustomerGroups.value.slice(0, displayLimit.value)
 })
 
-watch([searchQuery, quickFilter, filterExpirationStatus, filterExpirationValue, filterGraceStatus, filterGraceValue], () => {
+watch([searchQuery, quickFilter, forecastPreset, forecastTargetField, forecastIncludeHandled, forecastCustomMonth, forecastCustomYear, forecastRangeStart, forecastRangeEnd, filterExpirationStatus, filterExpirationValue, filterGraceStatus, filterGraceValue], () => {
   displayLimit.value = 10
   flatDisplayLimit.value = 24
 })
@@ -12364,5 +13094,937 @@ onUnmounted(() => {
   background: #ffffff;
   border-color: #cbd5e1;
   color: #475569;
+}
+
+/* ==========================================================================
+   BỘ LỌC DỰ BÁO HẾT HẠN THEO KỲ (PC POPOVER KIỂU 1 + MOBILE TRIGGER & SHEET)
+   ========================================================================== */
+.lic-fc-popover-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lic-fc-trigger-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.lic-fc-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  max-width: 245px;
+}
+
+.lic-fc-trigger-btn:hover,
+.lic-fc-trigger-btn.active {
+  border-color: #38bdf8;
+  color: #f0f9ff;
+  background: rgba(14, 165, 233, 0.2);
+}
+
+.lic-fc-trigger-btn.is-rolling-active {
+  border-color: #fbbf24;
+  background: rgba(217, 119, 6, 0.26);
+  color: #fffbeb;
+}
+
+.lic-fc-trigger-group.is-active .lic-fc-trigger-btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+}
+
+.lic-fc-trigger-lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lic-fc-trigger-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.72);
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.lic-fc-trigger-btn.is-rolling-active .lic-fc-trigger-badge {
+  background: rgba(217, 119, 6, 0.9);
+}
+
+.lic-fc-trigger-badge.is-subtle {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.lic-fc-trigger-caret {
+  flex-shrink: 0;
+  opacity: 0.75;
+  transition: transform 0.16s ease;
+}
+
+.lic-fc-trigger-caret.is-open {
+  transform: rotate(180deg);
+}
+
+.lic-fc-trigger-clear {
+  height: 31px;
+  padding: 0 8px;
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+  border: 1px solid #38bdf8;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(14, 165, 233, 0.28);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.lic-fc-trigger-clear:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear {
+  border-color: #fbbf24;
+  background: rgba(217, 119, 6, 0.34);
+  color: #fef3c7;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear {
+  border-color: #d97706;
+  border-left-color: #fde68a;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+/* Popover Dropdown (PC) */
+.lic-fc-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 396px;
+  max-width: calc(100vw - 24px);
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+  padding: 13px;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.lic-fc-pop-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.lic-fc-field-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.lic-fc-field-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lic-fc-field-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.lic-fc-handled-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.65);
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.lic-fc-handled-toggle input {
+  width: 13px;
+  height: 13px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.lic-fc-handled-toggle.active {
+  border-color: rgba(56, 189, 248, 0.52);
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.18);
+}
+
+.lic-fc-pop-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #1e293b;
+}
+
+.lic-fc-pop-sec.is-last {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.lic-fc-pop-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lic-fc-pop-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lic-fc-pop-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 33px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-width: 0;
+  transition: all 0.15s ease;
+}
+
+.lic-fc-pop-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lic-fc-pop-btn strong {
+  font-size: 11px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.68);
+  color: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.lic-fc-pop-btn:hover {
+  border-color: rgba(125, 211, 252, 0.55);
+  background: rgba(30, 41, 59, 0.96);
+  color: #ffffff;
+}
+
+.lic-fc-pop-btn.is-zero:not(.active) {
+  opacity: 0.56;
+}
+
+.lic-fc-pop-btn.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.45) 0%, rgba(37, 99, 235, 0.36) 100%);
+  color: #ffffff;
+}
+
+.lic-fc-pop-btn.active strong {
+  background: rgba(14, 165, 233, 0.8);
+  color: #ffffff;
+}
+
+.lic-fc-pop-btn.is-rolling.active {
+  border-color: #fbbf24;
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.48) 0%, rgba(245, 158, 11, 0.34) 100%);
+}
+
+.lic-fc-pop-btn.is-rolling.active strong {
+  background: rgba(217, 119, 6, 0.88);
+}
+
+.lic-fc-pop-custom-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.lic-fc-pop-tab {
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.lic-fc-pop-tab:hover {
+  color: #e2e8f0;
+}
+
+.lic-fc-pop-tab.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.lic-fc-pop-picker-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.lic-fc-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.9);
+  color: #e2e8f0;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lic-fc-step-btn:hover {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.lic-fc-date-input {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(2, 6, 23, 0.65);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.lic-fc-date-input.is-grow {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.lic-fc-date-input:focus {
+  border-color: #38bdf8;
+}
+
+.lic-fc-year-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.lic-fc-year-val.is-grow {
+  flex: 1;
+}
+
+.lic-fc-pop-range-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.lic-fc-pop-range-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.lic-fc-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.22);
+}
+
+.lic-fc-pop-foot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.lic-fc-pop-foot-meta strong {
+  color: #f0f9ff;
+  font-size: 11.5px;
+}
+
+.lic-fc-pop-foot-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lic-fc-pop-reset {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lic-fc-pop-reset:hover {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.lic-fc-pop-done {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: none;
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Sidebar Company Nearest-Expiry Pill */
+.lic-sidebar-nearest-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+  font-size: 10.5px;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.lic-sidebar-nearest-badge strong {
+  color: #ffffff;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Mobile Collapsed Forecast Trigger Bar (1 dòng gọn → bấm mở Bottom Sheet) */
+.lic-mob-fc-trigger-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lic-mob-fc-trigger-bar.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(37, 99, 235, 0.22) 100%);
+  color: #f0f9ff;
+}
+
+.lic-mob-fct-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lic-mob-fct-ico {
+  display: inline-flex;
+  align-items: center;
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+.lic-mob-fct-text {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lic-mob-fct-count {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.72);
+  color: #ffffff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lic-mob-fct-hint {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lic-mob-fct-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lic-mob-fct-clear {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.lic-mob-fct-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+/* Mobile Forecast Bottom Sheet Styles */
+.lic-ms-fc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lic-ms-fc-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.lic-ms-fc-sw-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.lic-ms-fc-sw-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.lic-ms-fc-custom-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.lic-ms-date-input.is-inline {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: center;
+  height: 32px;
+}
+
+.lic-ms-fc-range-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lic-ms-fc-range-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.lic-ms-fc-handled-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(30, 41, 59, 0.52);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lic-ms-fc-handled-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.lic-ms-fc-handled-check.active {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.16);
+  color: #f0f9ff;
+}
+
+.lic-ms-fc-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #bae6fd;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ─── LIGHT BLUE THEME OVERRIDES (PC POPOVER + MOBILE TRIGGER & SHEET) ─── */
+.sr-page.theme-light-blue .lic-fc-trigger-btn {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-btn:hover,
+.sr-page.theme-light-blue .lic-fc-trigger-btn.active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-btn.is-rolling-active {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #92400e;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-badge.is-subtle {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-clear {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  border-left-color: #bae6fd;
+  color: #0369a1;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-clear:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear {
+  border-color: #fbbf24;
+  background: rgba(217, 119, 6, 0.34);
+  color: #fef3c7;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear {
+  border-color: #d97706;
+  border-left-color: #fde68a;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sr-page.theme-light-blue .lic-fc-trigger-group.is-rolling-group .lic-fc-trigger-clear:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.sr-page.theme-light-blue .lic-fc-popover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-controls,
+.sr-page.theme-light-blue .lic-fc-pop-sec {
+  border-bottom-color: #e2e8f0;
+}
+
+.sr-page.theme-light-blue .lic-fc-field-switch,
+.sr-page.theme-light-blue .lic-fc-pop-custom-tabs {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.sr-page.theme-light-blue .lic-fc-field-btn,
+.sr-page.theme-light-blue .lic-fc-pop-tab {
+  color: #475569;
+}
+
+.sr-page.theme-light-blue .lic-fc-field-btn.active,
+.sr-page.theme-light-blue .lic-fc-pop-tab.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.sr-page.theme-light-blue .lic-fc-handled-toggle {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.sr-page.theme-light-blue .lic-fc-handled-toggle.active {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn strong {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn:hover {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn.active {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn.active strong {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-btn.is-rolling.active {
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+  border-color: #d97706;
+}
+
+.sr-page.theme-light-blue .lic-fc-step-btn,
+.sr-page.theme-light-blue .lic-fc-date-input {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-year-val {
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-range-col {
+  color: #475569;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-foot {
+  border-top-color: #e2e8f0;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-foot-meta {
+  color: #64748b;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-foot-meta strong {
+  color: #0f172a;
+}
+
+.sr-page.theme-light-blue .lic-fc-pop-reset {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.sr-page.theme-light-blue .lic-sidebar-nearest-badge {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.sr-page.theme-light-blue .lic-sidebar-nearest-badge strong {
+  color: #78350f;
+}
+
+.sr-page.theme-light-blue .lic-mob-fc-trigger-bar {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.sr-page.theme-light-blue .lic-mob-fc-trigger-bar.is-active {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0369a1;
+}
+
+.sr-page.theme-light-blue .lic-mob-fct-ico,
+.sr-page.theme-light-blue .lic-mob-fct-action {
+  color: #0284c7;
+}
+
+.sr-page.theme-light-blue .lic-mob-fct-hint {
+  color: #64748b;
+}
+
+.sr-page.theme-light-blue .lic-mob-fct-clear {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-switch,
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-custom-tabs {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-sw-btn {
+  color: #475569;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-sw-btn.active {
+  color: #ffffff;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-range-col {
+  color: #475569;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-handled-check {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-handled-check.active {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+.lic-mob-sheet-overlay.is-light .lic-ms-fc-summary {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
 }
 </style>
