@@ -249,6 +249,7 @@
               :class="[
                 msg.direction === 'out' ? 'is-out' : 'is-in',
                 msg.isAgentSource ? 'is-agent' : '',
+                msg.sending ? 'is-sending' : '',
                 msg.ok === false ? 'is-failed' : ''
               ]"
             >
@@ -266,7 +267,8 @@
                   <span class="zchat-bubble-time">
                     {{ formatClockTime(msg.timestamp) }}
                     <template v-if="msg.direction === 'out'">
-                      <span v-if="msg.ok !== false" class="zchat-st-ok" title="Đã gửi thành công">✓</span>
+                      <span v-if="msg.sending" class="zchat-st-sending">{{ msg.sendingLabel || 'Đang gửi...' }}</span>
+                      <span v-else-if="msg.ok !== false" class="zchat-st-ok" title="Đã gửi thành công">✓</span>
                       <span v-else class="zchat-st-err" :title="msg.response || 'Lỗi gửi'">✕ Lỗi</span>
                     </template>
                   </span>
@@ -570,6 +572,7 @@ const messagesScrollRef = ref(null)
 const composerTextareaRef = ref(null)
 const photoFileInputRef = ref(null)
 const pendingImages = ref([])
+const optimisticMessages = ref([])
 const showPhotoUrlBar = ref(false)
 const photoUrlInput = ref('')
 const isDragOver = ref(false)
@@ -744,6 +747,11 @@ const buildUnifiedMessagesForChat = (chatId) => {
       isAgentSource: isAgentOrManualSource(src),
       isAutoSystem: isAutoScheduledOrEventSource(src)
     })
+  }
+
+  for (const o of optimisticMessages.value || []) {
+    if (String(o?.chatId || '').trim() !== cleanId) continue
+    list.push(o)
   }
 
   list.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
@@ -1166,13 +1174,36 @@ const removePendingImage = (idx) => {
   pendingImages.value.splice(idx, 1)
 }
 
-const clearAllPendingImages = () => {
-  for (const item of pendingImages.value) {
-    if (item?.isObjectUrl && item.previewUrl) {
-      URL.revokeObjectURL(item.previewUrl)
+const clearAllPendingImages = (revokeUrls = true) => {
+  if (revokeUrls) {
+    for (const item of pendingImages.value) {
+      if (item?.isObjectUrl && item.previewUrl) {
+        URL.revokeObjectURL(item.previewUrl)
+      }
     }
   }
   pendingImages.value = []
+}
+
+const removeOptimisticByUids = (uids = []) => {
+  if (!uids.length) return
+  const idSet = new Set(uids)
+  const kept = []
+  for (const item of optimisticMessages.value) {
+    if (idSet.has(item.uid)) {
+      if (item._revokeUrl) URL.revokeObjectURL(item._revokeUrl)
+    } else {
+      kept.push(item)
+    }
+  }
+  optimisticMessages.value = kept
+}
+
+const clearAllOptimisticMessages = () => {
+  for (const item of optimisticMessages.value) {
+    if (item._revokeUrl) URL.revokeObjectURL(item._revokeUrl)
+  }
+  optimisticMessages.value = []
 }
 
 const pinActiveAsDefault = async () => {
@@ -1220,59 +1251,108 @@ const sendChatMessageNow = async () => {
   const hasText = Boolean(draftText.value.trim())
   const hasPhotos = pendingImages.value.length > 0
   if (!activeChatId.value || (!hasText && !hasPhotos) || sendingNow.value) return
+
+  const targetChatId = activeChatId.value
+  const targetName = activeThread.value?.name || targetChatId
+  const rawDraft = draftText.value
+  const queue = hasPhotos ? [...pendingImages.value] : []
+
+  // Xóa ô nhập ngay lập tức + đẩy bong bóng tạm (Optimistic UI) tạo cảm giác 0ms như app Zalo
+  draftText.value = ''
+  clearAllPendingImages(false)
+
   sendingNow.value = true
   sendingStatusText.value = ''
   sendFeedback.text = ''
+
+  const optUids = []
   try {
     const finalText = hasText
       ? await renderBotTemplate(
-          draftText.value,
+          rawDraft,
           {},
           { webAppUrl: config.value.webAppUrl, taskLinkMode: config.value.taskLinkMode }
         )
       : ''
 
     if (hasPhotos) {
-      const queue = [...pendingImages.value]
+      const nowBase = Date.now()
+      const optItems = queue.map((item, idx) => {
+        const uid = `opt_${nowBase}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+        optUids.push(uid)
+        return reactive({
+          uid,
+          direction: 'out',
+          chatId: targetChatId,
+          senderName: config.value.botName || 'Bot SONAI SI',
+          text: idx === 0 && finalText ? finalText : '[Hình ảnh]',
+          photoUrl: item.previewUrl,
+          timestamp: new Date(nowBase + idx).toISOString(),
+          source: 'agent_chat_photo',
+          ok: true,
+          sending: true,
+          sendingLabel: item.remoteUrl ? 'Đang gửi ảnh...' : 'Đang nén & tải ảnh...',
+          isAgentSource: true,
+          isAutoSystem: false,
+          _revokeUrl: item.isObjectUrl ? item.previewUrl : ''
+        })
+      })
+      optimisticMessages.value.push(...optItems)
+      scrollToBottom()
+
+      // Nén & tải lên Cloudinary SONG SONG tất cả ảnh để tối ưu tốc độ tối đa
+      sendingStatusText.value = queue.length > 1 ? `Nén & tải ${queue.length} ảnh...` : 'Đang nén & tải...'
+      const uploadResults = await Promise.all(
+        queue.map(async (item, idx) => {
+          if (item.remoteUrl) {
+            return { ok: true, url: item.remoteUrl }
+          }
+          try {
+            const uploaded = await uploadZaloChatImage(item.file)
+            optItems[idx].sendingLabel = 'Đang chuyển vào Zalo...'
+            return { ok: true, url: uploaded.url }
+          } catch (err) {
+            optItems[idx].sending = false
+            optItems[idx].ok = false
+            return { ok: false, error: err?.message || 'Lỗi tải ảnh lên Cloudinary' }
+          }
+        })
+      )
+
       let okCount = 0
       let firstError = ''
-
       for (let i = 0; i < queue.length; i++) {
-        const item = queue[i]
-        let targetUrl = item.remoteUrl
-        if (!targetUrl && item.file) {
-          sendingStatusText.value =
-            queue.length > 1 ? `Tải ảnh ${i + 1}/${queue.length}...` : 'Đang tải ảnh...'
-          const uploaded = await uploadZaloChatImage(item.file)
-          targetUrl = uploaded.url
+        const up = uploadResults[i]
+        if (!up.ok) {
+          if (!firstError) firstError = up.error
+          continue
         }
-
         sendingStatusText.value =
-          queue.length > 1 ? `Đang gửi ${i + 1}/${queue.length}...` : 'Đang gửi ảnh...'
+          queue.length > 1 ? `Gửi Zalo ${i + 1}/${queue.length}...` : 'Đang gửi Zalo...'
+        optItems[i].sendingLabel = 'Đang gửi Zalo...'
         const r = await sendZaloBotPhoto({
           botToken: config.value.botToken,
-          chatId: activeChatId.value,
-          photoUrl: targetUrl,
+          chatId: targetChatId,
+          photoUrl: up.url,
           caption: i === 0 ? finalText : '',
           source: 'agent_chat_photo'
         })
         if (r && r.ok) {
           okCount++
-        } else if (!firstError) {
-          firstError = r?.description || 'Lỗi gửi ảnh'
+          removeOptimisticByUids([optItems[i].uid])
+        } else {
+          if (!firstError) firstError = r?.description || 'Lỗi gửi ảnh'
+          removeOptimisticByUids([optItems[i].uid])
         }
       }
 
       if (okCount === queue.length) {
         sendFeedback.ok = true
-        sendFeedback.text = `Đã gửi ${okCount} ảnh tới ${activeThread.value?.name || activeChatId.value} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
-        draftText.value = ''
-        clearAllPendingImages()
+        sendFeedback.text = `Đã gửi ${okCount} ảnh tới ${targetName} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
         scrollToBottom()
       } else if (okCount > 0) {
         sendFeedback.ok = false
         sendFeedback.text = `Đã gửi ${okCount}/${queue.length} ảnh (có ảnh lỗi: ${firstError}).`
-        clearAllPendingImages()
         scrollToBottom()
       } else {
         sendFeedback.ok = false
@@ -1281,25 +1361,53 @@ const sendChatMessageNow = async () => {
       return
     }
 
+    // Gửi tin nhắn văn bản với Optimistic UI 0ms
+    const textOptUid = `opt_txt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    optUids.push(textOptUid)
+    optimisticMessages.value.push({
+      uid: textOptUid,
+      direction: 'out',
+      chatId: targetChatId,
+      senderName: config.value.botName || 'Bot SONAI SI',
+      text: finalText,
+      photoUrl: '',
+      timestamp: new Date().toISOString(),
+      source: 'agent_chat',
+      ok: true,
+      sending: true,
+      sendingLabel: 'Đang gửi...',
+      isAgentSource: true,
+      isAutoSystem: false,
+      _revokeUrl: ''
+    })
+    scrollToBottom()
+
     const r = await sendZaloBotMessage({
       botToken: config.value.botToken,
-      chatId: activeChatId.value,
+      chatId: targetChatId,
       text: finalText,
       source: 'agent_chat'
     })
+    removeOptimisticByUids([textOptUid])
+
     if (r && r.ok) {
       sendFeedback.ok = true
-      sendFeedback.text = `Đã gửi tới ${activeThread.value?.name || activeChatId.value} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
-      draftText.value = ''
+      sendFeedback.text = `Đã gửi tới ${targetName} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
       scrollToBottom()
     } else {
+      draftText.value = rawDraft
       sendFeedback.ok = false
       sendFeedback.text = 'Gửi thất bại: ' + (r?.description || 'Lỗi không xác định')
     }
   } catch (err) {
+    removeOptimisticByUids(optUids)
+    if (!hasPhotos && !draftText.value) {
+      draftText.value = rawDraft
+    }
     sendFeedback.ok = false
     sendFeedback.text = 'Lỗi gửi tin nhắn: ' + (err?.message || err)
   } finally {
+    removeOptimisticByUids(optUids)
     sendingNow.value = false
     sendingStatusText.value = ''
   }
@@ -1378,6 +1486,7 @@ onUnmounted(() => {
     window.removeEventListener('keydown', handleGlobalKeydown)
   }
   clearAllPendingImages()
+  clearAllOptimisticMessages()
   if (typeof unsubRecipients === 'function') unsubRecipients()
   if (typeof unsubInbox === 'function') unsubInbox()
   if (typeof unsubLogs === 'function') unsubLogs()
@@ -2252,6 +2361,14 @@ onUnmounted(() => {
 }
 .zchat-photo-img:hover {
   filter: brightness(1.06);
+}
+.zchat-msg-row.is-sending .zchat-bubble {
+  opacity: 0.78;
+}
+.zchat-st-sending {
+  color: #38bdf8;
+  font-weight: 700;
+  margin-left: 4px;
 }
 
 .zchat-attach-btn {

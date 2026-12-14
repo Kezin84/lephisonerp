@@ -265,14 +265,76 @@ export const disableZaloBotWebhook = async ({ botToken }) => {
   return await callZaloBotApi(botToken, 'deleteWebhook', {})
 }
 
+export const compressImageForZalo = async (file, { maxSide = 1600, quality = 0.84 } = {}) => {
+  if (!file || typeof window === 'undefined' || typeof document === 'undefined') return file
+  const mime = String(file.type || '').toLowerCase()
+  // Giữ nguyên GIF động hoặc ảnh JPEG đã rất nhẹ (< 180KB)
+  if (!mime.startsWith('image/') || mime === 'image/gif' || mime === 'image/svg+xml') return file
+  if ((mime === 'image/jpeg' || mime === 'image/jpg') && file.size > 0 && file.size <= 180 * 1024) {
+    return file
+  }
+
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Không thể đọc dữ liệu ảnh để nén'))
+      el.src = objectUrl
+    })
+
+    const origW = img.naturalWidth || img.width || 0
+    const origH = img.naturalHeight || img.height || 0
+    if (!origW || !origH) return file
+
+    let targetW = origW
+    let targetH = origH
+    const longest = Math.max(origW, origH)
+    if (longest > maxSide) {
+      const ratio = maxSide / longest
+      targetW = Math.max(1, Math.round(origW * ratio))
+      targetH = Math.max(1, Math.round(origH * ratio))
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.width = targetW
+    canvas.height = targetH
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return file
+
+    // Tô nền trắng tránh ảnh PNG trong suốt bị nền đen khi nén sang JPEG
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, targetW, targetH)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, targetW, targetH)
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
+    if (!blob) return file
+
+    // Chỉ dùng bản nén nếu nhẹ hơn bản gốc (hoặc đã thu nhỏ kích thước từ ảnh PNG nặng)
+    if (blob.size >= file.size && longest <= maxSide) {
+      return file
+    }
+
+    const baseName = String(file.name || 'zalo_photo').replace(/\.[^.]+$/, '')
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+  } catch {
+    return file
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
 export const uploadZaloChatImage = async (file) => {
   if (!file) throw new Error('Không có tệp hình ảnh để tải lên.')
+  const optimizedFile = await compressImageForZalo(file)
   const st = getSystemConfigSync().storage || {}
   const cloudName = String(st.cloudinaryCloudName || 'db6fzs3rh').trim()
   const uploadPreset = String(st.cloudinaryUploadPreset || 'upload_file').trim()
 
   const fd = new FormData()
-  fd.append('file', file)
+  fd.append('file', optimizedFile)
   fd.append('upload_preset', uploadPreset)
 
   const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
@@ -292,7 +354,9 @@ export const uploadZaloChatImage = async (file) => {
   return {
     url,
     width: Number(data?.width || 0),
-    height: Number(data?.height || 0)
+    height: Number(data?.height || 0),
+    originalBytes: file.size || 0,
+    uploadedBytes: optimizedFile.size || 0
   }
 }
 
