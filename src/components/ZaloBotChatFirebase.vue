@@ -126,7 +126,30 @@
     </aside>
 
     <!-- CỘT PHẢI: KHUNG CHAT 2 CHIỀU -->
-    <section class="zchat-main">
+    <section
+      class="zchat-main"
+      :class="{ 'is-drag-over': isDragOver }"
+      @dragenter.prevent="onDragEnter"
+      @dragover.prevent="onDragOver"
+      @dragleave.prevent="onDragLeave"
+      @drop.prevent="onDropFiles"
+    >
+      <div v-if="isDragOver && activeThread" class="zchat-drop-overlay">
+        <div class="zchat-drop-card">
+          <div style="font-size: 2rem; margin-bottom: 6px;">🖼️</div>
+          <div>Thả ảnh vào đây để gửi qua Zalo Bot</div>
+        </div>
+      </div>
+
+      <div v-if="isMockModeLocal" class="zchat-mock-banner">
+        <span>
+          <strong>Chế độ MOCK DB (localhost):</strong> Tin nhắn khách gửi qua Webhook đang lưu trên Firebase <strong>LIVE</strong>, không hiện ở Mock DB.
+        </span>
+        <button type="button" class="zchat-mock-switch-btn" @click="handleSwitchToLiveDb">
+          Chuyển sang LIVE
+        </button>
+      </div>
+
       <template v-if="activeThread">
         <!-- HEADER HỘI THOẠI -->
         <header class="zchat-chat-head">
@@ -249,7 +272,20 @@
                   </span>
                 </div>
 
-                <div class="zchat-bubble-body">
+                <div v-if="msg.photoUrl" class="zchat-photo-wrap">
+                  <img
+                    :src="msg.photoUrl"
+                    :alt="msg.text || 'Hình ảnh Zalo'"
+                    class="zchat-photo-img"
+                    loading="lazy"
+                    @click="openLightbox(msg.photoUrl, msg.text)"
+                  />
+                </div>
+
+                <div
+                  v-if="msg.text && (!msg.photoUrl || msg.text !== '[Hình ảnh]')"
+                  class="zchat-bubble-body"
+                >
                   <template v-for="(lineObj, lIdx) in tokenizeMessageLines(msg.text)" :key="lIdx">
                     <strong v-if="lineObj.isHeader" class="zchat-line-header">
                       <template v-for="(seg, segIdx) in lineObj.segments" :key="segIdx">
@@ -281,6 +317,25 @@
 
                 <div class="zchat-bubble-foot">
                   <button
+                    v-if="msg.photoUrl"
+                    type="button"
+                    class="zchat-reuse-btn"
+                    @click="openLightbox(msg.photoUrl, msg.text)"
+                    title="Xem ảnh kích thước lớn"
+                  >
+                    Xem ảnh
+                  </button>
+                  <button
+                    v-if="msg.photoUrl"
+                    type="button"
+                    class="zchat-reuse-btn"
+                    @click="reusePhotoIntoComposer(msg.photoUrl, msg.text)"
+                    title="Gửi lại ảnh này"
+                  >
+                    Gửi lại ảnh
+                  </button>
+                  <button
+                    v-if="msg.text && msg.text !== '[Hình ảnh]'"
                     type="button"
                     class="zchat-reuse-btn"
                     @click="reuseTextIntoComposer(msg.text)"
@@ -311,6 +366,33 @@
               </button>
             </div>
             <div class="zchat-var-row">
+              <input
+                ref="photoFileInputRef"
+                type="file"
+                accept="image/*"
+                multiple
+                style="display: none;"
+                data-testid="agent-chat-photo-input"
+                @change="handlePhotoFileSelect"
+              />
+              <button
+                type="button"
+                class="zchat-attach-btn"
+                title="Chọn ảnh từ máy để gửi qua Zalo (hoặc Ctrl+V dán ảnh chụp màn hình)"
+                @click="triggerPhotoPicker"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                <span>Gửi ảnh</span>
+              </button>
+              <button
+                type="button"
+                class="zchat-attach-btn is-link"
+                :class="{ active: showPhotoUrlBar }"
+                title="Dán link ảnh https:// trực tiếp"
+                @click="showPhotoUrlBar = !showPhotoUrlBar"
+              >
+                <span>Link ảnh</span>
+              </button>
               <button
                 v-for="v in quickVars"
                 :key="v.code"
@@ -320,6 +402,40 @@
                 @click="insertQuickVar(v.code)"
               >
                 {{ v.code }}
+              </button>
+            </div>
+          </div>
+
+          <div v-if="showPhotoUrlBar" class="zchat-photo-url-bar">
+            <input
+              v-model.trim="photoUrlInput"
+              type="url"
+              class="zchat-photo-url-input"
+              placeholder="Dán link ảnh https://... (JPG, PNG, WEBP) rồi bấm Thêm"
+              @keydown.enter.prevent="addPhotoByUrl"
+            />
+            <button type="button" class="zchat-photo-url-add" @click="addPhotoByUrl">Thêm ảnh</button>
+          </div>
+
+          <div v-if="pendingImages.length > 0" class="zchat-pending-photos">
+            <div v-for="(img, idx) in pendingImages" :key="img.id" class="zchat-pending-item">
+              <img
+                :src="img.previewUrl"
+                :alt="img.name"
+                class="zchat-pending-thumb"
+                @click="openLightbox(img.previewUrl, img.name)"
+              />
+              <div class="zchat-pending-meta">
+                <span class="zchat-pending-name" :title="img.name">{{ img.name }}</span>
+                <span class="zchat-pending-sub">{{ img.remoteUrl ? 'Link HTTPS' : formatFileSize(img.size) }}</span>
+              </div>
+              <button
+                type="button"
+                class="zchat-pending-del"
+                title="Gỡ ảnh này"
+                @click="removePendingImage(idx)"
+              >
+                ✕
               </button>
             </div>
           </div>
@@ -342,7 +458,12 @@
               aria-label="Nhập nội dung tin nhắn gửi qua ZaloBot"
               rows="3"
               class="zchat-textarea"
-              :placeholder="`Nhắn tới ${activeThread.name}... (Ctrl + Enter để gửi nhanh)`"
+              :placeholder="
+                pendingImages.length > 0
+                  ? `Nhập chú thích kèm ${pendingImages.length} ảnh gửi tới ${activeThread.name}... (Ctrl + Enter để gửi)`
+                  : `Nhắn tới ${activeThread.name}... (Ctrl + V để dán ảnh, Ctrl + Enter để gửi)`
+              "
+              @paste="handleComposerPaste"
               @keydown.ctrl.enter.prevent="sendChatMessageNow"
             ></textarea>
             <div class="zchat-send-col">
@@ -350,14 +471,14 @@
                 type="button"
                 class="zchat-send-btn"
                 data-testid="agent-chat-send-btn"
-                :disabled="sendingNow || !draftText.trim()"
+                :disabled="sendingNow || (!draftText.trim() && pendingImages.length === 0)"
                 @click="sendChatMessageNow"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-                <span>{{ sendingNow ? 'Đang gửi...' : 'Gửi' }}</span>
+                <span>{{ sendingProgressLabel }}</span>
               </button>
               <span class="zchat-char-count" :class="{ 'is-multi': draftText.length > 1850 }">
-                {{ draftText.length }} ký tự
+                <template v-if="pendingImages.length > 0">{{ pendingImages.length }} ảnh • </template>{{ draftText.length }} ký tự
                 <template v-if="draftText.length > 1850"> ({{ splitCount }} tin)</template>
               </span>
             </div>
@@ -373,16 +494,46 @@
         </div>
       </div>
     </section>
+
+    <!-- LIGHTBOX XEM ẢNH TOÀN MÀN HÌNH -->
+    <div
+      v-if="lightbox.open"
+      class="zchat-lightbox-overlay bg-lightbox-overlay"
+      @click.self="closeLightbox"
+    >
+      <div class="zchat-lightbox-card">
+        <div class="zchat-lightbox-top">
+          <span class="zchat-lightbox-caption">{{ lightbox.caption || 'Hình ảnh Zalo Bot' }}</span>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <a
+              :href="lightbox.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="zchat-lightbox-open"
+            >
+              Mở ảnh gốc ↗
+            </a>
+            <button type="button" class="zchat-lightbox-close" @click="closeLightbox">✕</button>
+          </div>
+        </div>
+        <div class="zchat-lightbox-body">
+          <img :src="lightbox.url" :alt="lightbox.caption || 'Hình ảnh'" class="zchat-lightbox-img" />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { isLocalDevHost, isMockDbActive, switchDbModeAndReload } from '../services/systemConfig'
 import {
   getDefaultZaloBotConfig,
   fetchZaloBotConfig,
   saveZaloBotConfig,
   sendZaloBotMessage,
+  sendZaloBotPhoto,
+  uploadZaloChatImage,
   renderBotTemplate,
   pollZaloBotCommandsOnce,
   fetchWorkerHeartbeat,
@@ -408,12 +559,52 @@ const msgViewFilter = ref('chat_only')
 
 const draftText = ref('')
 const sendingNow = ref(false)
+const sendingStatusText = ref('')
 const pollingNow = ref(false)
 const savingPin = ref(false)
 const workerFresh = ref(false)
+const isMockModeLocal = computed(() => isLocalDevHost() && isMockDbActive())
+const handleSwitchToLiveDb = () => switchDbModeAndReload()
 
 const messagesScrollRef = ref(null)
 const composerTextareaRef = ref(null)
+const photoFileInputRef = ref(null)
+const pendingImages = ref([])
+const showPhotoUrlBar = ref(false)
+const photoUrlInput = ref('')
+const isDragOver = ref(false)
+let dragDepth = 0
+
+const lightbox = reactive({
+  open: false,
+  url: '',
+  caption: ''
+})
+
+const openLightbox = (url, caption = '') => {
+  if (!url) return
+  lightbox.url = url
+  lightbox.caption = caption && caption !== '[Hình ảnh]' ? caption : ''
+  lightbox.open = true
+}
+
+const closeLightbox = () => {
+  lightbox.open = false
+  lightbox.url = ''
+  lightbox.caption = ''
+}
+
+const handleGlobalKeydown = (e) => {
+  if (e.key === 'Escape' && lightbox.open) {
+    closeLightbox()
+  }
+}
+
+const sendingProgressLabel = computed(() => {
+  if (sendingStatusText.value) return sendingStatusText.value
+  if (sendingNow.value) return 'Đang gửi...'
+  return pendingImages.value.length > 0 ? 'Gửi ảnh' : 'Gửi'
+})
 
 const sendFeedback = reactive({
   ok: true,
@@ -525,6 +716,7 @@ const buildUnifiedMessagesForChat = (chatId) => {
       chatId: cleanId,
       senderName: m.senderName || m.displayName || 'Người dùng Zalo',
       text: String(m.text || ''),
+      photoUrl: String(m.photoUrl || '').trim(),
       timestamp: m.timestamp || '',
       read: m.read === true,
       isCommand: Boolean(m.isCommand),
@@ -544,6 +736,7 @@ const buildUnifiedMessagesForChat = (chatId) => {
       chatId: cleanId,
       senderName: config.value.botName || 'Bot SONAI SI',
       text: String(l.text || ''),
+      photoUrl: String(l.photoUrl || '').trim(),
       timestamp: l.timestamp || '',
       source: src,
       ok: l.ok !== false,
@@ -595,7 +788,11 @@ const allThreads = computed(() => {
       t.lastMessage = {
         direction: 'in',
         senderName: m.senderName || 'Người dùng',
-        text: String(m.text || '')
+        text: m.photoUrl
+          ? m.text && m.text !== '[Hình ảnh]'
+            ? `📷 ${m.text}`
+            : '📷 Hình ảnh'
+          : String(m.text || '')
       }
     }
   }
@@ -620,7 +817,11 @@ const allThreads = computed(() => {
       t.lastMessage = {
         direction: 'out',
         senderName: 'Bot',
-        text: String(l.text || '')
+        text: l.photoUrl
+          ? l.text && l.text !== '[Hình ảnh]'
+            ? `📷 ${l.text}`
+            : '📷 Hình ảnh'
+          : String(l.text || '')
       }
     }
   }
@@ -831,6 +1032,149 @@ const reuseTextIntoComposer = (text) => {
   nextTick(() => composerTextareaRef.value?.focus())
 }
 
+const formatFileSize = (bytes) => {
+  const n = Number(bytes) || 0
+  if (n <= 0) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const queueImageFiles = (files) => {
+  const arr = Array.from(files || []).filter((f) => f && String(f.type || '').startsWith('image/'))
+  if (arr.length === 0) return
+  for (const file of arr) {
+    if (file.size > 10 * 1024 * 1024) {
+      sendFeedback.ok = false
+      sendFeedback.text = `Ảnh "${file.name}" lớn hơn 10MB — hãy chọn ảnh nhẹ hơn.`
+      continue
+    }
+    const previewUrl = URL.createObjectURL(file)
+    pendingImages.value.push({
+      id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      remoteUrl: '',
+      previewUrl,
+      name: file.name || `anh_${new Date().toLocaleTimeString('vi-VN').replace(/:/g, '')}.png`,
+      size: file.size || 0,
+      isObjectUrl: true
+    })
+  }
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const triggerPhotoPicker = () => {
+  photoFileInputRef.value?.click()
+}
+
+const handlePhotoFileSelect = (e) => {
+  const files = e?.target?.files
+  if (files && files.length > 0) {
+    queueImageFiles(files)
+  }
+  if (e?.target) e.target.value = ''
+}
+
+const handleComposerPaste = (e) => {
+  const items = e?.clipboardData?.items
+  if (!items) return
+  const pastedImages = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+      const f = item.getAsFile()
+      if (f) pastedImages.push(f)
+    }
+  }
+  if (pastedImages.length > 0) {
+    e.preventDefault()
+    queueImageFiles(pastedImages)
+  }
+}
+
+const onDragEnter = () => {
+  if (!activeThread.value) return
+  dragDepth++
+  isDragOver.value = true
+}
+
+const onDragOver = () => {
+  if (!activeThread.value) return
+  isDragOver.value = true
+}
+
+const onDragLeave = () => {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) isDragOver.value = false
+}
+
+const onDropFiles = (e) => {
+  dragDepth = 0
+  isDragOver.value = false
+  if (!activeThread.value) return
+  const files = e?.dataTransfer?.files
+  if (files && files.length > 0) {
+    queueImageFiles(files)
+  }
+}
+
+const addPhotoByUrl = () => {
+  const url = String(photoUrlInput.value || '').trim()
+  if (!url) return
+  if (!/^https?:\/\//i.test(url)) {
+    sendFeedback.ok = false
+    sendFeedback.text = 'Link ảnh phải bắt đầu bằng https:// hoặc http://'
+    return
+  }
+  pendingImages.value.push({
+    id: `url_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    file: null,
+    remoteUrl: url,
+    previewUrl: url,
+    name: url.split('/').pop()?.split('?')[0]?.slice(0, 32) || 'Ảnh từ link',
+    size: 0,
+    isObjectUrl: false
+  })
+  photoUrlInput.value = ''
+  showPhotoUrlBar.value = false
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const reusePhotoIntoComposer = (photoUrl, caption = '') => {
+  const url = String(photoUrl || '').trim()
+  if (!url) return
+  pendingImages.value.push({
+    id: `reuse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    file: null,
+    remoteUrl: url,
+    previewUrl: url,
+    name: 'Ảnh gửi lại',
+    size: 0,
+    isObjectUrl: false
+  })
+  if (caption && caption !== '[Hình ảnh]' && !draftText.value.trim()) {
+    draftText.value = caption
+  }
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const removePendingImage = (idx) => {
+  const item = pendingImages.value[idx]
+  if (item?.isObjectUrl && item.previewUrl) {
+    URL.revokeObjectURL(item.previewUrl)
+  }
+  pendingImages.value.splice(idx, 1)
+}
+
+const clearAllPendingImages = () => {
+  for (const item of pendingImages.value) {
+    if (item?.isObjectUrl && item.previewUrl) {
+      URL.revokeObjectURL(item.previewUrl)
+    }
+  }
+  pendingImages.value = []
+}
+
 const pinActiveAsDefault = async () => {
   if (!activeChatId.value) return
   savingPin.value = true
@@ -873,15 +1217,70 @@ const manualPollNow = async () => {
 }
 
 const sendChatMessageNow = async () => {
-  if (!activeChatId.value || !draftText.value.trim() || sendingNow.value) return
+  const hasText = Boolean(draftText.value.trim())
+  const hasPhotos = pendingImages.value.length > 0
+  if (!activeChatId.value || (!hasText && !hasPhotos) || sendingNow.value) return
   sendingNow.value = true
+  sendingStatusText.value = ''
   sendFeedback.text = ''
   try {
-    const finalText = await renderBotTemplate(
-      draftText.value,
-      {},
-      { webAppUrl: config.value.webAppUrl, taskLinkMode: config.value.taskLinkMode }
-    )
+    const finalText = hasText
+      ? await renderBotTemplate(
+          draftText.value,
+          {},
+          { webAppUrl: config.value.webAppUrl, taskLinkMode: config.value.taskLinkMode }
+        )
+      : ''
+
+    if (hasPhotos) {
+      const queue = [...pendingImages.value]
+      let okCount = 0
+      let firstError = ''
+
+      for (let i = 0; i < queue.length; i++) {
+        const item = queue[i]
+        let targetUrl = item.remoteUrl
+        if (!targetUrl && item.file) {
+          sendingStatusText.value =
+            queue.length > 1 ? `Tải ảnh ${i + 1}/${queue.length}...` : 'Đang tải ảnh...'
+          const uploaded = await uploadZaloChatImage(item.file)
+          targetUrl = uploaded.url
+        }
+
+        sendingStatusText.value =
+          queue.length > 1 ? `Đang gửi ${i + 1}/${queue.length}...` : 'Đang gửi ảnh...'
+        const r = await sendZaloBotPhoto({
+          botToken: config.value.botToken,
+          chatId: activeChatId.value,
+          photoUrl: targetUrl,
+          caption: i === 0 ? finalText : '',
+          source: 'agent_chat_photo'
+        })
+        if (r && r.ok) {
+          okCount++
+        } else if (!firstError) {
+          firstError = r?.description || 'Lỗi gửi ảnh'
+        }
+      }
+
+      if (okCount === queue.length) {
+        sendFeedback.ok = true
+        sendFeedback.text = `Đã gửi ${okCount} ảnh tới ${activeThread.value?.name || activeChatId.value} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
+        draftText.value = ''
+        clearAllPendingImages()
+        scrollToBottom()
+      } else if (okCount > 0) {
+        sendFeedback.ok = false
+        sendFeedback.text = `Đã gửi ${okCount}/${queue.length} ảnh (có ảnh lỗi: ${firstError}).`
+        clearAllPendingImages()
+        scrollToBottom()
+      } else {
+        sendFeedback.ok = false
+        sendFeedback.text = 'Gửi ảnh thất bại: ' + (firstError || 'Lỗi không xác định')
+      }
+      return
+    }
+
     const r = await sendZaloBotMessage({
       botToken: config.value.botToken,
       chatId: activeChatId.value,
@@ -902,6 +1301,7 @@ const sendChatMessageNow = async () => {
     sendFeedback.text = 'Lỗi gửi tin nhắn: ' + (err?.message || err)
   } finally {
     sendingNow.value = false
+    sendingStatusText.value = ''
   }
 }
 
@@ -967,10 +1367,17 @@ onMounted(async () => {
     pollZaloBotCommandsOnce(3, { respectPause: true, skipWhenWebhook: true }).catch(() => {})
   }, 8000)
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleGlobalKeydown)
+  }
   scrollToBottom()
 })
 
 onUnmounted(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleGlobalKeydown)
+  }
+  clearAllPendingImages()
   if (typeof unsubRecipients === 'function') unsubRecipients()
   if (typeof unsubInbox === 'function') unsubInbox()
   if (typeof unsubLogs === 'function') unsubLogs()
@@ -1767,6 +2174,291 @@ onUnmounted(() => {
 .zchat-char-count.is-multi {
   color: #fbbf24;
   font-weight: 700;
+}
+
+/* === MOCK DB BANNER & DRAG DROP === */
+.zchat-main {
+  position: relative;
+}
+.zchat-main.is-drag-over {
+  outline: 2px dashed #38bdf8;
+  outline-offset: -4px;
+}
+.zchat-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.zchat-drop-card {
+  padding: 24px 32px;
+  border-radius: 16px;
+  border: 2px dashed #38bdf8;
+  background: rgba(14, 165, 233, 0.14);
+  color: #e0f2fe;
+  font-weight: 800;
+  font-size: 0.96rem;
+  text-align: center;
+}
+
+.zchat-mock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.78rem;
+  flex-wrap: wrap;
+}
+.zchat-mock-switch-btn {
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.24);
+  color: #fffbeb;
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.zchat-mock-switch-btn:hover {
+  background: rgba(245, 158, 11, 0.42);
+}
+
+/* === PHOTOS IN BUBBLES & COMPOSER === */
+.zchat-photo-wrap {
+  margin: 4px 0 6px;
+}
+.zchat-photo-img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 280px;
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  object-fit: cover;
+  cursor: zoom-in;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(2, 6, 23, 0.55);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+.zchat-photo-img:hover {
+  filter: brightness(1.06);
+}
+
+.zchat-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  font-size: 0.73rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.zchat-attach-btn:hover {
+  background: rgba(16, 185, 129, 0.25);
+}
+.zchat-attach-btn.is-link {
+  border-color: rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+.zchat-attach-btn.is-link.active,
+.zchat-attach-btn.is-link:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+.zchat-photo-url-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.zchat-photo-url-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #f8fafc;
+  font-size: 0.8rem;
+  outline: none;
+}
+.zchat-photo-url-input:focus {
+  border-color: #38bdf8;
+}
+.zchat-photo-url-add {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.zchat-photo-url-add:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.zchat-pending-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zchat-pending-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 5px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  max-width: 240px;
+}
+.zchat-pending-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  object-fit: cover;
+  cursor: zoom-in;
+  flex-shrink: 0;
+  background: #020617;
+}
+.zchat-pending-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.zchat-pending-name {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zchat-pending-sub {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+.zchat-pending-del {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.zchat-pending-del:hover {
+  background: rgba(239, 68, 68, 0.32);
+  color: #ffffff;
+}
+
+/* === LIGHTBOX === */
+.zchat-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.zchat-lightbox-card {
+  max-width: min(92vw, 1080px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+.zchat-lightbox-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #1e293b;
+  background: #111c32;
+}
+.zchat-lightbox-caption {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zchat-lightbox-open {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #38bdf8;
+  text-decoration: none;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  white-space: nowrap;
+}
+.zchat-lightbox-open:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+.zchat-lightbox-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  font-weight: 800;
+  cursor: pointer;
+}
+.zchat-lightbox-close:hover {
+  background: #ef4444;
+  border-color: #ef4444;
+}
+.zchat-lightbox-body {
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: #020617;
+}
+.zchat-lightbox-img {
+  max-width: 100%;
+  max-height: calc(90vh - 86px);
+  object-fit: contain;
+  border-radius: 8px;
 }
 
 /* === RESPONSIVE MOBILE === */

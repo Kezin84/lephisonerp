@@ -316,7 +316,7 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
       ? matchIncomingZaloCommand(rawText, config.botName, config.commands)
       : null
 
-    if (displayText) {
+    if (displayText || info.photoUrl) {
       const inboxKey = msgKey || `in_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`
       inboxPatch[inboxKey] = {
         id: inboxKey,
@@ -325,7 +325,9 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
         chatType: info.chatType,
         senderName: info.senderName,
         displayName: info.displayName,
-        text: String(displayText).slice(0, 2000),
+        text: String(displayText || '[Hình ảnh]').slice(0, 2000),
+        photoUrl: String(info.photoUrl || ''),
+        messageType: String(info.messageType || (info.photoUrl ? 'CHAT_PHOTO' : 'CHAT_TEXT')),
         isCommand: Boolean(matched),
         commandKeyword: matched?.cmd?.keyword || '',
         timestamp: info.sentAtIso || new Date().toISOString(),

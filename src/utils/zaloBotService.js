@@ -265,6 +265,106 @@ export const disableZaloBotWebhook = async ({ botToken }) => {
   return await callZaloBotApi(botToken, 'deleteWebhook', {})
 }
 
+export const uploadZaloChatImage = async (file) => {
+  if (!file) throw new Error('Không có tệp hình ảnh để tải lên.')
+  const st = getSystemConfigSync().storage || {}
+  const cloudName = String(st.cloudinaryCloudName || 'db6fzs3rh').trim()
+  const uploadPreset = String(st.cloudinaryUploadPreset || 'upload_file').trim()
+
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('upload_preset', uploadPreset)
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+    method: 'POST',
+    body: fd
+  })
+  const data = await res.json().catch(() => ({}))
+  const url = String(data?.secure_url || data?.url || '').trim()
+  if (!res.ok || !url) {
+    throw new Error(data?.error?.message || `Không thể tải ảnh lên Cloudinary (${res.status})`)
+  }
+  if (!/^https:\/\//i.test(url)) {
+    throw new Error(
+      'Zalo Bot yêu cầu link ảnh HTTPS công khai. Hãy tắt "Mock Upload" trong Cấu hình Hệ thống hoặc dán link ảnh https:// trực tiếp.'
+    )
+  }
+  return {
+    url,
+    width: Number(data?.width || 0),
+    height: Number(data?.height || 0)
+  }
+}
+
+export const sendZaloBotPhoto = async ({
+  botToken,
+  chatId,
+  photoUrl,
+  caption = '',
+  source = 'agent_chat_photo'
+}) => {
+  const cleanChatId = String(chatId || '').trim()
+  const cleanPhotoUrl = String(photoUrl || '').trim()
+  if (!cleanChatId || !cleanPhotoUrl) {
+    return { ok: false, description: 'Thiếu chatId hoặc đường dẫn ảnh (photoUrl)' }
+  }
+  if (!/^https?:\/\//i.test(cleanPhotoUrl)) {
+    return { ok: false, description: 'Đường dẫn ảnh gửi qua Zalo Bot phải là URL http(s):// công khai.' }
+  }
+
+  const fullCaption = String(caption || '').trim()
+  const firstCaption = fullCaption.slice(0, 1950)
+  const overflowText = fullCaption.length > 1950 ? fullCaption.slice(1950).trim() : ''
+
+  try {
+    const payload = {
+      chat_id: cleanChatId,
+      photo: cleanPhotoUrl,
+      ...(firstCaption ? { caption: firstCaption } : {})
+    }
+    const data = await callZaloBotApi(botToken, 'sendPhoto', payload)
+    const ok = Boolean(data && data.ok)
+
+    await appendZaloBotLog({
+      chatId: cleanChatId,
+      text: firstCaption || '[Hình ảnh]',
+      photoUrl: cleanPhotoUrl,
+      messageType: 'CHAT_PHOTO',
+      source,
+      ok,
+      response: data?.description || (ok ? 'Thành công' : 'Lỗi')
+    })
+
+    if (ok && overflowText) {
+      await sleepMs(260)
+      await sendZaloBotMessage({
+        botToken,
+        chatId: cleanChatId,
+        text: overflowText,
+        source: `${source}_overflow`
+      })
+    }
+
+    return {
+      ...(data && typeof data === 'object' ? data : {}),
+      ok,
+      description: data?.description || (ok ? 'Thành công' : 'Lỗi gửi ảnh')
+    }
+  } catch (err) {
+    const errMsg = err?.message || 'Lỗi kết nối API'
+    await appendZaloBotLog({
+      chatId: cleanChatId,
+      text: firstCaption || '[Hình ảnh]',
+      photoUrl: cleanPhotoUrl,
+      messageType: 'CHAT_PHOTO',
+      source,
+      ok: false,
+      response: errMsg
+    })
+    return { ok: false, description: errMsg }
+  }
+}
+
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export const sendZaloBotMessage = async ({ botToken, chatId, text, source = 'manual' }) => {
@@ -569,7 +669,7 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8, options = {}) =
           : null
 
       // Lưu toàn bộ tin nhắn người dùng nhắn tới Bot vào hộp thư đến realtime (zalo_bot_config/inbox)
-      if (displayText) {
+      if (displayText || info.photoUrl) {
         const inboxKey = msgKey || `in_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`
         inboxPatch[inboxKey] = {
           id: inboxKey,
@@ -578,7 +678,9 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8, options = {}) =
           chatType: info.chatType,
           senderName: info.senderName,
           displayName: info.displayName,
-          text: String(displayText).slice(0, 2000),
+          text: String(displayText || '[Hình ảnh]').slice(0, 2000),
+          photoUrl: String(info.photoUrl || ''),
+          messageType: String(info.messageType || (info.photoUrl ? 'CHAT_PHOTO' : 'CHAT_TEXT')),
           isCommand: Boolean(matched),
           commandKeyword: matched?.cmd?.keyword || '',
           timestamp: info.sentAtIso || new Date().toISOString(),

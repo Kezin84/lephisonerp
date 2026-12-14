@@ -66,10 +66,20 @@ export const extractZaloChatFromUpdate = (rawItem) => {
       ? groupTitle || `Nhóm Zalo của ${senderName}`
       : `${senderName} (Cá nhân)`
   const rawText = String(msg?.text || msg?.caption || '').trim()
+  const messageType = String(msg?.message_type || '').trim()
+  const photoUrl = String(
+    msg?.photo_url ||
+      (typeof msg?.photo === 'string' ? msg.photo : msg?.photo?.url) ||
+      msg?.image_url ||
+      (typeof msg?.image === 'string' ? msg.image : msg?.image?.url) ||
+      msg?.attachments?.[0]?.payload?.url ||
+      msg?.attachments?.[0]?.url ||
+      ''
+  ).trim()
 
   let displayText = rawText
   if (!displayText) {
-    if (msg?.photo || msg?.image || msg?.photo_url || eventName.includes('image') || eventName.includes('photo')) {
+    if (photoUrl || msg?.photo || msg?.image || eventName.includes('image') || eventName.includes('photo') || messageType === 'CHAT_PHOTO') {
       displayText = '[Hình ảnh]'
     } else if (msg?.sticker || eventName.includes('sticker')) {
       displayText = '[Sticker]'
@@ -93,6 +103,8 @@ export const extractZaloChatFromUpdate = (rawItem) => {
   return {
     msg,
     eventName,
+    messageType,
+    photoUrl,
     isBot: Boolean(msg?.from?.is_bot),
     msgId: msg?.message_id || msg?.msg_id || item?.message_id || item?.msg_id || '',
     chatId,
