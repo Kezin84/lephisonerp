@@ -57,6 +57,7 @@ import {
   parseTermsHtmlToExcelLines,
   sanitizeSttHtml,
   buildQuoteFileName,
+  buildDealRegFileName,
   type PrintTemplateConfig,
   type QuoteExportContext,
   type QuoteExportRowItem,
@@ -8765,7 +8766,10 @@ async function postApi(action: string, payload: any) {
       }
     }
 
-    const fbHdObj = rowToFbHopDongTongQuat(hdRow)
+    const fbHdObj: Record<string, any> = rowToFbHopDongTongQuat(hdRow)
+    if (Array.isArray(payload?.danh_sach_file_khac)) {
+      fbHdObj.danh_sach_file_khac = payload.danh_sach_file_khac
+    }
     await set(dbRef(database, `hop_dong_tong_quat/${maMoi}`), fbHdObj)
     if (!isOverwriteExisting) {
       await saveContractVersionFirebase(maMoi, soHopDongStr, maCu)
@@ -8844,7 +8848,10 @@ async function postApi(action: string, payload: any) {
     }
     hdRow[13] = congNoCu
 
-    const fbHdObj = rowToFbHopDongTongQuat(hdRow)
+    const fbHdObj: Record<string, any> = rowToFbHopDongTongQuat(hdRow)
+    if (Array.isArray(payload?.danh_sach_file_khac)) {
+      fbHdObj.danh_sach_file_khac = payload.danh_sach_file_khac
+    }
     await set(dbRef(database, `hop_dong_tong_quat/${maMoi}`), fbHdObj)
     await saveContractVersionFirebase(maMoi, soHopDongStr, maCu)
     await markDraftsAsCompletedFirebase(maGoc, maMoi)
@@ -9261,8 +9268,53 @@ async function findExistingSaleReportCraftInfo(
 }
 
 type QuoteFileSlotMode = 'template' | 'upload' | 'skip'
+interface QuoteOtherAttachment {
+  id: string
+  ten_file: string
+  link_file: string
+  ngay_tai: string
+}
+
+function normalizeOtherAttachmentList(raw: any): QuoteOtherAttachment[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw)
+      : []
+  const seen = new Set<string>()
+  const out: QuoteOtherAttachment[] = []
+  arr.forEach((item: any, idx: number) => {
+    if (!item || typeof item !== 'object') return
+    const link = String(item.link_file || item.url || '').trim()
+    if (!link) return
+    if (seen.has(link)) return
+    seen.add(link)
+    out.push({
+      id: String(item.id || `FK_${Date.now()}_${idx}`),
+      ten_file: String(item.ten_file || item.name || `File ${idx + 1}`).trim(),
+      link_file: link,
+      ngay_tai: String(item.ngay_tai || '').trim()
+    })
+  })
+  return out
+}
+
+function mergeOtherAttachmentLists(...lists: any[]): QuoteOtherAttachment[] {
+  const merged: QuoteOtherAttachment[] = []
+  const seen = new Set<string>()
+  for (const list of lists) {
+    for (const f of normalizeOtherAttachmentList(list)) {
+      if (seen.has(f.link_file)) continue
+      seen.add(f.link_file)
+      merged.push(f)
+    }
+  }
+  return merged
+}
+
 const saveQuoteFileConfigModal = reactive<{
   strategyModalVisible: boolean
+  inheritPromptVisible: boolean
   visible: boolean
   saveMode: 'temp' | 'official'
   fromSaveModal: boolean
@@ -9275,8 +9327,14 @@ const saveQuoteFileConfigModal = reactive<{
   khachMode: QuoteFileSlotMode
   khachTemplateId: string
   khachCustomFile: File | null
+  inheritSourceFiles: QuoteOtherAttachment[]
+  inheritSelectedIds: string[]
+  otherExistingFiles: QuoteOtherAttachment[]
+  otherNewFiles: File[]
+  otherFilesConfigured: boolean
 }>({
   strategyModalVisible: false,
+  inheritPromptVisible: false,
   visible: false,
   saveMode: 'temp',
   fromSaveModal: false,
@@ -9288,10 +9346,16 @@ const saveQuoteFileConfigModal = reactive<{
   hdCustomFile: null,
   khachMode: 'template',
   khachTemplateId: 'MINTL_DEFAULT_NTS',
-  khachCustomFile: null
+  khachCustomFile: null,
+  inheritSourceFiles: [],
+  inheritSelectedIds: [],
+  otherExistingFiles: [],
+  otherNewFiles: [],
+  otherFilesConfigured: false
 })
 const hdCustomFileInputRef = ref<HTMLInputElement | null>(null)
 const khachCustomFileInputRef = ref<HTMLInputElement | null>(null)
+const otherCustomFilesInputRef = ref<HTMLInputElement | null>(null)
 
 async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromSaveModal = false) {
   if (!printTemplates.value.length) {
@@ -9326,16 +9390,29 @@ async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromS
     list[0]
 
   let canOverwrite = false
+  let existingOtherFiles: QuoteOtherAttachment[] = []
   const editingCode = String(loadedMaHopDong.value || '').trim()
-  if (saveMode === 'temp' && editingCode) {
+  if (editingCode) {
     try {
       const snap = await get(dbRef(database, `hop_dong_tong_quat/${editingCode}`))
       if (snap.exists()) {
         const val = snap.val()
-        const isComp = Array.isArray(val)
-          ? val[33] === true || String(val[33]).toUpperCase() === 'TRUE' || String(val[15] || '') === 'Chính thức'
-          : val?.isCompleted === true || String(val?.isCompleted).toUpperCase() === 'TRUE' || String(val?.Trang_thai_hop_dong || '') === 'Chính thức'
-        if (!isComp) canOverwrite = true
+        if (saveMode === 'temp') {
+          const isComp = Array.isArray(val)
+            ? val[33] === true || String(val[33]).toUpperCase() === 'TRUE' || String(val[15] || '') === 'Chính thức'
+            : val?.isCompleted === true || String(val?.isCompleted).toUpperCase() === 'TRUE' || String(val?.Trang_thai_hop_dong || '') === 'Chính thức'
+          if (!isComp) canOverwrite = true
+        }
+        const hdOther = val && typeof val === 'object' && !Array.isArray(val) ? val.danh_sach_file_khac : []
+        let craftOther: any = []
+        const linkedCraftId = Array.isArray(val) ? String(val[41] || '').trim() : String(val?.id_sale_report_craft || '').trim()
+        if (linkedCraftId) {
+          try {
+            const cSnap = await get(dbRef(database, `sale_report_craft/${linkedCraftId}/danh_sach_file_khac`))
+            if (cSnap.exists()) craftOther = cSnap.val()
+          } catch {}
+        }
+        existingOtherFiles = mergeOtherAttachmentLists(hdOther, craftOther)
       }
     } catch {}
   }
@@ -9351,12 +9428,26 @@ async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromS
   saveQuoteFileConfigModal.khachMode = 'template'
   saveQuoteFileConfigModal.khachTemplateId = defaultKhachTpl?.id || 'MINTL_DEFAULT_NTS'
   saveQuoteFileConfigModal.khachCustomFile = null
+  saveQuoteFileConfigModal.inheritSourceFiles = existingOtherFiles
+  saveQuoteFileConfigModal.inheritSelectedIds = existingOtherFiles.map(f => f.id)
+  saveQuoteFileConfigModal.otherNewFiles = []
+  saveQuoteFileConfigModal.otherFilesConfigured = true
+  saveQuoteFileConfigModal.inheritPromptVisible = false
 
-  // Nếu Lưu tạm trên 1 bản nháp đang chỉnh sửa -> mở Modal Chọn Chế Độ Lưu trước, sau đó mới sang Modal Đính Kèm File
+  // Nếu Lưu tạm trên 1 bản nháp đang chỉnh sửa -> mở Modal Chọn Chế Độ Lưu trước, sau đó mới sang bước hỏi kế thừa file khác / Đính Kèm File
   if (saveMode === 'temp' && canOverwrite && editingCode) {
+    saveQuoteFileConfigModal.otherExistingFiles = [...existingOtherFiles]
     saveQuoteFileConfigModal.visible = false
     saveQuoteFileConfigModal.strategyModalVisible = true
+  } else if (saveMode === 'temp' && editingCode && existingOtherFiles.length > 0) {
+    // Lưu phiên bản mới từ một bản cũ đang có File khác -> mở modal hỏi có muốn đính kèm sang phiên bản mới không
+    saveQuoteFileConfigModal.otherExistingFiles = []
+    saveQuoteFileConfigModal.strategyModalVisible = false
+    saveQuoteFileConfigModal.visible = false
+    saveQuoteFileConfigModal.inheritPromptVisible = true
   } else {
+    // Chốt deal chính thức hoặc tạo báo giá mới: tự giữ sẵn File khác hiện có (nếu có)
+    saveQuoteFileConfigModal.otherExistingFiles = [...existingOtherFiles]
     saveQuoteFileConfigModal.strategyModalVisible = false
     saveQuoteFileConfigModal.visible = true
   }
@@ -9364,6 +9455,17 @@ async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromS
 
 function proceedFromStrategyToFileModal() {
   saveQuoteFileConfigModal.strategyModalVisible = false
+  if (
+    saveQuoteFileConfigModal.tempEditStrategy === 'new_version' &&
+    saveQuoteFileConfigModal.inheritSourceFiles.length > 0
+  ) {
+    saveQuoteFileConfigModal.inheritSelectedIds = saveQuoteFileConfigModal.inheritSourceFiles.map(f => f.id)
+    saveQuoteFileConfigModal.inheritPromptVisible = true
+    saveQuoteFileConfigModal.visible = false
+    return
+  }
+  saveQuoteFileConfigModal.otherExistingFiles = [...saveQuoteFileConfigModal.inheritSourceFiles]
+  saveQuoteFileConfigModal.inheritPromptVisible = false
   saveQuoteFileConfigModal.visible = true
 }
 
@@ -9372,18 +9474,78 @@ function selectTempStrategyAndProceed(strategy: 'overwrite' | 'new_version') {
   proceedFromStrategyToFileModal()
 }
 
+function toggleInheritOtherFileSelection(fileId: string) {
+  const idx = saveQuoteFileConfigModal.inheritSelectedIds.indexOf(fileId)
+  if (idx >= 0) {
+    saveQuoteFileConfigModal.inheritSelectedIds.splice(idx, 1)
+  } else {
+    saveQuoteFileConfigModal.inheritSelectedIds.push(fileId)
+  }
+}
+
+function resolveInheritOtherFilesDecision(keepSelected: boolean) {
+  if (keepSelected) {
+    const idSet = new Set(saveQuoteFileConfigModal.inheritSelectedIds)
+    saveQuoteFileConfigModal.otherExistingFiles = saveQuoteFileConfigModal.inheritSourceFiles.filter(f =>
+      idSet.has(f.id)
+    )
+  } else {
+    saveQuoteFileConfigModal.otherExistingFiles = []
+  }
+  saveQuoteFileConfigModal.inheritPromptVisible = false
+  saveQuoteFileConfigModal.visible = true
+}
+
+function backFromInheritOtherFilesPrompt() {
+  saveQuoteFileConfigModal.inheritPromptVisible = false
+  if (
+    saveQuoteFileConfigModal.saveMode === 'temp' &&
+    saveQuoteFileConfigModal.canOverwriteDraft &&
+    String(loadedMaHopDong.value || '').trim()
+  ) {
+    saveQuoteFileConfigModal.strategyModalVisible = true
+    return
+  }
+  cancelTempSaveStrategyModal()
+}
+
 function backToTempStrategyModal() {
   saveQuoteFileConfigModal.visible = false
+  saveQuoteFileConfigModal.inheritPromptVisible = false
   saveQuoteFileConfigModal.strategyModalVisible = true
 }
 
 function cancelTempSaveStrategyModal() {
   const reopenSaveModal = saveQuoteFileConfigModal.fromSaveModal
   saveQuoteFileConfigModal.strategyModalVisible = false
+  saveQuoteFileConfigModal.inheritPromptVisible = false
   saveQuoteFileConfigModal.visible = false
   if (reopenSaveModal) {
     showSaveModal.value = true
   }
+}
+
+function triggerPickOtherQuoteFiles() {
+  otherCustomFilesInputRef.value?.click()
+}
+
+function onOtherQuoteFilesPicked(e: Event) {
+  const input = e.target as HTMLInputElement
+  const files = input?.files
+  if (!files || !files.length) return
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]
+    if (f) saveQuoteFileConfigModal.otherNewFiles.push(f)
+  }
+  if (input) input.value = ''
+}
+
+function removeExistingOtherQuoteFile(idx: number) {
+  saveQuoteFileConfigModal.otherExistingFiles.splice(idx, 1)
+}
+
+function removeNewOtherQuoteFile(idx: number) {
+  saveQuoteFileConfigModal.otherNewFiles.splice(idx, 1)
 }
 
 function openPreviewFromSaveQuoteFileSlot(slot: 'hd' | 'khach') {
@@ -9454,6 +9616,7 @@ function onCustomQuoteFilePicked(slot: 'hd' | 'khach', e: Event) {
 function cancelSaveQuoteFileConfigModal() {
   const reopenSaveModal = saveQuoteFileConfigModal.fromSaveModal
   saveQuoteFileConfigModal.strategyModalVisible = false
+  saveQuoteFileConfigModal.inheritPromptVisible = false
   saveQuoteFileConfigModal.visible = false
   if (reopenSaveModal) {
     showSaveModal.value = true
@@ -9461,6 +9624,15 @@ function cancelSaveQuoteFileConfigModal() {
 }
 
 function backFromSaveQuoteFileConfigModal() {
+  if (
+    saveQuoteFileConfigModal.saveMode === 'temp' &&
+    saveQuoteFileConfigModal.tempEditStrategy === 'new_version' &&
+    saveQuoteFileConfigModal.inheritSourceFiles.length > 0
+  ) {
+    saveQuoteFileConfigModal.visible = false
+    saveQuoteFileConfigModal.inheritPromptVisible = true
+    return
+  }
   if (
     saveQuoteFileConfigModal.saveMode === 'temp' &&
     saveQuoteFileConfigModal.canOverwriteDraft &&
@@ -9502,14 +9674,7 @@ async function confirmSaveQuoteWithConfiguredFiles() {
 
 async function uploadBlobOrFileToCloudinary(fileOrBlob: Blob | File, fileName: string): Promise<string> {
   try {
-    const formData = new FormData()
-    formData.append('upload_preset', 'upload_file')
-    formData.append('file', fileOrBlob, fileName)
-    const uploadRes = await fetch('https://api.cloudinary.com/v1_1/db6fzs3rh/auto/upload', {
-      method: 'POST',
-      body: formData
-    }).then(r => r.json())
-    return uploadRes?.secure_url || ''
+    return await uploadBlobToCloudinary(fileOrBlob, fileName)
   } catch (e) {
     console.error('Lỗi upload file báo giá lên Cloudinary:', e)
     return ''
@@ -9560,6 +9725,7 @@ async function resolveAndUploadConfiguredQuoteFiles(): Promise<{
   linkFileHD: string
   tenFileKhach: string
   linkFileKhach: string
+  otherFiles: QuoteOtherAttachment[]
 }> {
   const cfg = saveQuoteFileConfigModal
   const tasks: Promise<void>[] = []
@@ -9567,6 +9733,8 @@ async function resolveAndUploadConfiguredQuoteFiles(): Promise<{
   let linkFileHD = ''
   let tenFileKhach = ''
   let linkFileKhach = ''
+  const nowStr = formatDateTimeVN(new Date())
+  const uploadedNewOther: (QuoteOtherAttachment | null)[] = new Array(cfg.otherNewFiles.length).fill(null)
 
   if (cfg.hdMode === 'template') {
     tasks.push((async () => {
@@ -9596,8 +9764,28 @@ async function resolveAndUploadConfiguredQuoteFiles(): Promise<{
     })())
   }
 
+  if (cfg.otherNewFiles.length > 0) {
+    cfg.otherNewFiles.forEach((f, idx) => {
+      tasks.push((async () => {
+        const url = await uploadBlobOrFileToCloudinary(f, f.name)
+        if (url) {
+          uploadedNewOther[idx] = {
+            id: `FK_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`,
+            ten_file: f.name,
+            link_file: url,
+            ngay_tai: nowStr
+          }
+        }
+      })())
+    })
+  }
+
   await Promise.all(tasks)
-  return { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach }
+  const otherFiles = mergeOtherAttachmentLists(
+    cfg.otherExistingFiles,
+    uploadedNewOther.filter(Boolean)
+  )
+  return { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach, otherFiles }
 }
 
 async function uploadQuoteExcelToCloudinary(tenFileBaoGia: string): Promise<string> {
@@ -9855,6 +10043,27 @@ function getQuoteDownloadBaseName(prefix?: string, customKhach?: any): string {
   })
 }
 
+function getDealRegDownloadBaseName(customKhach?: any): string {
+  syncCustomerInputsToKhach()
+  const k = (customKhach || khach.value || {}) as any
+  const tenCongTyEn = String(k.COMPANY || k.company || k.Ten_cong_ty || k.INV_CONG_TY || '').trim()
+  const tenCongTyVn = String(k.INV_CONG_TY || k.Ten_cong_ty || k.COMPANY || k.company || '').trim()
+  const po = String(contentOfContractPO.value || '').trim()
+  const fallback = String(soHopDong.value || maHopDong.value || 'NTS').trim()
+  const items = selectedItems.value.map(i => ({
+    name: String(i?.Ten_hang || i?.Ten_hang_bao_gia || '').trim(),
+    qty: toNum(i?.So_luong, 1),
+    brand: String(i?.Ten_nha_cung_cap || i?.Ma_nha_cung_cap || '').trim()
+  }))
+  return buildDealRegFileName({
+    tenCongTyEn,
+    tenCongTyVn,
+    contentPO: po,
+    items,
+    fallbackCode: fallback
+  })
+}
+
 const exportFileNamePreview = computed(() => {
   const k = (khach.value || {}) as any
   const tenKH = String(k.Ten_khach_hang || tenKHInput.value || k.CUS_CONTACT || k.contact || k.Ten_khach_hang_phu || '').trim()
@@ -9867,6 +10076,29 @@ const exportFileNamePreview = computed(() => {
     contentPO: po,
     fallbackCode: fallback
   })
+})
+
+const activeExportFileNamePreview = computed(() => {
+  if (activePrintTemplate.value && isDealRegTemplate(activePrintTemplate.value)) {
+    const k = (khach.value || {}) as any
+    const tenCongTyEn = String(k.COMPANY || k.company || k.Ten_cong_ty || k.INV_CONG_TY || '').trim()
+    const tenCongTyVn = String(k.INV_CONG_TY || k.Ten_cong_ty || k.COMPANY || k.company || '').trim()
+    const po = String(contentOfContractPO.value || '').trim()
+    const fallback = String(soHopDong.value || maHopDong.value || 'NTS').trim()
+    const items = selectedItems.value.map(i => ({
+      name: String(i?.Ten_hang || i?.Ten_hang_bao_gia || '').trim(),
+      qty: toNum(i?.So_luong, 1),
+      brand: String(i?.Ten_nha_cung_cap || i?.Ma_nha_cung_cap || '').trim()
+    }))
+    return buildDealRegFileName({
+      tenCongTyEn,
+      tenCongTyVn,
+      contentPO: po,
+      items,
+      fallbackCode: fallback
+    })
+  }
+  return exportFileNamePreview.value
 })
 
 async function saveContractTemp(force = false, skipFileModal = false, fromSaveModal = false) {
@@ -9928,7 +10160,7 @@ async function saveContractTemp(force = false, skipFileModal = false, fromSaveMo
       )
     ])
 
-    let { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach } = fileRes
+    let { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach, otherFiles } = fileRes
     if (isOverwriteDraft && existingOverwriteHdRow) {
       if (!linkFileHD && saveQuoteFileConfigModal.hdMode === 'skip') {
         tenFileHD = String(existingOverwriteHdRow[34] || '')
@@ -9977,6 +10209,7 @@ async function saveContractTemp(force = false, skipFileModal = false, fromSaveMo
         srMetrics,
         effectiveContentPo
       ),
+      danh_sach_file_khac: otherFiles,
       hd_chi_tiet_rows: buildHopDongChiTietRows()
     }
 
@@ -10069,6 +10302,7 @@ async function saveContractTemp(force = false, skipFileModal = false, fromSaveMo
         linkBaoGiaKhach: linkFileKhach,
         ten_file_bao_gia_khach: tenFileKhach,
         tenFileBGKhach: tenFileKhach,
+        danh_sach_file_khac: otherFiles,
         cong_no: Math.max(0, srMetrics.sauHD - toNum(existingCraft.so_tien_da_thanh_toan, 0)),
         so_tien_da_thanh_toan: toNum(existingCraft.so_tien_da_thanh_toan, 0),
         thoi_gian_thanh_toan: String(existingCraft.thoi_gian_thanh_toan || ''),
@@ -10095,6 +10329,8 @@ async function saveContractTemp(force = false, skipFileModal = false, fromSaveMo
       }
     }
 
+    saveQuoteFileConfigModal.otherNewFiles = []
+    saveQuoteFileConfigModal.otherFilesConfigured = false
     isDataSaved.value = true
     showSaveModal.value = false
     showAsyncSuccess(
@@ -10163,9 +10399,12 @@ async function saveContractOfficialAndSaleReport(force = false, skipFileModal = 
       )
     ])
 
-    const { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach } = fileRes
+    const { tenFileHD, linkFileHD, tenFileKhach, linkFileKhach, otherFiles } = fileRes
     const craftKey = craftInfo.craftKey
     const existingCraft = craftInfo.existingData || {}
+    const finalOfficialOtherFiles = saveQuoteFileConfigModal.otherFilesConfigured
+      ? otherFiles
+      : mergeOtherAttachmentLists(otherFiles, existingCraft.danh_sach_file_khac)
     const srKey = push(dbRef(database, 'sale_report')).key || `SR_${Date.now()}`
 
     // Tính chỉ số tài chính & hàng hóa đồng bộ từ Bảng hàng hóa + Box Chỉ số tài chính
@@ -10187,6 +10426,7 @@ async function saveContractOfficialAndSaleReport(force = false, skipFileModal = 
         linkFileKhach,
         srMetrics
       ),
+      danh_sach_file_khac: finalOfficialOtherFiles,
       hd_chi_tiet_rows: buildHopDongChiTietRows(),
       ma_khach_hang: (khach.value.Ma_khach_hang || '').trim(),
       tong_sau_thue: tongSauThueFinal
@@ -10265,6 +10505,7 @@ async function saveContractOfficialAndSaleReport(force = false, skipFileModal = 
       linkBaoGiaKhach: linkFileKhach,
       ten_file_bao_gia_khach: tenFileKhach,
       tenFileBGKhach: tenFileKhach,
+      danh_sach_file_khac: finalOfficialOtherFiles,
       cong_no: srMetrics.sauHD,
       so_tien_da_thanh_toan: 0,
       thoi_gian_thanh_toan: '',
@@ -10394,6 +10635,8 @@ async function saveContractOfficialAndSaleReport(force = false, skipFileModal = 
     }
 
     saveMsg.value = '✅ Đã lưu CHÍNH THỨC + SALE REPORT thành công!'
+    saveQuoteFileConfigModal.otherNewFiles = []
+    saveQuoteFileConfigModal.otherFilesConfigured = false
     isDataSaved.value = true
     showSaveModal.value = false
     showAsyncSuccess('Lưu thành công', 'Hợp đồng + Sale Report đã được đồng bộ và tự động đóng tab báo giá.')
@@ -15578,6 +15821,8 @@ const totals = computed(() => {
 })
 
 const mainTiGia = computed(() => {
+  const firstUsd = selectedItems.value.find(i => toNum(i.Ti_gia, 1) > 1)
+  if (firstUsd) return toNum(firstUsd.Ti_gia, 1)
   const first = selectedItems.value[0]
   return first ? toNum(first.Ti_gia, 1) : 1
 })
@@ -21470,7 +21715,7 @@ const activePreviewCellBgColor = ref<string>('#ffffff')
 const previewFormatTabs: { id: PreviewFormatMode; label: string; badge: string; desc: string }[] = [
   { id: 'pdf', label: 'PDF / Bản in', badge: '.pdf', desc: 'Bố cục trang giấy chuẩn A4, hỗ trợ sửa trực tiếp và kéo rộng cột / cao dòng trước khi in hoặc lưu PDF' },
   { id: 'excel', label: 'Excel', badge: '.xlsx', desc: ' Giao diện bảng tính có lưới cột A, B, C... & thanh công thức fx — kéo biên cột/dòng để chỉnh độ rộng cột & chiều cao dòng xuất ra Excel' },
-  { id: 'word', label: 'Word', badge: '.doc', desc: 'Trang văn bản Microsoft Word có thước lề trên — cho phép click sửa chữ, định dạng đậm/nghiêng/màu và kéo bảng trực tiếp' },
+  { id: 'word', label: 'Word', badge: '.docx', desc: 'Trang văn bản Microsoft Word chuẩn A4 (Print Layout) — cho phép click sửa chữ, định dạng đậm/nghiêng/màu và kéo bảng trực tiếp' },
   { id: 'png', label: 'Ảnh PNG', badge: '.png', desc: 'Khung chụp ảnh độ phân giải cao (2x Retina) — mọi chỉnh sửa chữ và kích thước cột/dòng đều giữ nguyên khi xuất ảnh' },
   { id: 'html', label: 'Web HTML', badge: '.html', desc: 'Giao diện trình duyệt độc lập — cho phép chỉnh sửa nội dung, màu sắc và độ rộng cột trước khi tải file .html' }
 ]
@@ -22270,6 +22515,9 @@ function getPrintTemplateFileSuffix(tpl: PrintTemplateConfig): string {
 }
 
 function getTemplateExportFileName(baseName: string, tpl: PrintTemplateConfig, totalSelected: number): string {
+  if (isDealRegTemplate(tpl)) {
+    return getDealRegDownloadBaseName()
+  }
   if (totalSelected <= 1) return baseName
   return `${baseName}_${getPrintTemplateFileSuffix(tpl)}`
 }
@@ -22300,6 +22548,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       type: 'item',
       stt: r.stt,
       item: i,
+      tiGia: tg,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
       listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
@@ -22338,6 +22587,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       type: 'item',
       stt: r.stt,
       item: i,
+      tiGia: tg,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
       listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
@@ -22379,6 +22629,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       type: 'item',
       stt: r.stt,
       item: i,
+      tiGia: tg,
       listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
       listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
@@ -22708,7 +22959,11 @@ async function exportQuoteByPrintTemplate(format: 'excel' | 'word' | 'pdf' | 'pn
 
   try {
     if (format === 'pdf') {
-      exportMultiPdfOrPrintFromTemplates(templatesToExport, ctx, normalFileName)
+      const pdfFileName =
+        templatesToExport.length === 1 && isDealRegTemplate(templatesToExport[0])
+          ? getDealRegDownloadBaseName()
+          : normalFileName
+      exportMultiPdfOrPrintFromTemplates(templatesToExport, ctx, pdfFileName)
       return
     }
 
@@ -22729,7 +22984,7 @@ async function exportQuoteByPrintTemplate(format: 'excel' | 'word' | 'pdf' | 'pn
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
       } else if (format === 'word') {
-        showAsyncLoading(`Đang xuất Word (.doc) ${stepPrefix}theo mẫu "${tpl.ten_mau}"...`)
+        showAsyncLoading(`Đang xuất Word (.docx) ${stepPrefix}theo mẫu "${tpl.ten_mau}"...`)
         if (isMobileOrIOSPWA() && idx === totalCount - 1) {
           asyncResultModal.value.show = false
         }
@@ -22758,7 +23013,7 @@ async function exportQuoteByPrintTemplate(format: 'excel' | 'word' | 'pdf' | 'pn
         format === 'excel'
           ? 'Excel (.xlsx)'
           : format === 'word'
-          ? 'Word (.doc)'
+          ? 'Word (.docx)'
           : format === 'png'
           ? 'Ảnh (.png)'
           : 'HTML (.html)'
@@ -29436,6 +29691,8 @@ const isAnyQuoteModalOpen = computed(() => Boolean(
   showPickCompareModal.value ||
   showCompareModal.value ||
   showSaveModal.value ||
+  saveQuoteFileConfigModal.strategyModalVisible ||
+  saveQuoteFileConfigModal.inheritPromptVisible ||
   saveQuoteFileConfigModal.visible ||
   showExportSaveConfirmModal.value ||
   showExportExcelModal.value ||
@@ -41549,6 +41806,85 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- ================== MODAL HỎI KẾ THỪA FILE KHÁC KHI LƯU PHIÊN BẢN MỚI ================== -->
+    <div
+      v-if="saveQuoteFileConfigModal.inheritPromptVisible"
+      class="modal vip-modal-overlay temp-save-strategy-overlay"
+      style="z-index: 10026;"
+      @click.self="backFromInheritOtherFilesPrompt"
+    >
+      <div class="modal-card vip-modal-card save-quote-file-cfg-modal temp-save-strategy-modal sqfc-inherit-modal">
+        <div class="modal-head modal-head-themed sqfc-head is-other-prompt">
+          <div class="sqfc-head-left dt-only-head">
+            <span class="sqfc-eyebrow">LƯU PHIÊN BẢN MỚI • FILE ĐÍNH KÈM KHÁC</span>
+            <h3 class="sqfc-title">Đính Kèm File Khác Sang Phiên Bản Mới?</h3>
+          </div>
+          <div class="m-grab-head-stack">
+            <span class="m-grab-eyebrow">Phiên bản mới • File khác</span>
+            <span class="m-grab-title">Giữ file đính kèm?</span>
+          </div>
+          <button type="button" class="x sqfc-close-btn" @click="backFromInheritOtherFilesPrompt" title="Đóng">✕</button>
+        </div>
+
+        <div class="modal-body sqfc-body tssm-body">
+          <div class="sqfc-intro-banner is-purple">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+            </svg>
+            <span>
+              Bản báo giá cũ (<b>{{ loadedMaHopDong }}</b>) đang có <b>{{ saveQuoteFileConfigModal.inheritSourceFiles.length }} file khác</b> bên dưới. Bạn có muốn đính kèm vào phiên bản mới không?
+            </span>
+          </div>
+
+          <div class="sqfc-inherit-file-list">
+            <label
+              v-for="f in saveQuoteFileConfigModal.inheritSourceFiles"
+              :key="'inh-fk-' + f.id"
+              class="sqfc-inherit-file-row"
+              :class="{ 'is-checked': saveQuoteFileConfigModal.inheritSelectedIds.includes(f.id) }"
+            >
+              <input
+                type="checkbox"
+                class="sqfc-inherit-checkbox"
+                :checked="saveQuoteFileConfigModal.inheritSelectedIds.includes(f.id)"
+                @change="toggleInheritOtherFileSelection(f.id)"
+              />
+              <span class="sqfc-inherit-file-info">
+                <span class="sqfc-inherit-file-name">{{ f.ten_file }}</span>
+                <span v-if="f.ngay_tai" class="sqfc-inherit-file-meta">Tải lên: {{ f.ngay_tai }}</span>
+              </span>
+              <a
+                :href="f.link_file"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="sqfc-other-view-link"
+                @click.stop
+              >
+                Xem
+              </a>
+            </label>
+          </div>
+        </div>
+
+        <div class="sqfc-footer">
+          <button type="button" class="sqfc-btn is-back" @click="backFromInheritOtherFilesPrompt">
+            Quay lại
+          </button>
+          <button type="button" class="sqfc-btn is-skip-all" @click="resolveInheritOtherFilesDecision(false)">
+            Không đính kèm
+          </button>
+          <button
+            type="button"
+            class="sqfc-btn is-confirm is-other"
+            :disabled="saveQuoteFileConfigModal.inheritSelectedIds.length === 0"
+            @click="resolveInheritOtherFilesDecision(true)"
+          >
+            Đính kèm ({{ saveQuoteFileConfigModal.inheritSelectedIds.length }} file) →
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- ================== MODAL BƯỚC 2: CHỌN FILE BÁO GIÁ ĐÍNH KÈM VÀO SALE REPORT (HĐ & KHÁCH) ================== -->
     <div
       v-if="saveQuoteFileConfigModal.visible"
@@ -41624,6 +41960,13 @@ onUnmounted(() => {
             accept=".xlsx,.xls,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
             style="display: none;"
             @change="onCustomQuoteFilePicked('khach', $event)"
+          />
+          <input
+            ref="otherCustomFilesInputRef"
+            type="file"
+            multiple
+            style="display: none;"
+            @change="onOtherQuoteFilesPicked"
           />
 
           <div class="sqfc-grid">
@@ -41827,6 +42170,82 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+
+          <!-- KHUNG 3: FILE KHÁC (ĐÍNH KÈM BỔ SUNG — ĐỒNG BỘ QUẢN LÝ BÁO GIÁ & SALE REPORT) -->
+          <div class="sqfc-slot-card is-other">
+            <div class="sqfc-slot-head">
+              <div class="sqfc-slot-title-wrap">
+                <span class="sqfc-mode-pill is-other">Khác</span>
+                <div>
+                  <div class="sqfc-slot-title">
+                    File Khác (Đính Kèm Bổ Sung)
+                    <span
+                      v-if="saveQuoteFileConfigModal.otherExistingFiles.length + saveQuoteFileConfigModal.otherNewFiles.length > 0"
+                      class="sqfc-other-count-pill"
+                    >
+                      {{ saveQuoteFileConfigModal.otherExistingFiles.length + saveQuoteFileConfigModal.otherNewFiles.length }} file
+                    </span>
+                  </div>
+                  <div class="sqfc-slot-sub">Tự tải nhiều file từ máy (DealReg, PO khách, báo giá hãng, ảnh, PDF...) — tự động đồng bộ sang Quản Lý Báo Giá &amp; Sale Report</div>
+                </div>
+              </div>
+              <button type="button" class="sqfc-pick-btn is-other" @click="triggerPickOtherQuoteFiles">
+                + Chọn file từ máy
+              </button>
+            </div>
+
+            <div
+              v-if="saveQuoteFileConfigModal.otherExistingFiles.length === 0 && saveQuoteFileConfigModal.otherNewFiles.length === 0"
+              class="sqfc-other-empty"
+              @click="triggerPickOtherQuoteFiles"
+            >
+              <span>Chưa đính kèm file khác (không bắt buộc). Bấm <b>+ Chọn file từ máy</b> để tải lên nhiều file bất kỳ định dạng.</span>
+            </div>
+
+            <div v-else class="sqfc-other-list">
+              <div
+                v-for="(ef, eIdx) in saveQuoteFileConfigModal.otherExistingFiles"
+                :key="'sqfc-ef-' + ef.id + '-' + eIdx"
+                class="sqfc-other-item is-saved"
+              >
+                <span class="sqfc-other-badge is-saved">Đã lưu</span>
+                <span class="sqfc-other-name" :title="ef.ten_file">{{ ef.ten_file }}</span>
+                <a
+                  :href="ef.link_file"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="sqfc-other-view-link"
+                >
+                  Xem
+                </a>
+                <button
+                  type="button"
+                  class="sqfc-other-del-btn"
+                  title="Gỡ file này"
+                  @click="removeExistingOtherQuoteFile(eIdx)"
+                >
+                  ✕
+                </button>
+              </div>
+              <div
+                v-for="(nf, nIdx) in saveQuoteFileConfigModal.otherNewFiles"
+                :key="'sqfc-nf-' + nf.name + '-' + nIdx"
+                class="sqfc-other-item is-new"
+              >
+                <span class="sqfc-other-badge is-new">Mới chọn</span>
+                <span class="sqfc-other-name" :title="nf.name">{{ nf.name }}</span>
+                <span class="sqfc-other-size">{{ (nf.size / 1024).toFixed(nf.size > 102400 ? 0 : 1) }} KB</span>
+                <button
+                  type="button"
+                  class="sqfc-other-del-btn"
+                  title="Bỏ file này"
+                  @click="removeNewOtherQuoteFile(nIdx)"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="sqfc-footer">
@@ -41944,7 +42363,7 @@ onUnmounted(() => {
             <span class="export-multi-filename-note" style="font-size: 12px; font-weight: 700; opacity: 0.9; display: inline-flex; align-items: center; gap: 5px;">
               • Tên file xuất:
               <strong style="color: #0284c7; word-break: break-all;">
-                {{ exportFileNamePreview }}{{ selectedPrintTemplatesList.length > 1 ? ` (+${selectedPrintTemplatesList.length} mẫu)` : '' }}{{ currentPreviewFormatInfo.badge }}
+                {{ activeExportFileNamePreview }}{{ selectedPrintTemplatesList.length > 1 ? ` (+${selectedPrintTemplatesList.length} mẫu)` : '' }}{{ currentPreviewFormatInfo.badge }}
               </strong>
             </span>
           </div>
@@ -42357,7 +42776,7 @@ onUnmounted(() => {
                   <div class="pv-browser-dots">
                     <span></span><span></span><span></span>
                   </div>
-                  <div class="pv-browser-url">file:///{{ exportFileNamePreview }}.html</div>
+                  <div class="pv-browser-url">file:///{{ activeExportFileNamePreview }}.html</div>
                   <div class="pv-browser-tag">HTML5</div>
                 </div>
 
@@ -42476,7 +42895,7 @@ onUnmounted(() => {
               }"
               @click="requestExportWithSaveConfirm('word')"
             >
-              Xuất Word (.doc){{ selectedPrintTemplatesList.length > 1 ? ` (${selectedPrintTemplatesList.length})` : '' }}
+              Xuất Word (.docx){{ selectedPrintTemplatesList.length > 1 ? ` (${selectedPrintTemplatesList.length})` : '' }}
             </button>
             <button
               type="button"
@@ -42835,7 +43254,7 @@ onUnmounted(() => {
               }"
               @click="showPrintPreviewZoomModal = false; requestExportWithSaveConfirm('word')"
             >
-              Xuất Word (.doc){{ selectedPrintTemplatesList.length > 1 ? ` (${selectedPrintTemplatesList.length})` : '' }}
+              Xuất Word (.docx){{ selectedPrintTemplatesList.length > 1 ? ` (${selectedPrintTemplatesList.length})` : '' }}
             </button>
             <button
               type="button"
@@ -75439,6 +75858,281 @@ button.export-quick-fmt-pill.fmt-html:hover {
   background: #fffbeb !important;
   border-color: #f59e0b !important;
   color: #b45309 !important;
+}
+
+/* === SLOT FILE KHÁC & MODAL KẾ THỪA FILE KHÁC === */
+.sqfc-head.is-other-prompt {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.24), rgba(30, 41, 59, 0.96)) !important;
+  border-bottom: 1px solid rgba(139, 92, 246, 0.35) !important;
+}
+.sqfc-intro-banner.is-purple {
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(139, 92, 246, 0.38);
+  color: #ede9fe;
+}
+.sqfc-slot-card.is-other {
+  border-top: 3px solid #8b5cf6;
+  margin-top: 2px;
+}
+.sqfc-mode-pill.is-other {
+  background: rgba(139, 92, 246, 0.2);
+  border: 1px solid rgba(139, 92, 246, 0.45);
+  color: #c4b5fd;
+}
+.sqfc-other-count-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.4);
+}
+#app .page .modal-card button.sqfc-pick-btn.is-other {
+  width: auto !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  margin: 0 !important;
+  background: rgba(139, 92, 246, 0.22) !important;
+  border: 1px solid rgba(139, 92, 246, 0.5) !important;
+  color: #ddd6fe !important;
+  padding: 0 13px !important;
+  border-radius: 8px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+#app .page .modal-card button.sqfc-pick-btn.is-other:hover {
+  background: #7c3aed !important;
+  border-color: #7c3aed !important;
+  color: #ffffff !important;
+}
+.sqfc-other-empty {
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px dashed rgba(139, 92, 246, 0.4);
+  background: rgba(15, 23, 42, 0.35);
+  color: #94a3b8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sqfc-other-empty:hover {
+  border-color: rgba(167, 139, 250, 0.75);
+  color: #e2e8f0;
+}
+.sqfc-other-list,
+.sqfc-inherit-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  width: 100%;
+  box-sizing: border-box;
+}
+.sqfc-other-item,
+.sqfc-inherit-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.sqfc-inherit-file-row {
+  cursor: pointer;
+}
+.sqfc-inherit-file-row.is-checked {
+  border-color: rgba(139, 92, 246, 0.55);
+  background: rgba(139, 92, 246, 0.14);
+}
+#app .page .modal-card input.sqfc-inherit-checkbox {
+  width: 17px !important;
+  min-width: 17px !important;
+  max-width: 17px !important;
+  height: 17px !important;
+  min-height: 17px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 4px !important;
+  accent-color: #8b5cf6 !important;
+  flex: 0 0 17px !important;
+  cursor: pointer;
+}
+.sqfc-inherit-file-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sqfc-inherit-file-name,
+.sqfc-other-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.sqfc-inherit-file-meta,
+.sqfc-other-size {
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sqfc-other-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sqfc-other-badge.is-saved {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+}
+.sqfc-other-badge.is-new {
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+}
+.sqfc-other-view-link {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #38bdf8;
+  text-decoration: none;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sqfc-other-view-link:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+#app .page .modal-card button.sqfc-other-del-btn {
+  width: 26px !important;
+  min-width: 26px !important;
+  max-width: 26px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  border-radius: 6px !important;
+  border: 1px solid rgba(248, 113, 113, 0.4) !important;
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #f87171 !important;
+  font-size: 12px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 26px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+}
+#app .page .modal-card button.sqfc-other-del-btn:hover {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+#app .page .modal-card button.sqfc-btn.is-confirm.is-other {
+  background: linear-gradient(135deg, #7c3aed, #6d28d9) !important;
+  border-color: #7c3aed !important;
+  color: #ffffff !important;
+}
+#app .page .modal-card button.sqfc-btn.is-confirm.is-other:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.page.theme-light-blue .sqfc-head.is-other-prompt {
+  background: linear-gradient(135deg, #f5f3ff, #ede9fe) !important;
+  border-bottom-color: #ddd6fe !important;
+}
+.page.theme-light-blue .sqfc-intro-banner.is-purple {
+  background: #f5f3ff !important;
+  border-color: #c4b5fd !important;
+  color: #4c1d95 !important;
+}
+.page.theme-light-blue .sqfc-mode-pill.is-other {
+  background: #f5f3ff !important;
+  border-color: #c4b5fd !important;
+  color: #6d28d9 !important;
+}
+.page.theme-light-blue .sqfc-other-count-pill {
+  background: #ede9fe !important;
+  color: #6d28d9 !important;
+  border-color: #c4b5fd !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-pick-btn.is-other {
+  background: #f5f3ff !important;
+  border-color: #a78bfa !important;
+  color: #6d28d9 !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-pick-btn.is-other:hover {
+  background: #7c3aed !important;
+  border-color: #7c3aed !important;
+  color: #ffffff !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-other-del-btn {
+  background: #fef2f2 !important;
+  border-color: #fca5a5 !important;
+  color: #dc2626 !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-other-del-btn:hover {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+.page.theme-light-blue .sqfc-other-empty {
+  background: #faf5ff !important;
+  border-color: #c4b5fd !important;
+  color: #5b21b6 !important;
+}
+.page.theme-light-blue .sqfc-other-item,
+.page.theme-light-blue .sqfc-inherit-file-row {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+.page.theme-light-blue .sqfc-inherit-file-row.is-checked {
+  background: #f5f3ff !important;
+  border-color: #a78bfa !important;
+}
+.page.theme-light-blue .sqfc-other-name,
+.page.theme-light-blue .sqfc-inherit-file-name {
+  color: #0f172a !important;
+}
+.page.theme-light-blue .sqfc-other-badge.is-saved {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: #a7f3d0 !important;
+}
+.page.theme-light-blue .sqfc-other-badge.is-new {
+  background: #f5f3ff !important;
+  color: #6d28d9 !important;
+  border-color: #c4b5fd !important;
+}
+.page.theme-light-blue .sqfc-other-view-link {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #0284c7 !important;
 }
 
 @media (max-width: 1100px) {

@@ -1,0 +1,1805 @@
+<template>
+  <div class="zchat-page" :class="{ 'is-mobile-thread': mobileShowThread }">
+    <!-- CỘT TRÁI: DANH SÁCH HỘI THOẠI -->
+    <aside class="zchat-sidebar">
+      <div class="zchat-side-head">
+        <div class="zchat-side-title-row">
+          <div class="zchat-side-title-wrap">
+            <h1 class="zchat-side-title">Tin nhắn Zalo Bot</h1>
+            <span v-if="totalUnreadCount > 0" class="zchat-unread-total">
+              {{ totalUnreadCount > 99 ? '99+' : totalUnreadCount }}
+            </span>
+          </div>
+          <div class="zchat-side-head-actions">
+            <button
+              type="button"
+              class="zchat-icon-btn"
+              :class="{ 'is-spinning': pollingNow }"
+              :disabled="pollingNow"
+              title="Quét tin nhắn mới từ Zalo ngay"
+              @click="manualPollNow"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+            </button>
+            <router-link
+              to="/zalo-bot-config"
+              class="zchat-icon-btn"
+              title="Mở trang Cấu hình Zalo Bot"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            </router-link>
+          </div>
+        </div>
+
+        <div class="zchat-search-wrap">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input
+            v-model.trim="searchQuery"
+            type="text"
+            class="zchat-search-input"
+            placeholder="Tìm người, nhóm, Chat ID..."
+          />
+          <button v-if="searchQuery" type="button" class="zchat-search-clear" @click="searchQuery = ''">✕</button>
+        </div>
+
+        <div class="zchat-filter-pills">
+          <button
+            v-for="f in threadFilters"
+            :key="f.key"
+            type="button"
+            class="zchat-filter-pill"
+            :class="{ active: activeThreadFilter === f.key }"
+            @click="activeThreadFilter = f.key"
+          >
+            {{ f.label }}
+            <span v-if="f.key === 'unread' && totalUnreadCount > 0" class="zchat-pill-dot">
+              {{ totalUnreadCount }}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div class="zchat-thread-list" data-testid="zalo-chat-thread-list">
+        <div v-if="filteredThreads.length === 0" class="zchat-thread-empty">
+          Không tìm thấy cuộc hội thoại nào.
+        </div>
+
+        <button
+          v-for="thread in filteredThreads"
+          :key="thread.chatId"
+          type="button"
+          class="zchat-thread-item"
+          :class="{
+            active: activeChatId === thread.chatId,
+            'has-unread': thread.unreadCount > 0
+          }"
+          :data-testid="'zalo-thread-' + thread.chatId"
+          @click="selectThread(thread.chatId)"
+        >
+          <div class="zchat-avatar" :class="thread.type === 'USER' ? 'is-user' : 'is-group'">
+            {{ getInitials(thread.name) }}
+          </div>
+
+          <div class="zchat-thread-main">
+            <div class="zchat-thread-top">
+              <span class="zchat-thread-name" :title="thread.name">{{ thread.name }}</span>
+              <span class="zchat-thread-time">{{ formatShortTime(thread.lastTimestamp) }}</span>
+            </div>
+
+            <div class="zchat-thread-mid">
+              <span class="zchat-type-tag" :class="thread.type === 'USER' ? 'is-user' : 'is-group'">
+                {{ thread.type === 'USER' ? 'Cá nhân' : 'Nhóm' }}
+              </span>
+              <span v-if="isPinnedDefault(thread.chatId)" class="zchat-pin-tag" title="Người nhận mặc định cho Agent">
+                Ghim Agent
+              </span>
+            </div>
+
+            <div class="zchat-thread-bottom">
+              <span class="zchat-thread-preview">
+                <template v-if="thread.lastMessage">
+                  <strong>{{ thread.lastMessage.direction === 'out' ? 'Bot: ' : (thread.type === 'GROUP' ? thread.lastMessage.senderName + ': ' : '') }}</strong>
+                  {{ thread.lastMessage.text }}
+                </template>
+                <template v-else>Chưa có tin nhắn</template>
+              </span>
+              <span v-if="thread.unreadCount > 0" class="zchat-unread-badge">
+                {{ thread.unreadCount > 99 ? '99+' : thread.unreadCount }}
+              </span>
+            </div>
+          </div>
+        </button>
+      </div>
+
+      <div class="zchat-side-foot">
+        <span class="zchat-live-dot" :class="{ 'is-fresh': config.webhookEnabled || workerFresh }"></span>
+        <span class="zchat-foot-text">
+          {{
+            config.webhookEnabled
+              ? 'Webhook 24/7 + Realtime (0s)'
+              : workerFresh
+                ? 'Cloudflare 24/7 + Realtime'
+                : 'Realtime Firebase (tự quét 8s)'
+          }}
+        </span>
+      </div>
+    </aside>
+
+    <!-- CỘT PHẢI: KHUNG CHAT 2 CHIỀU -->
+    <section class="zchat-main">
+      <template v-if="activeThread">
+        <!-- HEADER HỘI THOẠI -->
+        <header class="zchat-chat-head">
+          <div class="zchat-chat-head-left">
+            <button
+              type="button"
+              class="zchat-mobile-back"
+              title="Quay lại danh sách"
+              @click="mobileShowThread = false"
+            >
+              ←
+            </button>
+            <div class="zchat-avatar is-lg" :class="activeThread.type === 'USER' ? 'is-user' : 'is-group'">
+              {{ getInitials(activeThread.name) }}
+            </div>
+            <div class="zchat-chat-head-info">
+              <div class="zchat-chat-head-name-row">
+                <h2 class="zchat-chat-head-name" data-testid="agent-chat-active-name">{{ activeThread.name }}</h2>
+                <span class="zchat-type-tag" :class="activeThread.type === 'USER' ? 'is-user' : 'is-group'">
+                  {{ activeThread.type === 'USER' ? 'Cá nhân (1-1)' : 'Nhóm Zalo' }}
+                </span>
+              </div>
+              <div class="zchat-chat-head-sub">
+                Chat ID: <code data-testid="agent-chat-active-id">{{ activeThread.chatId }}</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="zchat-chat-head-right">
+            <div class="zchat-msg-mode-switch" role="group" aria-label="Bộ lọc luồng tin nhắn">
+              <button
+                type="button"
+                class="zchat-mode-btn"
+                :class="{ active: msgViewFilter === 'chat_only' }"
+                @click="msgViewFilter = 'chat_only'"
+                title="Chỉ hiển thị tin khách nhắn + tin chat tay / báo cáo Agent (ẩn lịch hẹn tự động)"
+              >
+                Chat &amp; Tin khách
+              </button>
+              <button
+                type="button"
+                class="zchat-mode-btn"
+                :class="{ active: msgViewFilter === 'all' }"
+                @click="msgViewFilter = 'all'"
+                title="Hiển thị tất cả bao gồm cả tin hẹn giờ & sự kiện tự động"
+              >
+                Tất cả ({{ activeThreadAllCount }})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="zchat-pin-btn"
+              :class="{ active: isPinnedDefault(activeThread.chatId) }"
+              :disabled="savingPin"
+              @click="pinActiveAsDefault"
+              title="Ghim cuộc hội thoại này làm mặc định khi Agent mở trang Tin nhắn Zalo Bot"
+            >
+              {{ savingPin ? 'Đang ghim...' : (isPinnedDefault(activeThread.chatId) ? '✓ Đang ghim mặc định' : 'Ghim cho Agent') }}
+            </button>
+
+            <button
+              type="button"
+              class="zchat-poll-btn"
+              :disabled="pollingNow"
+              @click="manualPollNow"
+            >
+              {{ pollingNow ? 'Đang quét...' : 'Quét tin mới' }}
+            </button>
+          </div>
+        </header>
+
+        <!-- LUỒNG TIN NHẮN REALTIME -->
+        <div ref="messagesScrollRef" class="zchat-messages" data-testid="zalo-chat-messages">
+          <div v-if="groupedMessages.length === 0" class="zchat-messages-empty">
+            <div class="zchat-empty-ico">💬</div>
+            <div class="zchat-empty-title">
+              {{ msgViewFilter === 'chat_only' && activeThreadAllCount > 0 ? 'Chưa có tin chat trực tiếp trong hội thoại này' : 'Chưa có lịch sử tin nhắn nào' }}
+            </div>
+            <div class="zchat-empty-sub">
+              Nhập nội dung báo cáo vào ô bên dưới rồi bấm <strong>Gửi</strong> (hoặc <code>Ctrl + Enter</code>).
+              <template v-if="msgViewFilter === 'chat_only' && activeThreadAllCount > 0">
+                <br />Hoặc chuyển sang <strong>Tất cả ({{ activeThreadAllCount }})</strong> để xem tin hẹn giờ tự động.
+              </template>
+            </div>
+          </div>
+
+          <template v-for="group in groupedMessages" :key="group.dateKey">
+            <div class="zchat-day-divider">
+              <span>{{ group.dateLabel }}</span>
+            </div>
+
+            <div
+              v-for="msg in group.items"
+              :key="msg.uid"
+              class="zchat-msg-row"
+              :class="[
+                msg.direction === 'out' ? 'is-out' : 'is-in',
+                msg.isAgentSource ? 'is-agent' : '',
+                msg.ok === false ? 'is-failed' : ''
+              ]"
+            >
+              <div class="zchat-bubble">
+                <div class="zchat-bubble-meta">
+                  <span class="zchat-bubble-sender">
+                    <template v-if="msg.direction === 'in'">
+                      {{ msg.senderName }}
+                      <span v-if="msg.isCommand" class="zchat-cmd-badge">Lệnh {{ msg.commandKeyword || '' }}</span>
+                    </template>
+                    <template v-else>
+                      {{ formatOutSourceLabel(msg.source) }}
+                    </template>
+                  </span>
+                  <span class="zchat-bubble-time">
+                    {{ formatClockTime(msg.timestamp) }}
+                    <template v-if="msg.direction === 'out'">
+                      <span v-if="msg.ok !== false" class="zchat-st-ok" title="Đã gửi thành công">✓</span>
+                      <span v-else class="zchat-st-err" :title="msg.response || 'Lỗi gửi'">✕ Lỗi</span>
+                    </template>
+                  </span>
+                </div>
+
+                <div class="zchat-bubble-body">
+                  <template v-for="(lineObj, lIdx) in tokenizeMessageLines(msg.text)" :key="lIdx">
+                    <strong v-if="lineObj.isHeader" class="zchat-line-header">
+                      <template v-for="(seg, segIdx) in lineObj.segments" :key="segIdx">
+                        <a
+                          v-if="seg.type === 'url'"
+                          :href="seg.href"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="zchat-link"
+                        >{{ seg.value }}</a>
+                        <template v-else>{{ seg.value }}</template>
+                      </template>
+                    </strong>
+                    <template v-else>
+                      <template v-for="(seg, segIdx) in lineObj.segments" :key="segIdx">
+                        <a
+                          v-if="seg.type === 'url'"
+                          :href="seg.href"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="zchat-link"
+                        >{{ seg.value }}</a>
+                        <template v-else>{{ seg.value }}</template>
+                      </template>
+                    </template>
+                    <template v-if="lIdx < tokenizeMessageLines(msg.text).length - 1">{{ '\n' }}</template>
+                  </template>
+                </div>
+
+                <div class="zchat-bubble-foot">
+                  <button
+                    type="button"
+                    class="zchat-reuse-btn"
+                    @click="reuseTextIntoComposer(msg.text)"
+                    title="Nạp nội dung này vào ô soạn tin"
+                  >
+                    Dùng lại
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- KHUNG SOẠN TIN (COMPOSER CHO NGƯỜI DÙNG & AGENT) -->
+        <footer class="zchat-composer">
+          <div class="zchat-composer-tools">
+            <div class="zchat-preset-row">
+              <button
+                v-for="preset in agentQuickPresets"
+                :key="preset.key"
+                type="button"
+                class="zchat-preset-chip"
+                :class="preset.tone"
+                :data-testid="'agent-preset-' + preset.key"
+                @click="applyPreset(preset)"
+              >
+                {{ preset.label }}
+              </button>
+            </div>
+            <div class="zchat-var-row">
+              <button
+                v-for="v in quickVars"
+                :key="v.code"
+                type="button"
+                class="zchat-var-chip"
+                :title="v.desc"
+                @click="insertQuickVar(v.code)"
+              >
+                {{ v.code }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="sendFeedback.text"
+            data-testid="agent-chat-status"
+            class="zchat-feedback"
+            :class="sendFeedback.ok ? 'is-ok' : 'is-err'"
+          >
+            <span>{{ sendFeedback.text }}</span>
+            <button type="button" class="zchat-feedback-x" @click="sendFeedback.text = ''">✕</button>
+          </div>
+
+          <div class="zchat-input-box">
+            <textarea
+              ref="composerTextareaRef"
+              v-model="draftText"
+              data-testid="agent-chat-input"
+              aria-label="Nhập nội dung tin nhắn gửi qua ZaloBot"
+              rows="3"
+              class="zchat-textarea"
+              :placeholder="`Nhắn tới ${activeThread.name}... (Ctrl + Enter để gửi nhanh)`"
+              @keydown.ctrl.enter.prevent="sendChatMessageNow"
+            ></textarea>
+            <div class="zchat-send-col">
+              <button
+                type="button"
+                class="zchat-send-btn"
+                data-testid="agent-chat-send-btn"
+                :disabled="sendingNow || !draftText.trim()"
+                @click="sendChatMessageNow"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                <span>{{ sendingNow ? 'Đang gửi...' : 'Gửi' }}</span>
+              </button>
+              <span class="zchat-char-count" :class="{ 'is-multi': draftText.length > 1850 }">
+                {{ draftText.length }} ký tự
+                <template v-if="draftText.length > 1850"> ({{ splitCount }} tin)</template>
+              </span>
+            </div>
+          </div>
+        </footer>
+      </template>
+
+      <div v-else class="zchat-no-thread">
+        <div class="zchat-empty-ico">💬</div>
+        <div class="zchat-empty-title">Chọn một cuộc hội thoại để bắt đầu</div>
+        <div class="zchat-empty-sub">
+          Hoặc vào <router-link to="/zalo-bot-config" class="zchat-link">Cấu hình Zalo Bot</router-link> để kết nối thêm Chat ID cá nhân / nhóm Zalo.
+        </div>
+      </div>
+    </section>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import {
+  getDefaultZaloBotConfig,
+  fetchZaloBotConfig,
+  saveZaloBotConfig,
+  sendZaloBotMessage,
+  renderBotTemplate,
+  pollZaloBotCommandsOnce,
+  fetchWorkerHeartbeat,
+  isWorkerHeartbeatFresh,
+  subscribeZaloRecipientsRealtime,
+  subscribeZaloInboxRealtime,
+  subscribeZaloLogsRealtime,
+  markZaloInboxChatRead,
+  normalizeZaloChatType,
+  splitZaloMessages,
+  isZaloHeaderLine
+} from '../utils/zaloBotService'
+
+const config = ref(getDefaultZaloBotConfig())
+const inboxItems = ref([])
+const logItems = ref([])
+
+const activeChatId = ref('')
+const mobileShowThread = ref(false)
+const searchQuery = ref('')
+const activeThreadFilter = ref('all')
+const msgViewFilter = ref('chat_only')
+
+const draftText = ref('')
+const sendingNow = ref(false)
+const pollingNow = ref(false)
+const savingPin = ref(false)
+const workerFresh = ref(false)
+
+const messagesScrollRef = ref(null)
+const composerTextareaRef = ref(null)
+
+const sendFeedback = reactive({
+  ok: true,
+  text: ''
+})
+
+const threadFilters = [
+  { key: 'all', label: 'Tất cả' },
+  { key: 'unread', label: 'Chưa đọc' },
+  { key: 'USER', label: 'Cá nhân' },
+  { key: 'GROUP', label: 'Nhóm' }
+]
+
+const quickVars = [
+  { code: '{date}', desc: 'Ngày hiện tại (DD/MM/YYYY)' },
+  { code: '{time}', desc: 'Giờ hiện tại (HH:mm)' },
+  { code: '{thu}', desc: 'Thứ trong tuần' }
+]
+
+const agentQuickPresets = [
+  {
+    key: 'done',
+    label: 'Báo cáo hoàn thành',
+    tone: 'emerald',
+    template:
+      '[BÁO CÁO AGENT - {date} {time}]\n' +
+      '- Trạng thái: HOÀN THÀNH\n' +
+      '- Công việc: \n' +
+      '- Kết quả chi tiết:\n' +
+      '  + '
+  },
+  {
+    key: 'review',
+    label: 'Cần duyệt',
+    tone: 'amber',
+    template:
+      '[BÁO CÁO AGENT - CẦN DUYỆT - {date} {time}]\n' +
+      '- Công việc: \n' +
+      '- Nội dung cần xác nhận:\n' +
+      '  + '
+  },
+  {
+    key: 'error',
+    label: 'Báo lỗi',
+    tone: 'danger',
+    template:
+      '[CẢNH BÁO AGENT - GẶP LỖI - {date} {time}]\n' +
+      '- Công việc: \n' +
+      '- Lỗi gặp phải: \n' +
+      '- Đề xuất xử lý: '
+  },
+  {
+    key: 'clear',
+    label: 'Xóa trống',
+    tone: 'sky',
+    template: ''
+  }
+]
+
+const splitCount = computed(() => {
+  const parts = splitZaloMessages(draftText.value || '')
+  return Math.max(1, parts.length)
+})
+
+const isPinnedDefault = (chatId) => {
+  const pinned = String(config.value?.agentChat?.defaultTargetChatId || '').trim()
+  return Boolean(pinned && pinned === String(chatId || '').trim())
+}
+
+const isAutoScheduledOrEventSource = (source) => {
+  const s = String(source || '').toLowerCase()
+  return (
+    s.startsWith('schedule:') ||
+    s.startsWith('cf_schedule:') ||
+    s.startsWith('event:')
+  )
+}
+
+const isAgentOrManualSource = (source) => {
+  const s = String(source || '').toLowerCase()
+  return s.startsWith('agent_chat') || s.startsWith('manual')
+}
+
+const formatOutSourceLabel = (source) => {
+  const s = String(source || '')
+  if (s.startsWith('agent_chat')) return 'Tin nhắn Bot (Agent)'
+  if (s.startsWith('manual')) return 'Gửi thủ công'
+  if (s.startsWith('cf_cmd:') || s.startsWith('command:')) {
+    const cmd = s.split(':')[1] || ''
+    return cmd ? `Bot trả lời (${cmd})` : 'Bot trả lời lệnh'
+  }
+  if (s.startsWith('cf_schedule:') || s.startsWith('schedule:')) {
+    return `Hẹn giờ: ${s.split(':').slice(1).join(':') || 'Tự động'}`
+  }
+  if (s.startsWith('event:')) return 'Thông báo sự kiện'
+  return config.value.botName || 'Bot SONAI SI'
+}
+
+const buildUnifiedMessagesForChat = (chatId) => {
+  const cleanId = String(chatId || '').trim()
+  if (!cleanId) return []
+
+  const list = []
+  for (const m of inboxItems.value || []) {
+    if (String(m?.chatId || '').trim() !== cleanId) continue
+    list.push({
+      uid: `in_${m._fbKey || m.id || m.timestamp}`,
+      direction: 'in',
+      chatId: cleanId,
+      senderName: m.senderName || m.displayName || 'Người dùng Zalo',
+      text: String(m.text || ''),
+      timestamp: m.timestamp || '',
+      read: m.read === true,
+      isCommand: Boolean(m.isCommand),
+      commandKeyword: m.commandKeyword || '',
+      isAgentSource: false,
+      isAutoSystem: false,
+      ok: true
+    })
+  }
+
+  for (const l of logItems.value || []) {
+    if (String(l?.chatId || '').trim() !== cleanId) continue
+    const src = String(l.source || '')
+    list.push({
+      uid: `out_${l._fbKey || l.id || l.timestamp}`,
+      direction: 'out',
+      chatId: cleanId,
+      senderName: config.value.botName || 'Bot SONAI SI',
+      text: String(l.text || ''),
+      timestamp: l.timestamp || '',
+      source: src,
+      ok: l.ok !== false,
+      response: l.response || '',
+      isAgentSource: isAgentOrManualSource(src),
+      isAutoSystem: isAutoScheduledOrEventSource(src)
+    })
+  }
+
+  list.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
+  return list
+}
+
+const allThreads = computed(() => {
+  const map = new Map()
+
+  for (const r of config.value.recipients || []) {
+    if (!r || !r.chatId) continue
+    const cid = String(r.chatId).trim()
+    map.set(cid, {
+      chatId: cid,
+      name: r.name || cid,
+      type: normalizeZaloChatType(r.type, cid),
+      enabled: r.enabled !== false,
+      unreadCount: 0,
+      lastTimestamp: r.addedAt || '',
+      lastMessage: null
+    })
+  }
+
+  for (const m of inboxItems.value || []) {
+    const cid = String(m?.chatId || '').trim()
+    if (!cid) continue
+    if (!map.has(cid)) {
+      map.set(cid, {
+        chatId: cid,
+        name: m.displayName || m.senderName || cid,
+        type: normalizeZaloChatType(m.chatType, cid),
+        enabled: true,
+        unreadCount: 0,
+        lastTimestamp: '',
+        lastMessage: null
+      })
+    }
+    const t = map.get(cid)
+    if (m.read !== true) t.unreadCount++
+    if (!t.lastMessage || String(m.timestamp || '') >= String(t.lastTimestamp || '')) {
+      t.lastTimestamp = m.timestamp || t.lastTimestamp
+      t.lastMessage = {
+        direction: 'in',
+        senderName: m.senderName || 'Người dùng',
+        text: String(m.text || '')
+      }
+    }
+  }
+
+  for (const l of logItems.value || []) {
+    const cid = String(l?.chatId || '').trim()
+    if (!cid) continue
+    if (!map.has(cid)) {
+      map.set(cid, {
+        chatId: cid,
+        name: cid,
+        type: normalizeZaloChatType('', cid),
+        enabled: true,
+        unreadCount: 0,
+        lastTimestamp: '',
+        lastMessage: null
+      })
+    }
+    const t = map.get(cid)
+    if (!t.lastMessage || String(l.timestamp || '') >= String(t.lastTimestamp || '')) {
+      t.lastTimestamp = l.timestamp || t.lastTimestamp
+      t.lastMessage = {
+        direction: 'out',
+        senderName: 'Bot',
+        text: String(l.text || '')
+      }
+    }
+  }
+
+  const arr = Array.from(map.values())
+  arr.sort((a, b) => {
+    // Ưu tiên hội thoại có tin chưa đọc, sau đó theo thời gian tin nhắn gần nhất, sau đó ghim Agent
+    if (a.unreadCount > 0 && b.unreadCount === 0) return -1
+    if (b.unreadCount > 0 && a.unreadCount === 0) return 1
+    const timeCmp = String(b.lastTimestamp || '').localeCompare(String(a.lastTimestamp || ''))
+    if (timeCmp !== 0) return timeCmp
+    if (isPinnedDefault(a.chatId)) return -1
+    if (isPinnedDefault(b.chatId)) return 1
+    return a.name.localeCompare(b.name, 'vi')
+  })
+  return arr
+})
+
+const totalUnreadCount = computed(() => {
+  return (inboxItems.value || []).filter((m) => m && m.read !== true).length
+})
+
+const filteredThreads = computed(() => {
+  const q = searchQuery.value.toLowerCase()
+  return allThreads.value.filter((t) => {
+    if (activeThreadFilter.value === 'unread' && t.unreadCount <= 0) return false
+    if (activeThreadFilter.value === 'USER' && t.type !== 'USER') return false
+    if (activeThreadFilter.value === 'GROUP' && t.type !== 'GROUP') return false
+    if (!q) return true
+    return (
+      String(t.name || '').toLowerCase().includes(q) ||
+      String(t.chatId || '').toLowerCase().includes(q) ||
+      String(t.lastMessage?.text || '').toLowerCase().includes(q)
+    )
+  })
+})
+
+const activeThread = computed(() => {
+  return allThreads.value.find((t) => t.chatId === activeChatId.value) || null
+})
+
+const activeThreadAllMessages = computed(() => {
+  return buildUnifiedMessagesForChat(activeChatId.value)
+})
+
+const activeThreadAllCount = computed(() => activeThreadAllMessages.value.length)
+
+const visibleMessages = computed(() => {
+  const all = activeThreadAllMessages.value
+  if (msgViewFilter.value === 'all') return all
+  return all.filter((m) => m.direction === 'in' || !m.isAutoSystem)
+})
+
+const formatDateKey = (iso) => {
+  if (!iso) return 'Khác'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return 'Khác'
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+const formatDateGroupLabel = (dateKey) => {
+  if (!dateKey || dateKey === 'Khác') return 'Tin nhắn khác'
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  const todayKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const yest = new Date(now.getTime() - 86400000)
+  const yestKey = `${yest.getFullYear()}-${pad(yest.getMonth() + 1)}-${pad(yest.getDate())}`
+  if (dateKey === todayKey) return 'Hôm nay'
+  if (dateKey === yestKey) return 'Hôm qua'
+  const [y, m, d] = dateKey.split('-')
+  return `${d}/${m}/${y}`
+}
+
+const groupedMessages = computed(() => {
+  const groups = []
+  let lastKey = ''
+  for (const msg of visibleMessages.value) {
+    const dk = formatDateKey(msg.timestamp)
+    if (dk !== lastKey) {
+      groups.push({
+        dateKey: dk,
+        dateLabel: formatDateGroupLabel(dk),
+        items: [msg]
+      })
+      lastKey = dk
+    } else {
+      groups[groups.length - 1].items.push(msg)
+    }
+  }
+  return groups
+})
+
+const getInitials = (name) => {
+  const s = String(name || 'Z').trim()
+  const words = s.split(/\s+/).filter(Boolean)
+  if (words.length >= 2) {
+    return (words[0][0] + words[words.length - 1][0]).toUpperCase()
+  }
+  return s.slice(0, 2).toUpperCase()
+}
+
+const formatClockTime = (iso) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+const formatShortTime = (iso) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  if (
+    d.getDate() === now.getDate() &&
+    d.getMonth() === now.getMonth() &&
+    d.getFullYear() === now.getFullYear()
+  ) {
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`
+}
+
+const resolveLinkHref = (rawUrl) => {
+  try {
+    const parsed = new URL(rawUrl)
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.origin &&
+      (parsed.pathname === '/r' || parsed.pathname.startsWith('/r/'))
+    ) {
+      return `${window.location.origin}${parsed.pathname}${parsed.search}${parsed.hash}`
+    }
+    return rawUrl
+  } catch {
+    return rawUrl
+  }
+}
+
+const tokenizeLinks = (text) => {
+  const src = String(text || '')
+  const regex = /(https?:\/\/[^\s<>"']+)/g
+  const segments = []
+  let lastIdx = 0
+  let m
+  while ((m = regex.exec(src)) !== null) {
+    if (m.index > lastIdx) {
+      segments.push({ type: 'text', value: src.slice(lastIdx, m.index) })
+    }
+    const rawUrl = m[1].replace(/[),.;!?]+$/, '')
+    const trailing = m[1].slice(rawUrl.length)
+    segments.push({
+      type: 'url',
+      value: rawUrl,
+      href: resolveLinkHref(rawUrl)
+    })
+    if (trailing) {
+      segments.push({ type: 'text', value: trailing })
+    }
+    lastIdx = regex.lastIndex
+  }
+  if (lastIdx < src.length) {
+    segments.push({ type: 'text', value: src.slice(lastIdx) })
+  }
+  return segments
+}
+
+const tokenizeMessageLines = (text) => {
+  return String(text || '')
+    .split('\n')
+    .map((line) => ({
+      isHeader: isZaloHeaderLine(line),
+      segments: tokenizeLinks(line)
+    }))
+}
+
+const scrollToBottom = async () => {
+  await nextTick()
+  const el = messagesScrollRef.value
+  if (el) {
+    el.scrollTop = el.scrollHeight
+  }
+}
+
+const selectThread = async (chatId) => {
+  activeChatId.value = chatId
+  mobileShowThread.value = true
+  sendFeedback.text = ''
+  await markZaloInboxChatRead(chatId, inboxItems.value)
+  scrollToBottom()
+}
+
+const applyPreset = (preset) => {
+  draftText.value = preset.template
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const insertQuickVar = (code) => {
+  draftText.value = (draftText.value || '') + (draftText.value ? ' ' : '') + code
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const reuseTextIntoComposer = (text) => {
+  draftText.value = String(text || '')
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const pinActiveAsDefault = async () => {
+  if (!activeChatId.value) return
+  savingPin.value = true
+  try {
+    if (!config.value.agentChat || typeof config.value.agentChat !== 'object') {
+      config.value.agentChat = { defaultTargetChatId: '', autoClearAfterSend: true }
+    }
+    config.value.agentChat.defaultTargetChatId = activeChatId.value
+    config.value = await saveZaloBotConfig(config.value)
+    sendFeedback.ok = true
+    sendFeedback.text = `Đã ghim "${activeThread.value?.name || activeChatId.value}" làm người nhận mặc định cho Agent.`
+  } catch (err) {
+    sendFeedback.ok = false
+    sendFeedback.text = 'Không thể ghim người nhận mặc định: ' + (err?.message || err)
+  } finally {
+    savingPin.value = false
+  }
+}
+
+const manualPollNow = async () => {
+  if (pollingNow.value) return
+  if (config.value?.webhookEnabled) {
+    sendFeedback.ok = true
+    sendFeedback.text = 'Webhook 24/7 đang bật — tin nhắn Zalo tự động đồng bộ tức thì vào trang này.'
+    return
+  }
+  pollingNow.value = true
+  try {
+    const res = await pollZaloBotCommandsOnce(4)
+    if (res && res.length > 0) {
+      sendFeedback.ok = true
+      sendFeedback.text = `Đã nhận ${res.length} tin nhắn mới từ Zalo.`
+    } else {
+      sendFeedback.ok = true
+      sendFeedback.text = 'Hiện chưa có tin nhắn mới từ Zalo.'
+    }
+  } finally {
+    pollingNow.value = false
+  }
+}
+
+const sendChatMessageNow = async () => {
+  if (!activeChatId.value || !draftText.value.trim() || sendingNow.value) return
+  sendingNow.value = true
+  sendFeedback.text = ''
+  try {
+    const finalText = await renderBotTemplate(
+      draftText.value,
+      {},
+      { webAppUrl: config.value.webAppUrl, taskLinkMode: config.value.taskLinkMode }
+    )
+    const r = await sendZaloBotMessage({
+      botToken: config.value.botToken,
+      chatId: activeChatId.value,
+      text: finalText,
+      source: 'agent_chat'
+    })
+    if (r && r.ok) {
+      sendFeedback.ok = true
+      sendFeedback.text = `Đã gửi tới ${activeThread.value?.name || activeChatId.value} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
+      draftText.value = ''
+      scrollToBottom()
+    } else {
+      sendFeedback.ok = false
+      sendFeedback.text = 'Gửi thất bại: ' + (r?.description || 'Lỗi không xác định')
+    }
+  } catch (err) {
+    sendFeedback.ok = false
+    sendFeedback.text = 'Lỗi gửi tin nhắn: ' + (err?.message || err)
+  } finally {
+    sendingNow.value = false
+  }
+}
+
+watch(
+  () => visibleMessages.value.length,
+  async () => {
+    if (activeChatId.value) {
+      const hasUnreadInActive = (inboxItems.value || []).some(
+        (m) => m && m.read !== true && String(m.chatId || '').trim() === activeChatId.value
+      )
+      if (hasUnreadInActive) {
+        await markZaloInboxChatRead(activeChatId.value, inboxItems.value)
+      }
+    }
+    scrollToBottom()
+  }
+)
+
+let unsubRecipients = null
+let unsubInbox = null
+let unsubLogs = null
+let activePollTimer = null
+
+onMounted(async () => {
+  config.value = await fetchZaloBotConfig()
+
+  const hb = await fetchWorkerHeartbeat()
+  workerFresh.value = isWorkerHeartbeatFresh(hb)
+
+  // Chọn mặc định hội thoại đã ghim cho Agent -> ưu tiên Cá nhân đầu tiên -> hội thoại đầu tiên
+  const urlChat = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('chatId') : ''
+  const pinnedId = String(config.value?.agentChat?.defaultTargetChatId || '').trim()
+  const firstUser = (config.value.recipients || []).find((r) => r && r.type === 'USER' && r.chatId)
+  activeChatId.value = urlChat || pinnedId || firstUser?.chatId || config.value.recipients?.[0]?.chatId || ''
+
+  unsubRecipients = subscribeZaloRecipientsRealtime((remoteList) => {
+    if (!Array.isArray(remoteList)) return
+    config.value.recipients = remoteList
+    if (!activeChatId.value && remoteList.length > 0) {
+      const u = remoteList.find((r) => r.type === 'USER')
+      activeChatId.value = u?.chatId || remoteList[0].chatId
+    }
+  })
+
+  unsubInbox = subscribeZaloInboxRealtime((list) => {
+    inboxItems.value = list
+    if (activeChatId.value) {
+      const hasUnread = list.some((m) => m && m.read !== true && String(m.chatId || '').trim() === activeChatId.value)
+      if (hasUnread) {
+        markZaloInboxChatRead(activeChatId.value, list)
+      }
+    }
+  })
+
+  unsubLogs = subscribeZaloLogsRealtime((list) => {
+    logItems.value = list
+  })
+
+  // Kéo tin mới nhẹ mỗi 8s khi đang mở trang Chat (tự bỏ qua khi đã bật Webhook 24/7 hoặc đang pause Mock DB)
+  pollZaloBotCommandsOnce(3, { respectPause: true, skipWhenWebhook: true }).catch(() => {})
+  activePollTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+    pollZaloBotCommandsOnce(3, { respectPause: true, skipWhenWebhook: true }).catch(() => {})
+  }, 8000)
+
+  scrollToBottom()
+})
+
+onUnmounted(() => {
+  if (typeof unsubRecipients === 'function') unsubRecipients()
+  if (typeof unsubInbox === 'function') unsubInbox()
+  if (typeof unsubLogs === 'function') unsubLogs()
+  if (activePollTimer) {
+    clearInterval(activePollTimer)
+    activePollTimer = null
+  }
+})
+</script>
+
+<style scoped>
+.zchat-page {
+  display: grid;
+  grid-template-columns: 330px 1fr;
+  height: calc(100vh - 16px);
+  margin: 8px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 16px;
+  overflow: hidden;
+  color: #f8fafc;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+/* === SIDEBAR === */
+.zchat-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: #111c32;
+  border-right: 1px solid #1e293b;
+  min-width: 0;
+  min-height: 0;
+}
+
+.zchat-side-head {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zchat-side-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zchat-side-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zchat-side-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #34d399;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zchat-unread-total {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  min-width: 20px;
+  text-align: center;
+}
+
+.zchat-side-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zchat-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.18s;
+}
+.zchat-icon-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.zchat-icon-btn.is-spinning svg {
+  animation: zchat-spin 0.8s linear infinite;
+}
+@keyframes zchat-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.zchat-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #0b1220;
+  border: 1px solid #263449;
+  border-radius: 10px;
+  padding: 0 10px;
+  color: #64748b;
+}
+.zchat-search-wrap:focus-within {
+  border-color: #38bdf8;
+}
+.zchat-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 0.83rem;
+  padding: 8px 0;
+  outline: none;
+}
+.zchat-search-clear {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 0.78rem;
+  padding: 2px 4px;
+}
+
+.zchat-filter-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.zchat-filter-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #263449;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.16s;
+}
+.zchat-filter-pill:hover {
+  color: #f8fafc;
+  border-color: #475569;
+}
+.zchat-filter-pill.active {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+.zchat-pill-dot {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+
+.zchat-thread-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zchat-thread-empty {
+  text-align: center;
+  color: #64748b;
+  font-size: 0.84rem;
+  padding: 2rem 1rem;
+}
+
+.zchat-thread-item {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.zchat-thread-item:hover {
+  background: rgba(30, 41, 59, 0.7);
+}
+.zchat-thread-item.active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+}
+.zchat-thread-item.has-unread:not(.active) {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.zchat-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+.zchat-avatar.is-lg {
+  width: 42px;
+  height: 42px;
+}
+.zchat-avatar.is-user {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.zchat-avatar.is-group {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.zchat-thread-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.zchat-thread-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.zchat-thread-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zchat-thread-time {
+  font-size: 0.72rem;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.zchat-thread-mid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.zchat-type-tag {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.zchat-type-tag.is-user {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+}
+.zchat-type-tag.is-group {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+.zchat-pin-tag {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.zchat-thread-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zchat-thread-preview {
+  font-size: 0.77rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zchat-thread-item.has-unread .zchat-thread-preview {
+  color: #e2e8f0;
+  font-weight: 600;
+}
+.zchat-unread-badge {
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.zchat-side-foot {
+  padding: 9px 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+.zchat-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+.zchat-live-dot.is-fresh {
+  background: #34d399;
+}
+
+/* === MAIN CHAT PANE === */
+.zchat-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #0b1220;
+}
+
+.zchat-chat-head {
+  padding: 12px 18px;
+  background: #131f36;
+  border-bottom: 1px solid #1e293b;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.zchat-chat-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.zchat-mobile-back {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 1rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.zchat-chat-head-info {
+  min-width: 0;
+}
+.zchat-chat-head-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.zchat-chat-head-name {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.zchat-chat-head-sub {
+  font-size: 0.76rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+.zchat-chat-head-sub code {
+  color: #38bdf8;
+  font-size: 0.75rem;
+}
+
+.zchat-chat-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.zchat-msg-mode-switch {
+  display: inline-flex;
+  background: #0b1220;
+  border: 1px solid #263449;
+  border-radius: 8px;
+  padding: 2px;
+}
+.zchat-mode-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.zchat-mode-btn.active {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.zchat-pin-btn,
+.zchat-poll-btn {
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 0.77rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #cbd5e1;
+  transition: all 0.16s;
+}
+.zchat-pin-btn:hover:not(:disabled),
+.zchat-poll-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.zchat-pin-btn.active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.5);
+  color: #34d399;
+}
+
+/* === MESSAGE STREAM === */
+.zchat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zchat-messages-empty,
+.zchat-no-thread {
+  margin: auto;
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+  color: #94a3b8;
+  max-width: 460px;
+}
+.zchat-empty-ico {
+  font-size: 2.2rem;
+  margin-bottom: 8px;
+}
+.zchat-empty-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  margin-bottom: 6px;
+}
+.zchat-empty-sub {
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.zchat-day-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0 4px;
+}
+.zchat-day-divider span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #94a3b8;
+  background: #17233a;
+  border: 1px solid #263449;
+  padding: 3px 12px;
+  border-radius: 999px;
+}
+
+.zchat-msg-row {
+  display: flex;
+  width: 100%;
+}
+.zchat-msg-row.is-in {
+  justify-content: flex-start;
+}
+.zchat-msg-row.is-out {
+  justify-content: flex-end;
+}
+
+.zchat-bubble {
+  max-width: min(76%, 680px);
+  border-radius: 14px;
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid transparent;
+}
+.zchat-msg-row.is-in .zchat-bubble {
+  background: #1e293b;
+  border-color: #334155;
+  border-bottom-left-radius: 4px;
+}
+.zchat-msg-row.is-out .zchat-bubble {
+  background: #152b47;
+  border-color: rgba(56, 189, 248, 0.3);
+  border-bottom-right-radius: 4px;
+}
+.zchat-msg-row.is-out.is-agent .zchat-bubble {
+  background: #0d362d;
+  border-color: rgba(16, 185, 129, 0.42);
+}
+.zchat-msg-row.is-failed .zchat-bubble {
+  background: rgba(127, 29, 29, 0.35);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.zchat-bubble-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.72rem;
+}
+.zchat-bubble-sender {
+  font-weight: 800;
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.zchat-msg-row.is-out.is-agent .zchat-bubble-sender {
+  color: #34d399;
+}
+.zchat-msg-row.is-in .zchat-bubble-sender {
+  color: #f8fafc;
+}
+.zchat-cmd-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(168, 85, 247, 0.22);
+  color: #d8b4fe;
+}
+.zchat-bubble-time {
+  color: #94a3b8;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.zchat-st-ok {
+  color: #34d399;
+  font-weight: 800;
+}
+.zchat-st-err {
+  color: #f87171;
+  font-weight: 800;
+}
+
+.zchat-bubble-body {
+  font-size: 0.87rem;
+  line-height: 1.52;
+  color: #f1f5f9;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.zchat-line-header {
+  font-weight: 800;
+  color: #ffffff;
+}
+.zchat-link {
+  color: #38bdf8;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.zchat-bubble-foot {
+  display: flex;
+  justify-content: flex-end;
+  opacity: 0.65;
+  transition: opacity 0.15s;
+}
+.zchat-bubble:hover .zchat-bubble-foot {
+  opacity: 1;
+}
+.zchat-reuse-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.zchat-reuse-btn:hover {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+/* === COMPOSER === */
+.zchat-composer {
+  padding: 10px 16px 12px;
+  background: #131f36;
+  border-top: 1px solid #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zchat-composer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.zchat-preset-row,
+.zchat-var-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.zchat-preset-chip {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.zchat-preset-chip.emerald {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+}
+.zchat-preset-chip.amber {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+.zchat-preset-chip.danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+}
+.zchat-preset-chip.sky {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.38);
+}
+.zchat-preset-chip:hover {
+  filter: brightness(1.18);
+}
+
+.zchat-var-chip {
+  background: rgba(56, 189, 248, 0.1);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+  font-family: monospace;
+  cursor: pointer;
+}
+.zchat-var-chip:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.zchat-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+.zchat-feedback.is-ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+.zchat-feedback.is-err {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}
+.zchat-feedback-x {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.zchat-input-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.zchat-textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 76px;
+  max-height: 220px;
+  resize: vertical;
+  border-radius: 11px;
+  border: 1px solid #334155;
+  background: #0b1220;
+  color: #f8fafc;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  outline: none;
+}
+.zchat-textarea:focus {
+  border-color: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+
+.zchat-send-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.zchat-send-btn {
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.18s;
+}
+.zchat-send-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);
+}
+.zchat-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.zchat-char-count {
+  font-size: 0.7rem;
+  color: #64748b;
+}
+.zchat-char-count.is-multi {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+/* === RESPONSIVE MOBILE === */
+@media (max-width: 900px) {
+  .zchat-page {
+    grid-template-columns: 1fr;
+    height: calc(100dvh - 64px);
+    margin: 0;
+    border-radius: 0;
+    border: none;
+  }
+  .zchat-page:not(.is-mobile-thread) .zchat-main {
+    display: none;
+  }
+  .zchat-page.is-mobile-thread .zchat-sidebar {
+    display: none;
+  }
+  .zchat-mobile-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zchat-bubble {
+    max-width: 88%;
+  }
+  .zchat-chat-head {
+    padding: 10px 12px;
+  }
+  .zchat-messages {
+    padding: 12px;
+  }
+  .zchat-composer {
+    padding: 8px 10px 10px;
+  }
+}
+</style>

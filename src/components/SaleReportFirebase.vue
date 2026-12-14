@@ -27,14 +27,28 @@
           <p v-if="false" class="bg-subtitle">Theo dõi doanh số bán, lợi nhuận COM / Margin, chứng từ PO &amp; tiến độ thu hồi công nợ</p>
         </div>
       </div>
-      <div v-if="false" class="bg-topbar-right">
-        <!-- Segmented Mode Switcher đã chuyển xuống thanh công cụ chính để tránh trùng lặp -->
+      <div v-if="isMobileShell" class="sr-mob-topbar-right">
+        <button
+          type="button"
+          class="sr-mob-top-guide-btn"
+          :class="{ active: showSaleGuideModal }"
+          @click.stop="openSaleGuideModal"
+          title="Sơ đồ chức năng & Hướng dẫn tương tác"
+          aria-label="Hướng dẫn sử dụng"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>Hướng dẫn</span>
+        </button>
       </div>
     </header>
 
     <!-- Thanh chuyển chế độ Segmented Capsule 50/50 dành riêng cho Mobile (Phương án A - Không Emoji) -->
     <div v-if="isMobileShell" class="sr-mob-mode-switcher-bar">
-      <div class="sr-ctt-mode-switcher is-mobile-full" role="tablist" aria-label="Chế độ dữ liệu Sale Report">
+      <div data-guide="sr-mob-mode-switcher" class="sr-ctt-mode-switcher is-mobile-full" role="tablist" aria-label="Chế độ dữ liệu Sale Report">
         <button
           type="button"
           class="sr-ctt-mode-btn is-official"
@@ -58,7 +72,7 @@
           <span class="sr-ctt-mode-count">{{ craftRows.length }}</span>
         </button>
       </div>
-      <div class="sr-ctt-mode-switcher is-mobile-full is-price-row" role="tablist" aria-label="Chế độ hiển thị giá">
+      <div data-guide="sr-mob-price-mode" class="sr-ctt-mode-switcher is-mobile-full is-price-row" role="tablist" aria-label="Chế độ hiển thị giá">
         <button
           type="button"
           class="sr-ctt-mode-btn is-price-hd"
@@ -80,7 +94,7 @@
           <span class="sr-ctt-mode-label">Giá khách</span>
         </button>
       </div>
-      <div v-if="srDataMode === 'craft'" class="sr-ctt-mode-switcher is-mobile-full is-source-row" role="tablist" aria-label="Nguồn phương án tạm">
+      <div v-if="srDataMode === 'craft'" data-guide="sr-mob-craft-source-bar" class="sr-ctt-mode-switcher is-mobile-full is-source-row" role="tablist" aria-label="Nguồn phương án tạm">
         <button
           type="button"
           class="sr-ctt-mode-btn is-src-filter"
@@ -143,7 +157,7 @@
           </div>
 
           <!-- 4 Bento Option Cards -->
-          <div class="sr-add-choice-grid">
+          <div data-guide="sr-add-choice-grid" class="sr-add-choice-grid">
             <button type="button" class="sr-choice-card is-primary" @click="handleCreateBlankPO()">
               <span class="sr-choice-icon is-emerald">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -219,7 +233,7 @@
 
     <!-- Top Summary Dashboard: Phương án A — 4 Card Phẳng (Chỉ hiện ở Bản Chính Thức, ẩn ở Bản Tạm) -->
     <div class="sr-top-summary" v-if="srDataMode !== 'craft' && !loading && filteredRows.length > 0 && (isMobileShell ? (mobileActiveTab === 'overview' && !isKpiCollapsed) : !isKpiCollapsed)">
-      <div class="sr-super-bento-grid">
+      <div data-guide="sr-top-kpi" class="sr-super-bento-grid">
         <!-- CARD 1: Doanh số bán | Net PO | Tổng tiền sau VAT -->
         <article class="sr-sb-card sb-card-revenue">
           <div class="sr-sb-head">
@@ -429,6 +443,7 @@
 
                 <button
                   type="button"
+                  data-guide="sr-filter-toggle"
                   class="sr-sb-head-btn is-filter-toggle"
                   :class="{ active: isSidebarFilterExpanded || activeSaleFilterCount > 0 }"
                   @click="isSidebarFilterExpanded = !isSidebarFilterExpanded"
@@ -452,7 +467,7 @@
             </div>
 
             <!-- Dòng 2: Thanh tìm kiếm hợp nhất (Tìm công ty, mã KH, MST, số PO, nội dung HĐ) -->
-            <div class="bg-search-shell sr-sidebar-search-shell">
+            <div data-guide="sr-search-box" class="bg-search-shell sr-sidebar-search-shell">
               <svg class="bg-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input
                 v-model="searchStr"
@@ -490,7 +505,7 @@
             </div>
 
             <!-- Dòng 3: Khối Bộ lọc tích hợp ngay trong phần Danh sách công ty -->
-            <div v-show="isSidebarFilterExpanded" class="sr-sidebar-filter-panel">
+            <div v-show="isSidebarFilterExpanded" data-guide="sr-filter-panel" class="sr-sidebar-filter-panel">
               <!-- Lọc Thời gian -->
               <div class="sr-sb-time-block">
                 <div class="sr-sb-time-top">
@@ -827,7 +842,7 @@
             </div>
 
             <div v-if="!isMobileShell" class="sr-ctt-left">
-              <div class="sr-ctt-mode-switcher" role="tablist" aria-label="Chế độ dữ liệu Sale Report">
+              <div data-guide="sr-mode-switcher" class="sr-ctt-mode-switcher" role="tablist" aria-label="Chế độ dữ liệu Sale Report">
                 <button
                   type="button"
                   class="sr-ctt-mode-btn is-official"
@@ -851,7 +866,7 @@
                   <span class="sr-ctt-mode-count">{{ craftRows.length }}</span>
                 </button>
               </div>
-              <div class="sr-ctt-mode-switcher is-price-row" role="tablist" aria-label="Chế độ hiển thị giá">
+              <div data-guide="sr-price-mode" class="sr-ctt-mode-switcher is-price-row" role="tablist" aria-label="Chế độ hiển thị giá">
                 <button
                   type="button"
                   class="sr-ctt-mode-btn is-price-hd"
@@ -873,7 +888,7 @@
                   <span class="sr-ctt-mode-label">Giá khách</span>
                 </button>
               </div>
-              <div v-if="srDataMode === 'craft'" class="sr-ctt-mode-switcher is-source-row" role="tablist" aria-label="Nguồn phương án tạm">
+              <div v-if="srDataMode === 'craft'" data-guide="sr-craft-source-bar" class="sr-ctt-mode-switcher is-source-row" role="tablist" aria-label="Nguồn phương án tạm">
                 <button
                   type="button"
                   class="sr-ctt-mode-btn is-src-filter"
@@ -910,6 +925,7 @@
             <div class="sr-ctt-right">
               <button
                 type="button"
+                data-guide="sr-mindmap-btn"
                 class="sr-hdr-action-btn is-review-mindmap"
                 @click.stop="openReviewMindmapModal(isMobileShell && mobileActiveTab === 'company_detail' && activeMobilePoGroup ? activeMobilePoGroup : (layoutViewMode === 'master-detail' && activeMasterGroup ? null : null))"
                 title="Mở Mindmap Review Kinh Doanh (Tổng quan → Công ty → PO → Chi tiết)"
@@ -943,6 +959,7 @@
               <div class="sr-display-setting-wrap">
                 <button
                   type="button"
+                  data-guide="sr-display-btn"
                   class="sr-hdr-action-btn is-setting"
                   :class="{ active: showDisplaySettingPopover }"
                   @click.stop="showDisplaySettingPopover = !showDisplaySettingPopover"
@@ -956,7 +973,7 @@
                 </button>
 
                 <!-- Dropdown Thiết lập hiển thị chuẩn baogiaFirebase.vue -->
-                <div v-if="showDisplaySettingPopover" class="sr-display-setting-dropdown" @click.stop>
+                <div v-if="showDisplaySettingPopover" data-guide="sr-display-dropdown" class="sr-display-setting-dropdown" @click.stop>
                   <div class="sr-ds-head">
                     <span class="sr-ds-title">Thiết lập hiển thị</span>
                     <button type="button" class="sr-ds-close" @click="showDisplaySettingPopover = false">✕</button>
@@ -1074,6 +1091,23 @@
                   </div>
                 </div>
               </div>
+
+              <!-- Nút Hướng dẫn tương tác (chuẩn baogiaFirebase.vue) -->
+              <button
+                v-if="!isMobileShell"
+                type="button"
+                class="sr-hdr-action-btn is-guide"
+                :class="{ active: showSaleGuideModal }"
+                @click.stop="openSaleGuideModal"
+                title="Sơ đồ chức năng & Hướng dẫn tương tác từng bước"
+              >
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                  <line x1="12" y1="17" x2="12.01" y2="17"></line>
+                </svg>
+                <span>Hướng dẫn</span>
+              </button>
             </div>
           </div>
 
@@ -1506,7 +1540,7 @@
                         </template>
                       </div>
 
-                      <div class="sr-po1-meta-right">
+                      <div class="sr-po1-meta-right" :data-guide="srDataMode === 'craft' ? 'sr-craft-actions' : undefined">
                         <template v-if="srDataMode === 'craft'">
                           <button
                             type="button"
@@ -1547,6 +1581,7 @@
                           <span class="sr-po1-sep">|</span>
                           <button
                             type="button"
+                            data-guide="sr-po-pay-btn"
                             class="sr-po-pay-extend-btn"
                             @click.stop="openPaymentModal(r)"
                           >
@@ -1591,6 +1626,7 @@
                     <!-- Dòng 3 (Ngay dưới Nội dung hợp đồng): 5 Ô Tệp đính kèm cố định (BÁO GIÁ, MUA HÀNG, DXMH, KHÁC, LICENSE) -->
                     <div
                       v-if="!isEffectivePoCollapsed(r)"
+                      data-guide="sr-po-card-files"
                       class="sr-po1-contract-files is-4box-grid"
                       @click.stop
                     >
@@ -1768,7 +1804,7 @@
                   </div>
 
                   <!-- 2. 4 KHỐI CHỈ SỐ THEO ĐÚNG NHÓM GỐC (SỐ TIỀN MÀU XANH LÁ / ĐỎ) -->
-                  <div v-if="!isEffectivePoCollapsed(r)" class="sr-po1-4blocks" :class="{ 'is-craft-3blocks': srDataMode === 'craft' }">
+                  <div v-if="!isEffectivePoCollapsed(r)" data-guide="sr-po-card-metrics" class="sr-po1-4blocks" :class="{ 'is-craft-3blocks': srDataMode === 'craft' }">
                     <!-- KHỐI 1: Doanh số bán, Giá mua, Tổng CP đơn hàng -->
                     <div class="sr-po1-block">
                       <div class="sr-po1-block-title is-blue-head">Doanh số &amp; Chi phí</div>
@@ -2477,7 +2513,7 @@
           </div>
 
           <!-- 3. MOBILE PANE SWITCHER (<= 1080px) -->
-          <div v-if="activeModalItem" class="sr-po-mobile-switch">
+          <div v-if="activeModalItem" data-guide="sr-modal-mob-switch" class="sr-po-mobile-switch">
             <button
               type="button"
               class="sr-po-mob-switch-btn"
@@ -2558,7 +2594,7 @@
                   </div>
 
                   <!-- LEFT PANE: UNIFIED DOCUMENT DOCK & SINGLE FULL-HEIGHT VIEWER -->
-                  <div v-show="!isPoLeftPaneCollapsed" class="sr-po-left-pane">
+                  <div v-show="!isPoLeftPaneCollapsed" data-guide="sr-modal-docs-pane" class="sr-po-left-pane">
                     <div class="sr-po-pane-head">
                       <div class="sr-po-pane-head-left">
                         <span class="sr-po-pane-head-icon">
@@ -3696,7 +3732,7 @@
                           </div>
 
                           <!-- Row 2: Customer Smart Section (Smart Customer Match Bar + 4 Ô: MST, Công ty, Người nhận, Ngành hàng) -->
-                          <div class="sr-col-12 sr-po-cust-section">
+                          <div data-guide="sr-modal-cust-section" class="sr-col-12 sr-po-cust-section">
                             <div class="sr-po-cust-bar">
                               <div class="sr-po-cust-bar-left">
                                 <span class="sr-po-cust-heading">
@@ -3975,7 +4011,7 @@
                       </div>
 
                       <!-- HÀNG 2: TAB CHỈ SỐ TÀI CHÍNH / BẢNG HÀNG HÓA -->
-                      <div class="sr-po-tabs-head">
+                      <div data-guide="sr-modal-goods-tab" class="sr-po-tabs-head">
                         <div class="sr-po-tabs-btn-group">
                           <button
                             type="button"
@@ -4003,6 +4039,7 @@
                         <div v-if="item.activeTab !== 'goods'">
                           <template v-if="multiEditModal.mode === 'create' || item.row">
                             <div
+                              data-guide="sr-modal-finance-grid"
                               class="sr-modal-finance-grid"
                               :class="[
                                 { 'is-craft-3cols': srDataMode === 'craft' },
@@ -4611,6 +4648,7 @@
           <!-- 5. STICKY BOTTOM FOOTER -->
           <div
             v-if="activeModalItem"
+            data-guide="sr-modal-footer"
             class="sr-import-card-footer sr-po-modal-footer"
             :class="{ 'is-craft-footer': srDataMode === 'craft', 'is-official-footer': srDataMode !== 'craft' }"
           >
@@ -5246,6 +5284,7 @@
         style="z-index: 10020;"
       >
         <div
+          data-guide="sr-export-workspace"
           class="sr-modal sr-modal-large sr-po-modal is-fullscreen-100 sr-export-modal"
           :class="{ 'is-light': uiTheme === 'light', 'is-craft-modal': srDataMode === 'craft', 'no-anim': isSwitchingTab }"
         >
@@ -5290,7 +5329,7 @@
           </div>
 
           <!-- 2. MOBILE PANE SWITCHER (<= 1080px) -->
-          <div class="sr-po-mobile-switch sr-export-mob-switch">
+          <div data-guide="sr-export-mob-switch" class="sr-po-mobile-switch sr-export-mob-switch">
             <button
               type="button"
               class="sr-po-mob-switch-btn"
@@ -5933,6 +5972,7 @@
                 <div class="sr-mindmap-present-mode-group">
                   <button
                     type="button"
+                    data-guide="sr-mindmap-voice-btn"
                     class="sr-mindmap-mode-pill is-voice-mode"
                     :class="{
                       'is-active': mindmapTourActive && mindmapVoiceEnabled,
@@ -7945,6 +7985,7 @@
                 active: mindmapMobileSheet === 'voice',
                 'is-running': mindmapTourActive && mindmapVoiceEnabled
               }"
+              data-guide="sr-mindmap-mob-dock-voice"
               @click="toggleMindmapMobileSheet('voice')"
             >
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
@@ -7984,6 +8025,7 @@
         style="z-index: 100000; padding: 0;"
       >
         <div
+          data-guide="sr-analytics-workspace"
           class="sr-modal sr-modal-large sr-analytics-modal"
           :class="{ 'is-light': uiTheme === 'light', 'no-anim': isSwitchingTab }"
         >
@@ -8083,7 +8125,7 @@
             </div>
 
             <!-- Thanh Bottom Dock 3 nút cho Modal Phân tích trên Mobile: 1. Chỉ số | 2. Nhóm biểu đồ | 3. Biểu đồ -->
-            <nav class="sr-analytics-mobile-dock" aria-label="Điều hướng phân tích biểu đồ">
+            <nav data-guide="sr-analytics-mob-dock" class="sr-analytics-mobile-dock" aria-label="Điều hướng phân tích biểu đồ">
               <button
                 type="button"
                 class="sr-analytics-dock-btn"
@@ -9786,7 +9828,7 @@
           </div>
 
           <!-- MAIN FULLSCREEN WORKSPACE (DESKTOP) -->
-          <div class="dt-only-debt-view" style="padding: 18px 32px; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px;">
+          <div data-guide="sr-debt-workspace" class="dt-only-debt-view" style="padding: 18px 32px; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px;">
             <!-- 4 KPI CARDS -->
             <div style="display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 14px; flex-shrink: 0;">
               <div class="cust-group-box cust-group-company" style="background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 10px; padding: 12px 16px;">
@@ -9829,6 +9871,7 @@
             <div v-if="paymentModal.row" class="sr-debt-pc-actions-under-kpi" style="display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: -6px; flex-shrink: 0;">
               <button
                 type="button"
+                data-guide="sr-debt-btn-schedule"
                 @click="openScheduleSubModal"
                 style="display: inline-flex; align-items: center; gap: 6px; background: #0284c7; color: #ffffff; border: none; border-radius: 8px; padding: 8px 15px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; cursor: pointer; width: fit-content; margin: 0; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.28);"
               >
@@ -9838,6 +9881,7 @@
 
               <button
                 type="button"
+                data-guide="sr-debt-btn-record"
                 @click="openRecordPaymentSubModal()"
                 style="display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; cursor: pointer; box-shadow: 0 2px 8px rgba(16, 185, 129, 0.28); width: fit-content; margin: 0;"
               >
@@ -10072,7 +10116,7 @@
           </div>
 
           <!-- MOBILE FINTECH WORKSPACE (<= 1100px) -->
-          <div class="m-debt-body">
+          <div data-guide="sr-debt-mob-workspace" class="m-debt-body">
             <!-- 1. COMPACT CUSTOMER IDENTITY & PLAN CARD -->
             <div class="m-debt-cust-card">
               <div class="m-debt-cust-top">
@@ -10309,8 +10353,8 @@
           <!-- FOOTER -->
           <div class="cust-modal-footer fullscreen-modal-footer debt-modal-footer" style="padding: 14px 32px; background: rgba(15, 23, 42, 0.95); border-top: 1px solid rgba(255,255,255,0.08); display: flex; justify-content: flex-end; flex-shrink: 0; border-radius: 0 !important;">
             <button type="button" class="modal-btn-secondary btn-debt-close" @click="paymentModal.show = false" style="padding: 10px 24px; border-radius: 8px; background: rgba(255,255,255,0.1); color: #f8fafc; border: 1px solid rgba(255,255,255,0.2); font-weight: 700; cursor: pointer; width: fit-content; margin: 0;">Đóng</button>
-            <button v-if="paymentModal.row" type="button" class="m-only-debt-btn btn-debt-schedule" @click="openScheduleSubModal">Kế hoạch hạn</button>
-            <button v-if="paymentModal.row" type="button" class="m-only-debt-btn btn-debt-record" @click="openRecordPaymentSubModal()">+ Ghi nhận TT</button>
+            <button v-if="paymentModal.row" type="button" data-guide="sr-debt-mob-btn-schedule" class="m-only-debt-btn btn-debt-schedule" @click="openScheduleSubModal">Kế hoạch hạn</button>
+            <button v-if="paymentModal.row" type="button" data-guide="sr-debt-mob-btn-record" class="m-only-debt-btn btn-debt-record" @click="openRecordPaymentSubModal()">+ Ghi nhận TT</button>
           </div>
         </div>
       </div>
@@ -11558,6 +11602,7 @@
       <!-- 5. Nút Thiết lập hiển thị -->
       <button
         type="button"
+        data-guide="sr-mob-dock-display"
         class="sr-dock-btn"
         :class="{ active: showDisplaySettingPopover }"
         @click.stop="showDisplaySettingPopover = !showDisplaySettingPopover"
@@ -11583,6 +11628,7 @@
         style="z-index: 100000; padding: 0;"
       >
         <div
+          data-guide="sr-analytics-workspace"
           class="sr-modal sr-modal-large sr-analytics-modal"
           :class="{ 'is-light': uiTheme === 'light', 'mode-craft': srDataMode === 'craft', 'no-anim': isSwitchingTab }"
         >
@@ -12967,6 +13013,16 @@
       </div>
     </Teleport>
 
+    <!-- ================== HƯỚNG DẪN TƯƠNG TÁC SALE REPORT (MINDMAP + SPOTLIGHT + GIỌNG ĐỌC) ================== -->
+    <SaleReportGuideTutorial
+      v-model="showSaleGuideModal"
+      :theme-mode="uiTheme"
+      :is-mobile="isMobileShell"
+      :prepare-step="prepareSaleGuideStep"
+      :cleanup-auto-opened="cleanupSaleGuideAutoOpened"
+      @spotlight-change="onSaleGuideSpotlightChange"
+    />
+
   </div>
 </template>
 
@@ -12976,6 +13032,7 @@ import { useRoute, useRouter } from 'vue-router'
 import FormattedInput from './FormattedInput.vue'
 import LicenseVendorPickerModal from './LicenseVendorPickerModal.vue'
 import LicenseDatePickerInput from './LicenseDatePickerInput.vue'
+import SaleReportGuideTutorial, { type SaleReportGuideStepItem } from './SaleReportGuideTutorial.vue'
 import { parsePastedNumber } from '../utils/smartNumber'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
 import {
@@ -14624,10 +14681,17 @@ async function loadData() {
           : 'mot_lan'
       const hanTT = item.han_thanh_toan !== undefined ? String(item.han_thanh_toan || '') : ''
       const keHoachTT = Array.isArray(item.ke_hoach_thanh_toan) ? item.ke_hoach_thanh_toan : []
-      const danhSachFileKhac = Array.isArray(item.danh_sach_file_khac)
-        ? item.danh_sach_file_khac.filter(Boolean)
-        : (item.danh_sach_file_khac && typeof item.danh_sach_file_khac === 'object'
-            ? Object.values(item.danh_sach_file_khac).filter(Boolean)
+      const hdObjForRow = item.ma_hop_dong && hopDongTongQuatMap.value ? hopDongTongQuatMap.value[String(item.ma_hop_dong).trim()] : null
+      const rawOtherSrc =
+        item.danh_sach_file_khac !== undefined
+          ? item.danh_sach_file_khac
+          : hdObjForRow && typeof hdObjForRow === 'object' && !Array.isArray(hdObjForRow)
+            ? hdObjForRow.danh_sach_file_khac
+            : []
+      const danhSachFileKhac = Array.isArray(rawOtherSrc)
+        ? rawOtherSrc.filter(Boolean)
+        : (rawOtherSrc && typeof rawOtherSrc === 'object'
+            ? Object.values(rawOtherSrc).filter(Boolean)
             : [])
       const danhSachLicense = Array.isArray(item.danh_sach_license)
         ? item.danh_sach_license.filter(Boolean)
@@ -14715,10 +14779,17 @@ async function loadData() {
       if (!isCleanPo) {
         backfillUpdates[`sale_report_craft/${craftKey}/So_PO`] = finalCraftSoPo
       }
-      const danhSachFileKhacCraft = Array.isArray(c.danh_sach_file_khac)
-        ? c.danh_sach_file_khac.filter(Boolean)
-        : c.danh_sach_file_khac && typeof c.danh_sach_file_khac === 'object'
-          ? Object.values(c.danh_sach_file_khac).filter(Boolean)
+      const hdObjForCraft = c.ma_hop_dong && hopDongTongQuatMap.value ? hopDongTongQuatMap.value[String(c.ma_hop_dong).trim()] : null
+      const rawCraftOtherSrc =
+        c.danh_sach_file_khac !== undefined
+          ? c.danh_sach_file_khac
+          : hdObjForCraft && typeof hdObjForCraft === 'object' && !Array.isArray(hdObjForCraft)
+            ? hdObjForCraft.danh_sach_file_khac
+            : []
+      const danhSachFileKhacCraft = Array.isArray(rawCraftOtherSrc)
+        ? rawCraftOtherSrc.filter(Boolean)
+        : rawCraftOtherSrc && typeof rawCraftOtherSrc === 'object'
+          ? Object.values(rawCraftOtherSrc).filter(Boolean)
           : []
       const rawGoodsList = Array.isArray(c.goodsList)
         ? c.goodsList.filter(Boolean)
@@ -15190,6 +15261,15 @@ async function switchCraftToQuoteVersion(ver: CraftQuoteVerItem) {
       chenh_lech_truoc_vat: ver.truocHD - ver.truocKhach
     }
 
+    const rawOtherFilesHd =
+      !isArrHd && rawHd && rawHd.danh_sach_file_khac !== undefined
+        ? (Array.isArray(rawHd.danh_sach_file_khac)
+            ? rawHd.danh_sach_file_khac.filter(Boolean)
+            : rawHd.danh_sach_file_khac && typeof rawHd.danh_sach_file_khac === 'object'
+              ? Object.values(rawHd.danh_sach_file_khac).filter(Boolean)
+              : [])
+        : (Array.isArray(existingRawCraft.danh_sach_file_khac) ? existingRawCraft.danh_sach_file_khac : [])
+
     const updatedCraft = {
       ...existingRawCraft,
       ID: craftKey,
@@ -15243,6 +15323,7 @@ async function switchCraftToQuoteVersion(ver: CraftQuoteVerItem) {
       linkBaoGiaKhach: rawLinkFileKh,
       ten_file_bao_gia_khach: rawTenFileKh,
       tenFileBGKhach: rawTenFileKh,
+      danh_sach_file_khac: rawOtherFilesHd,
       cong_no: Math.max(0, ver.sauHD - daTT),
       goodsList: rebuiltGoodsList.length > 0 ? rebuiltGoodsList : (Array.isArray(existingRawCraft.goodsList) ? existingRawCraft.goodsList : []),
       goodsTotal,
@@ -25052,6 +25133,11 @@ async function autoRepairItemXlsOfficeLinks(item: ImportItem | undefined | null)
     try {
       const targetTable = targetRow._isCraft ? 'sale_report_craft' : 'sale_report'
       await update(dbRef(database, `${targetTable}/${firebaseKey}`), dbPatch)
+      if (dbPatch.danh_sach_file_khac && targetRow.ma_hop_dong && !String(targetRow.ma_hop_dong).startsWith('HD_CRAFT_')) {
+        await update(dbRef(database, `hop_dong_tong_quat/${targetRow.ma_hop_dong}`), {
+          danh_sach_file_khac: dbPatch.danh_sach_file_khac
+        }).catch(() => {})
+      }
     } catch (err) {
       console.warn('Không thể cập nhật link .xls đã sửa lên Firebase:', err)
     }
@@ -25504,7 +25590,8 @@ async function saveMultiModal() {
             ten_file_khach: tenBGKhach || '',
             link_file_khach: linkBGKhach || '',
             ten_file_bao_gia_khach: tenBGKhach || '',
-            link_excel_bao_gia_khach: linkBGKhach || ''
+            link_excel_bao_gia_khach: linkBGKhach || '',
+            danh_sach_file_khac: savedOtherFiles
           };
 
           const hdChiTietRows = (item.goodsList && item.goodsList.length > 0)
@@ -25832,7 +25919,8 @@ async function saveMultiModal() {
           ten_file_khach: finalTenBGKhach,
           link_file_khach: finalLinkBGKhach,
           ten_file_bao_gia_khach: finalTenBGKhach,
-          link_excel_bao_gia_khach: finalLinkBGKhach
+          link_excel_bao_gia_khach: finalLinkBGKhach,
+          danh_sach_file_khac: savedOtherFiles
         };
         const cleanHdTongData = JSON.parse(JSON.stringify(hdTongData));
         await update(dbRef(database, `hop_dong_tong_quat/${maHD}`), cleanHdTongData);
@@ -27829,7 +27917,8 @@ async function saveModalItemsToCraft(silent = false): Promise<string[]> {
           ten_file_khach: tenBGKhach || existingHdVal.ten_file_khach || '',
           link_file_khach: linkBGKhach || existingHdVal.link_file_khach || '',
           ten_file_bao_gia_khach: tenBGKhach || existingHdVal.ten_file_bao_gia_khach || '',
-          link_excel_bao_gia_khach: linkBGKhach || existingHdVal.link_excel_bao_gia_khach || ''
+          link_excel_bao_gia_khach: linkBGKhach || existingHdVal.link_excel_bao_gia_khach || '',
+          danh_sach_file_khac: savedOtherFiles
         }
 
         // Bảo toàn các dòng hop_dong_chi_tiet 54 cột giàu công thức của Báo giá gốc nếu đã tồn tại
@@ -28307,7 +28396,8 @@ async function promoteCraftToOfficial(craftRow: any) {
       ten_file_khach: craftRow.ten_file_bao_gia_khach || existingHdObj.ten_file_khach || '',
       link_file_khach: craftRow.link_excel_bao_gia_khach || existingHdObj.link_file_khach || '',
       ten_file_bao_gia_khach: craftRow.ten_file_bao_gia_khach || existingHdObj.ten_file_bao_gia_khach || '',
-      link_excel_bao_gia_khach: craftRow.link_excel_bao_gia_khach || existingHdObj.link_excel_bao_gia_khach || ''
+      link_excel_bao_gia_khach: craftRow.link_excel_bao_gia_khach || existingHdObj.link_excel_bao_gia_khach || '',
+      danh_sach_file_khac: Array.isArray(craftRow.danh_sach_file_khac) ? craftRow.danh_sach_file_khac : []
     }
 
     const updates: Record<string, any> = {}
@@ -36316,7 +36406,204 @@ function openChartFromMindmap() {
   }
 }
 
+// ─── Interactive Guide Tutorial (Mindmap + Click-Through Spotlight) ───
+const showSaleGuideModal = ref(false)
+const isSaleGuideSpotlightOpen = ref(false)
+const saleGuideAutoOpened = ref<string | null>(null)
+const saleGuidePrevMode = ref<'official' | 'craft' | null>(null)
+
+const SR_GUIDE_MODAL_PO_STEPS = new Set([
+  'sr-modal-docs',
+  'sr-modal-customer',
+  'sr-modal-finance',
+  'sr-modal-goods-lic',
+  'sr-modal-save-guard'
+])
+const SR_GUIDE_DEBT_STEPS = new Set([
+  'sr-debt-workspace',
+  'sr-debt-schedule',
+  'sr-debt-record'
+])
+const SR_GUIDE_CRAFT_STEPS = new Set([
+  'sr-craft-source',
+  'sr-craft-compare-close'
+])
+
+function openSaleGuideModal() {
+  showDisplaySettingPopover.value = false
+  showSaleGuideModal.value = true
+}
+
+function onSaleGuideSpotlightChange(stepId: string | null) {
+  isSaleGuideSpotlightOpen.value = Boolean(stepId)
+}
+
+function closeAutoOpenedForSaleGuide(key: string | null) {
+  if (!key) return
+  if (key === 'display') showDisplaySettingPopover.value = false
+  else if (key === 'filter') isSidebarFilterExpanded.value = false
+  else if (key === 'addChoice') showAddChoiceModal.value = false
+  else if (key === 'poModal') multiEditModal.show = false
+  else if (key === 'debtModal') paymentModal.show = false
+  else if (key === 'chartModal') chartModal.show = false
+  else if (key === 'mindmapModal') reviewMindmapModal.value.show = false
+  else if (key === 'exportModal') showExportModal.value = false
+}
+
+function cleanupSaleGuideAutoOpened(keepContextOpen: boolean, nextStepId?: string | null) {
+  if (keepContextOpen) {
+    saleGuideAutoOpened.value = null
+    saleGuidePrevMode.value = null
+    return
+  }
+
+  const cur = saleGuideAutoOpened.value
+  if (cur === 'display' && nextStepId !== 'sr-display-settings') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'filter' && nextStepId !== 'sr-filter-panel') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'addChoice' && nextStepId !== 'sr-add-choice') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'poModal' && (!nextStepId || !SR_GUIDE_MODAL_PO_STEPS.has(nextStepId))) {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'debtModal' && (!nextStepId || !SR_GUIDE_DEBT_STEPS.has(nextStepId))) {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'chartModal' && nextStepId !== 'sr-analytics-hub') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'mindmapModal' && nextStepId !== 'sr-mindmap-voice') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  } else if (cur === 'exportModal' && nextStepId !== 'sr-export-excel') {
+    closeAutoOpenedForSaleGuide(cur)
+    saleGuideAutoOpened.value = null
+  }
+
+  if (saleGuidePrevMode.value && (!nextStepId || !SR_GUIDE_CRAFT_STEPS.has(nextStepId))) {
+    const restoreMode = saleGuidePrevMode.value
+    saleGuidePrevMode.value = null
+    if (srDataMode.value !== restoreMode) {
+      switchSrDataMode(restoreMode)
+    }
+  }
+}
+
+async function prepareSaleGuideStep(step: SaleReportGuideStepItem) {
+  // Handle mode switching cleanly
+  if (SR_GUIDE_CRAFT_STEPS.has(step.id)) {
+    if (srDataMode.value !== 'craft') {
+      if (!saleGuidePrevMode.value) saleGuidePrevMode.value = srDataMode.value
+      switchSrDataMode('craft')
+      await nextTick()
+    }
+  } else if (srDataMode.value === 'craft') {
+    if (!saleGuidePrevMode.value) saleGuidePrevMode.value = 'craft'
+    switchSrDataMode('official')
+    await nextTick()
+  }
+
+  // Ensure mobile is on overview for top-level overview/search/po steps
+  if (isMobileShell.value && mobileActiveTab.value !== 'overview') {
+    switchMobileTab('overview')
+    await nextTick()
+  }
+
+  // Ensure PO cards are expanded when highlighting card details
+  if (step.id === 'sr-po-card-files' || step.id === 'sr-po-card-metrics' || step.id === 'sr-debt-open' || step.id === 'sr-craft-compare-close') {
+    if (isAllCardsCollapsed.value) {
+      isAllCardsCollapsed.value = false
+      await nextTick()
+    }
+  }
+
+  if (step.id === 'sr-display-settings') {
+    if (!showDisplaySettingPopover.value) {
+      showDisplaySettingPopover.value = true
+      saleGuideAutoOpened.value = 'display'
+    }
+    return
+  }
+
+  if (step.id === 'sr-filter-panel') {
+    if (!isSidebarFilterExpanded.value) {
+      isSidebarFilterExpanded.value = true
+      saleGuideAutoOpened.value = 'filter'
+    }
+    return
+  }
+
+  if (step.id === 'sr-add-choice') {
+    if (!showAddChoiceModal.value) {
+      openAddChoiceModal()
+      saleGuideAutoOpened.value = 'addChoice'
+    }
+    return
+  }
+
+  if (SR_GUIDE_MODAL_PO_STEPS.has(step.id)) {
+    if (!multiEditModal.show) {
+      const sampleRow = filteredRows.value[0] || rows.value[0]
+      if (sampleRow) {
+        openMultiEditModal(sampleRow)
+      } else {
+        handleCreateBlankPO()
+      }
+      saleGuideAutoOpened.value = 'poModal'
+      await nextTick()
+    }
+    if (step.id === 'sr-modal-docs') {
+      isPoLeftPaneCollapsed.value = false
+      if (isMobileShell.value) mobilePoPane.value = 'docs'
+    } else if (isMobileShell.value) {
+      mobilePoPane.value = 'form'
+    }
+    return
+  }
+
+  if (SR_GUIDE_DEBT_STEPS.has(step.id)) {
+    if (!paymentModal.show) {
+      const targetRow = filteredRows.value.find((r: any) => congNo(r) > 0) || filteredRows.value[0] || rows.value[0]
+      if (targetRow) {
+        openPaymentModal(targetRow)
+        saleGuideAutoOpened.value = 'debtModal'
+      }
+    }
+    return
+  }
+
+  if (step.id === 'sr-analytics-hub') {
+    if (!chartModal.show) {
+      openChart('doanhSoBan')
+      saleGuideAutoOpened.value = 'chartModal'
+    }
+    return
+  }
+
+  if (step.id === 'sr-mindmap-voice') {
+    if (!reviewMindmapModal.value.show) {
+      openReviewMindmapModal()
+      saleGuideAutoOpened.value = 'mindmapModal'
+    }
+    return
+  }
+
+  if (step.id === 'sr-export-excel') {
+    if (!showExportModal.value) {
+      openExportFromToolbar()
+      saleGuideAutoOpened.value = 'exportModal'
+    }
+    return
+  }
+}
+
 const isAnySaleModalOpen = computed(() => Boolean(
+  showSaleGuideModal.value ||
+  isSaleGuideSpotlightOpen.value ||
   reviewMindmapModal.value.show ||
   showCraftCompareModal.value ||
   poGoodsDbSyncModal.value.show ||
@@ -69162,5 +69449,67 @@ const isAnySaleModalOpen = computed(() => Boolean(
     align-items: center;
     justify-content: space-between;
   }
+}
+
+/* ─── Nút Hướng dẫn tương tác (PC Toolbar & Mobile Header — chuẩn baogiaFirebase.vue) ─── */
+.sr-hdr-action-btn.is-guide {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+.sr-hdr-action-btn.is-guide:hover,
+.sr-hdr-action-btn.is-guide.active {
+  background: rgba(2, 132, 199, 0.28);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #ffffff;
+}
+.theme-light-blue .sr-hdr-action-btn.is-guide {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.theme-light-blue .sr-hdr-action-btn.is-guide:hover,
+.theme-light-blue .sr-hdr-action-btn.is-guide.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.sr-mob-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.sr-mob-top-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  margin: 0;
+  width: auto;
+}
+.sr-mob-top-guide-btn.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.theme-light-blue .sr-mob-top-guide-btn {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+.theme-light-blue .sr-mob-top-guide-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
 }
 </style>

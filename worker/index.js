@@ -287,9 +287,12 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
   let configUpdated = false
   let processed = 0
   let replied = 0
+  const inboxPatch = {}
 
-  for (const item of items) {
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx]
     const info = extractZaloChatFromUpdate(item)
+    if (info.isBot) continue
     const msgId = info.msgId
     const msgKey = msgId ? safeFirebaseKey(msgId) : ''
     if (msgKey && (remoteProcessed[msgKey] || msgPatch[msgKey])) continue
@@ -298,7 +301,7 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
       msgPatch[msgKey] = nowMs
     }
 
-    const { chatId, rawText } = info
+    const { chatId, rawText, displayText } = info
     if (!chatId) continue
 
     processed++
@@ -309,7 +312,28 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
       configUpdated = true
     }
 
-    const matched = matchIncomingZaloCommand(rawText, config.botName, config.commands)
+    const matched = config.commandListenerEnabled
+      ? matchIncomingZaloCommand(rawText, config.botName, config.commands)
+      : null
+
+    if (displayText) {
+      const inboxKey = msgKey || `in_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`
+      inboxPatch[inboxKey] = {
+        id: inboxKey,
+        msgId: String(msgId || ''),
+        chatId,
+        chatType: info.chatType,
+        senderName: info.senderName,
+        displayName: info.displayName,
+        text: String(displayText).slice(0, 2000),
+        isCommand: Boolean(matched),
+        commandKeyword: matched?.cmd?.keyword || '',
+        timestamp: info.sentAtIso || new Date().toISOString(),
+        read: false,
+        source: 'cloudflare_worker'
+      }
+    }
+
     if (matched) {
       const ctx = await loader.getContext()
       const hhVal = matched.cmd.actionType === 'product_lookup' ? await loader.getHangHoa() : {}
@@ -331,6 +355,9 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
     }
   }
 
+  if (Object.keys(inboxPatch).length > 0) {
+    await rtdb.patch('zalo_bot_config/inbox', inboxPatch).catch(() => {})
+  }
   if (Object.keys(msgPatch).length > 0) {
     await rtdb.patch('zalo_bot_config/processed_msg_ids', msgPatch).catch(() => {})
   }
@@ -422,7 +449,7 @@ const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
   }
 
   let commandsReplied = 0
-  if (config.commandListenerEnabled) {
+  if (!config.webhookEnabled) {
     try {
       const upd = await callZaloApiDirect(config.botToken, 'getUpdates', { timeout: 2 })
       if (upd?.ok && upd?.result) {
@@ -504,6 +531,8 @@ export default {
           worker: 'cloudflare',
           vnTime: `${vnNow.dateStr} ${vnNow.timeStr}`,
           botEnabled: cfgWrap?.config?.enabled ?? null,
+          webhookEnabled: Boolean(cfgWrap?.config?.webhookEnabled),
+          webhookUrl: cfgWrap?.config?.webhookUrl || '',
           schedulesActive: (cfgWrap?.config?.schedules || []).filter((s) => s && s.enabled).length,
           heartbeat: hb
         },
@@ -512,26 +541,43 @@ export default {
       )
     }
 
-    // 3. Webhook endpoint (tùy chọn nếu bật setWebhook để phản hồi tức thì 0 giây)
+    // 3. Webhook endpoint (nhận tin nhắn Zalo tức thì 0 giây 24/7)
     if (url.pathname === '/api/zalo-bot/webhook' && request.method === 'POST') {
-      const expectedSecret = String(env.ZALO_WEBHOOK_SECRET || '').trim()
-      if (expectedSecret) {
-        const provided = request.headers.get('X-Bot-Api-Secret-Token') || ''
-        if (provided !== expectedSecret) {
-          return jsonResponse({ ok: false, error: 'Invalid webhook secret' }, 401)
-        }
-      }
       try {
         const body = await request.json()
         const rtdb = createRtdbClient(env)
         const { config } = await loadResolvedBotConfig(rtdb, env)
-        if (!config.enabled || !config.commandListenerEnabled) {
-          return jsonResponse({ ok: true, skipped: true })
+        const expectedSecret = String(env.ZALO_WEBHOOK_SECRET || config.webhookSecret || '').trim()
+        if (expectedSecret) {
+          const provided = request.headers.get('X-Bot-Api-Secret-Token') || ''
+          if (provided !== expectedSecret) {
+            return jsonResponse({ ok: false, error: 'Invalid webhook secret' }, 401)
+          }
+        }
+        if (!config.enabled) {
+          return jsonResponse({ ok: true, message: 'Success', skipped: true })
         }
         const loader = createContextLoader(rtdb, config)
-        const items = Array.isArray(body) ? body : [body]
-        ctx.waitUntil(processIncomingUpdates({ rtdb, config, items, loader }))
-        return jsonResponse({ ok: true })
+        const unwrapped =
+          body && typeof body === 'object' && !Array.isArray(body) && body.result
+            ? body.result
+            : body
+        const items = Array.isArray(unwrapped) ? unwrapped : [unwrapped]
+        const firstInfo = items[0] ? extractZaloChatFromUpdate(items[0]) : null
+        ctx.waitUntil(
+          Promise.all([
+            processIncomingUpdates({ rtdb, config, items, loader }),
+            rtdb
+              .set('zalo_bot_config/webhook_last_event', {
+                receivedAt: new Date().toISOString(),
+                eventName: firstInfo?.eventName || '',
+                chatId: firstInfo?.chatId || '',
+                senderName: firstInfo?.senderName || ''
+              })
+              .catch(() => {})
+          ])
+        )
+        return jsonResponse({ ok: true, message: 'Success' })
       } catch (err) {
         return jsonResponse({ ok: false, error: err?.message || 'Bad payload' }, 400)
       }

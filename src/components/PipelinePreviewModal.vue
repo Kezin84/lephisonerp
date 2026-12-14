@@ -168,7 +168,7 @@
                 </div>
                 <button type="button" class="dealreg-word-btn" @click="downloadWord">
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                  <span>Tải file Word (.doc)</span>
+                  <span>Tải file Word (.docx)</span>
                 </button>
               </div>
 
@@ -352,7 +352,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import FormattedInput from './FormattedInput.vue'
-import { deliverExportedFile, buildQuoteFileName } from '../utils/printTemplateEngine'
+import { deliverExportedFile, buildQuoteFileName, buildDealRegFileName } from '../utils/printTemplateEngine'
+import { buildNativeDocxBlobFromHtml, DOCX_MIME } from '../utils/docxExportEngine'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, push } from 'firebase/database'
 
@@ -382,7 +383,7 @@ function goToStep(step: number) {
 }
 const nextPoNumber = ref('Đang lấy số...')
 
-const downloadWord = () => {
+const downloadWord = async () => {
   const dealregGrid = document.querySelector('.dealreg-grid');
   if (!dealregGrid) return;
   
@@ -393,7 +394,7 @@ const downloadWord = () => {
 
   const editables = clonedGrid.querySelectorAll('.pipeline-editable');
   editables.forEach(el => {
-    const text = (el as HTMLElement).innerText || '';
+    const text = (el as HTMLElement).innerText || el.textContent || '';
     const textNode = document.createTextNode(text);
     el.parentNode?.replaceChild(textNode, el);
   });
@@ -407,60 +408,61 @@ const downloadWord = () => {
   });
 
   const content = clonedGrid.innerHTML;
-
-  const html = `
-    <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
-    <head>
-      <meta charset="utf-8">
-      <title>Deal Registration</title>
-      <style>
-        @page WordSection1 {
-          size: 612.0pt 792.0pt;
-          margin: 40.5pt 72.0pt 72.0pt 72.0pt;
-        }
-        div.WordSection1 { page: WordSection1; }
-        
-        .dr-table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 11pt;
-          font-family: 'Calibri', 'Segoe UI', sans-serif;
-          border: 1.5px solid #2F5496;
-        }
-        .dr-table td {
-          border: 1px solid #2F5496;
-          padding: 4px 8px;
-          vertical-align: top;
-          line-height: 1.4;
-          font-size: 10pt;
-        }
-        .dr-title-row td { background: #FBE4D5; color: #000; font-size: 11pt; font-weight: bold; }
-        .bom-header-row td { background: #FBE4D5; font-size: 10pt; color: #000; font-weight: bold; text-align: center; }
-        .bom-total-row td { font-weight: bold; }
-        .bom-qty { text-align: center; }
-        .bom-val { text-align: right; }
-        .dr-label { background: #EDEDED; color: #2E74B5; width: 20%; font-size: 10pt; }
-        .dr-label-cyan { background: #EDEDED; color: #00B0F0; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-label-navy { background: #EDEDED; color: #2F5496; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-label-blue-italic { background: #EDEDED; color: #2E74B5; font-style: italic; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-label-italic { background: #EDEDED; color: #0070C0; font-style: italic; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-label-red { background: #EDEDED; color: #FF0000; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-label-black { background: #EDEDED; color: #000; width: 20%; font-size: 10pt; font-weight: bold; }
-        .dr-value { color: #000; width: 30%; font-size: 10pt; background: #fff; }
-        .dealreg-card { margin-bottom: 20px; page-break-inside: avoid; }
-      </style>
-    </head>
-    <body>
-      <div class="WordSection1">
-        ${content}
-      </div>
-    </body>
-    </html>
+  const dealRegCss = `
+    .dr-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10pt;
+      font-family: Calibri, Arial, sans-serif;
+      border: 1.5pt solid #2F5496;
+    }
+    .dr-table td {
+      border: 1px solid #2F5496;
+      padding: 4px 8px;
+      vertical-align: top;
+      line-height: 1.35;
+      font-size: 10pt;
+    }
+    .dr-title-row td { background-color: #FBE4D5; color: #000000; font-size: 11pt; font-weight: bold; }
+    .bom-header-row td { background-color: #FBE4D5; font-size: 10pt; color: #2E74B5; font-weight: bold; text-align: center; }
+    .bom-total-row td { font-weight: bold; }
+    .bom-qty { text-align: center; }
+    .bom-val { text-align: right; }
+    .dr-label { background-color: #EDEDED; color: #2E74B5; width: 20%; font-size: 10pt; }
+    .dr-label-cyan { background-color: #EDEDED; color: #00B0F0; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-label-navy { background-color: #EDEDED; color: #2F5496; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-label-blue-italic { background-color: #EDEDED; color: #2E74B5; font-style: italic; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-label-italic { background-color: #EDEDED; color: #0070C0; font-style: italic; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-label-red { background-color: #EDEDED; color: #FF0000; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-label-black { background-color: #EDEDED; color: #000000; width: 20%; font-size: 10pt; font-weight: bold; }
+    .dr-value { color: #000000; width: 30%; font-size: 10pt; background-color: #FFFFFF; }
   `;
-  
-  const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+
   const po = nextPoNumber.value !== 'Đang lấy số...' ? nextPoNumber.value : new Date().getTime().toString();
-  deliverExportedFile(blob, `DealReg_${po}.doc`, 'application/msword');
+  const visibleDrs = dealRegs.value.filter(
+    dr => selectedDealRegBrand.value === 'ALL' || selectedDealRegBrand.value === dr.brand || dealRegs.value.length === 1
+  );
+  const drFileName = buildDealRegFileName({
+    brands: visibleDrs.map(dr => dr.brand),
+    tenCongTyEn: getEditable('CUS_COMPANY') || getEditable('INV_CONG_TY'),
+    tenCongTyVn: getEditable('INV_CONG_TY') || getEditable('CUS_COMPANY'),
+    contentPO: props.contentOfContractPO || '',
+    items: visibleDrs.flatMap(dr =>
+      (dr.items || []).map((it: any) => ({ name: it.name, qty: it.qty, brand: dr.brand }))
+    ),
+    fallbackCode: po
+  });
+  const blob = await buildNativeDocxBlobFromHtml(content, {
+    title: drFileName,
+    orientation: 'portrait',
+    pageSize: 'A4',
+    marginCm: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 },
+    defaultFont: 'Calibri',
+    defaultFontSizePt: 10,
+    extraCss: dealRegCss,
+    colWidthWeights: [20, 30, 20, 30]
+  });
+  await deliverExportedFile(blob, `${drFileName}.docx`, DOCX_MIME);
 }
 
 onMounted(async () => {

@@ -3,6 +3,7 @@ import JSZip from 'jszip'
 import html2canvas from 'html2canvas'
 import { getDatabase, ref as dbRef, get, set, update, remove } from 'firebase/database'
 import { getApps, getApp, initializeApp } from 'firebase/app'
+import { buildNativeDocxBlobFromHtml, DOCX_MIME } from './docxExportEngine'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
@@ -73,6 +74,102 @@ export function buildQuoteFileName(params: QuoteFileNameParams): string {
     mainParts.unshift(prefix)
   }
   return [...mainParts, datePart].join('_')
+}
+
+export interface DealRegFileNameParams {
+  brands?: string[]
+  tenCongTyEn?: string
+  tenCongTyVn?: string
+  contentPO?: string
+  items?: { name?: string; qty?: number | string; brand?: string }[]
+  date?: Date | string
+  fallbackCode?: string
+}
+
+/**
+ * Công thức đặt tên file riêng cho mẫu Deal Registration:
+ * DR {Hãng}_{Tên công ty EN}_{Tên công ty VN}_{Nội dung PO hoặc tóm tắt BOM} - {ddmmyyyy}
+ */
+export function buildDealRegFileName(params: DealRegFileNameParams): string {
+  const sanitizePart = (str?: string) =>
+    String(str || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/[/\\:*?"<>|]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+  const brandSeen = new Set<string>()
+  const uniqueBrands: string[] = []
+  const rawBrands: string[] = [
+    ...(Array.isArray(params.brands) ? params.brands : []),
+    ...((params.items || []).map(it => it?.brand || ''))
+  ]
+  for (const b of rawBrands) {
+    const clean = sanitizePart(b)
+    if (!clean) continue
+    const key = clean.toLowerCase()
+    if (!brandSeen.has(key)) {
+      brandSeen.add(key)
+      uniqueBrands.push(clean)
+    }
+  }
+  const drPrefix = uniqueBrands.length ? `DR ${uniqueBrands.join('-')}` : 'DR'
+
+  const rawEn = sanitizePart(params.tenCongTyEn)
+  const rawVn = sanitizePart(params.tenCongTyVn)
+  const compEn = rawEn || rawVn
+  const compVn = rawVn || rawEn
+
+  let contentPart = sanitizePart(params.contentPO)
+  if (!contentPart && Array.isArray(params.items) && params.items.length > 0) {
+    const bomPieces: string[] = []
+    for (const it of params.items) {
+      const qtyNum = Number(it?.qty)
+      const qty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 1
+      let cleanName = sanitizePart(it?.name)
+      if (!cleanName) continue
+      if (cleanName.length > 42) {
+        cleanName = cleanName.slice(0, 42).trim()
+      }
+      bomPieces.push(`${qty}x${cleanName}`)
+    }
+    if (bomPieces.length > 0) {
+      contentPart = bomPieces.join(' vs ')
+      if (contentPart.length > 96) {
+        contentPart = contentPart.slice(0, 96).trim()
+      }
+    }
+  }
+
+  let d = new Date()
+  if (params.date instanceof Date && !isNaN(params.date.getTime())) {
+    d = params.date
+  } else if (typeof params.date === 'string' && params.date.trim()) {
+    const m = params.date.match(/(\d{1,2})[\/.\u2215-](\d{1,2})[\/.\u2215-](\d{4})/)
+    if (m) {
+      d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]))
+    } else {
+      const parsed = new Date(params.date)
+      if (!isNaN(parsed.getTime())) d = parsed
+    }
+  }
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  const datePart = `${dd}${mm}${yyyy}`
+
+  const mainParts: string[] = [drPrefix]
+  if (compEn || compVn) {
+    mainParts.push(compEn, compVn)
+  } else if (params.fallbackCode) {
+    const fb = sanitizePart(params.fallbackCode)
+    if (fb) mainParts.push(fb)
+  }
+  if (contentPart) {
+    mainParts.push(contentPart)
+  }
+
+  return `${mainParts.join('_')} - ${datePart}`
 }
 
 function getFirstLeafNode(node: Node): Node | null {
@@ -4003,6 +4100,7 @@ export interface QuoteExportRowItem {
   pctOffHang?: number | string
   pctOff?: number | string
   pctVat?: number | string
+  tiGia?: number
 }
 
 export type VndRoundingMode = 'round' | 'ceil' | 'floor' | 'none'
@@ -4236,7 +4334,7 @@ export function createMockQuoteContext(_tpl: PrintTemplateConfig): QuoteExportCo
     soPO: 'PO-168',
     noiDungPO: 'Báo giá thiết bị tường lửa Sophos XGS',
     currency: 'VND',
-    tiGia: 25400,
+    tiGia: 26600,
     rows: [
       {
         type: 'group',
@@ -4463,6 +4561,65 @@ export function formatVatMoneyVal(val: number, currency: 'VND' | 'USD'): string 
   return formatMoneyVal(n, currency)
 }
 
+export function resolveEffectiveQuoteRate(ctx: QuoteExportContext): number {
+  const rows = ctx.rows || []
+  for (const r of rows) {
+    if (r.type !== 'item') continue
+    const rRate = Number(r.tiGia)
+    if (Number.isFinite(rRate) && rRate > 1) return rRate
+    const it = r.item || {}
+    const itRate = Number(it.Ti_gia ?? it._Ti_gia_goc ?? it.Ti_giaUSD)
+    if (Number.isFinite(itRate) && itRate > 1) return itRate
+  }
+  const ctxRate = Number(ctx.tiGia)
+  if (Number.isFinite(ctxRate) && ctxRate > 1) return ctxRate
+  for (const r of rows) {
+    if (r.type !== 'item') continue
+    const rRate = Number(r.tiGia)
+    if (Number.isFinite(rRate) && rRate > 0) return rRate
+    const it = r.item || {}
+    const itRate = Number(it.Ti_gia ?? it._Ti_gia_goc)
+    if (Number.isFinite(itRate) && itRate > 0) return itRate
+  }
+  return Number.isFinite(ctxRate) && ctxRate > 0 ? ctxRate : 1
+}
+
+export function resolveItemExchangeRate(rowItem: QuoteExportRowItem, ctx: QuoteExportContext): number {
+  const explicit = Number(rowItem.tiGia)
+  if (Number.isFinite(explicit) && explicit > 1) return explicit
+  const it = rowItem.item || {}
+  const ownRate = Number(it.Ti_gia ?? it._Ti_gia_goc ?? it.Ti_giaUSD)
+  if (Number.isFinite(ownRate) && ownRate > 1) return ownRate
+  const fallbackQuoteRate = resolveEffectiveQuoteRate(ctx)
+  if (fallbackQuoteRate > 1) return fallbackQuoteRate
+  if (Number.isFinite(explicit) && explicit > 0) return explicit
+  if (Number.isFinite(ownRate) && ownRate > 0) return ownRate
+  return 1
+}
+
+export function computeRowTruocThueUsd(rowItem: QuoteExportRowItem, ctx: QuoteExportContext): number {
+  const curr = ctx.currency || 'VND'
+  const tt = Number(rowItem.truocThue) || 0
+  if (curr === 'USD') return tt
+  const rate = resolveItemExchangeRate(rowItem, ctx)
+  return rate > 0 ? tt / rate : tt
+}
+
+export function computeTotalTruocThueUsd(ctx: QuoteExportContext): number {
+  const curr = ctx.currency || 'VND'
+  if (curr === 'USD') return Number(ctx.totals?.truoc) || 0
+  const itemRows = (ctx.rows || []).filter(r => r.type === 'item')
+  if (itemRows.length > 0) {
+    let sum = 0
+    for (const r of itemRows) {
+      sum += computeRowTruocThueUsd(r, ctx)
+    }
+    return sum
+  }
+  const rate = resolveEffectiveQuoteRate(ctx)
+  return rate > 0 ? (Number(ctx.totals?.truoc) || 0) / rate : (Number(ctx.totals?.truoc) || 0)
+}
+
 export function computeAgencyTotals(ctx: QuoteExportContext): {
   tongUsd: number
   tongVnd: number
@@ -4479,7 +4636,12 @@ export function computeAgencyTotals(ctx: QuoteExportContext): {
     if (r.type !== 'item') return
     const it = r.item || {}
     const sl = Number(it.So_luong) || 1
-    const dlTyGia = Number(it.Ti_gia) > 0 ? Number(it.Ti_gia) : (Number(ctx.tiGia) > 1 ? Number(ctx.tiGia) : 26600)
+    const dlTyGia =
+      Number(r.tiGia) > 0
+        ? Number(r.tiGia)
+        : Number(it.Ti_gia) > 0
+          ? Number(it.Ti_gia)
+          : resolveEffectiveQuoteRate(ctx)
     const lp = Number(r.listPrice) || 0
     const gn = Number(r.giaNhap) || 0
     const dlLpUsd =
@@ -4596,8 +4758,8 @@ export function buildGlobalTokenMap(tpl: PrintTemplateConfig, ctx: QuoteExportCo
   const diaChiKH = k.Dia_chi_cong_ty || k.ADDRESS || k.address || ''
   const websiteKH = k.Website_cong_ty || k.Website || k.WEBSITE || k.website || ''
 
-  const rate = Number(ctx.tiGia) > 1 ? Number(ctx.tiGia) : 25400
-  const tongTruocUsd = curr === 'USD' ? ctx.totals.truoc : (ctx.totals.truoc / rate)
+  const effectiveRate = resolveEffectiveQuoteRate(ctx)
+  const tongTruocUsd = computeTotalTruocThueUsd(ctx)
   const dlTotals = computeAgencyTotals(ctx)
   const threeTotals = resolveThreePriceTotals(ctx)
 
@@ -4625,18 +4787,18 @@ export function buildGlobalTokenMap(tpl: PrintTemplateConfig, ctx: QuoteExportCo
 
     // DealReg fields
     '{{DR_COUNTRY}}': k.DR_COUNTRY || cAny.dealReg?.country || cAny.drCountry || 'VIET NAM',
-    '{{DR_EXISTING_CUST}}': k.DR_EXISTING_CUST || cAny.dealReg?.isExistingCustomer || cAny.drExistingCust || 'Yes',
-    '{{DR_SIZE}}': k.DR_SIZE || cAny.dealReg?.companySize || cAny.drSize || '100',
+    '{{DR_EXISTING_CUST}}': k.DR_EXISTING_CUST || cAny.dealReg?.isExistingCustomer || cAny.drExistingCust || '',
+    '{{DR_SIZE}}': k.DR_SIZE || cAny.dealReg?.companySize || cAny.drSize || '',
     '{{DR_BUDGET}}': k.DR_BUDGET || cAny.dealReg?.budget || cAny.drBudget || formatMoneyVal(tongTruocUsd, 'USD'),
     '{{DR_CLOSE_DATE}}': k.DR_CLOSE_DATE || cAny.dealReg?.closeDate || cAny.drCloseDate || `${dd}/${mm}/${yyyy}`,
-    '{{DR_COMP}}': k.DR_COMP || cAny.dealReg?.competition || cAny.drComp || 'Fortinet',
+    '{{DR_COMP}}': k.DR_COMP || cAny.dealReg?.competition || cAny.drComp || '',
     '{{DR_POC}}': k.DR_POC || cAny.dealReg?.pocSchedule || cAny.drPoc || '',
     '{{DR_PARTNER_NAME}}': k.DR_PARTNER_NAME || cAny.dealReg?.partnerName || cAny.drPartnerName || sender.ten_cong_ty_ban || 'Nam Truong Son System Integration Corp',
     '{{DR_PARTNER_ADDRESS}}': k.DR_PARTNER_ADDRESS || cAny.dealReg?.partnerAddress || cAny.drPartnerAddress || sender.dia_chi_cong_ty_ban || '55/10 Trần Đình Xu, Phường Cầu Kho, Quận 1, Thành phố Hồ Chí Minh, Việt Nam',
     '{{DR_AM_NAME}}': k.DR_AM_NAME || cAny.dealReg?.amName || cAny.drAmName || sender.ten_nguoi_lap || 'LÊ PHI SƠN',
     '{{DR_AM_EMAIL}}': k.DR_AM_EMAIL || cAny.dealReg?.amEmail || cAny.drAmEmail || sender.email || 'sonlp@nts.com.vn',
     '{{DR_AM_PHONE}}': k.DR_AM_PHONE || cAny.dealReg?.amPhone || cAny.drAmPhone || sender.so_dien_thoai || '090 8137488',
-    '{{DR_REMARKS}}': k.DR_REMARKS || cAny.dealReg?.remarks || cAny.drRemarks || cAny.ghiChu || 'Mua sắm độc lập, không theo dự án',
+    '{{DR_REMARKS}}': k.DR_REMARKS || cAny.dealReg?.remarks || cAny.drRemarks || cAny.ghiChu || '',
 
     '{{NGAY_BAO_GIA}}': `${dd}/${mm}/${yyyy}`,
     '{{NGAY}}': dd,
@@ -4651,7 +4813,7 @@ export function buildGlobalTokenMap(tpl: PrintTemplateConfig, ctx: QuoteExportCo
     '{{TRANG_THAI_HD}}': cAny.trangThaiHD || 'Chính thức',
     '{{TRANG_THAI_TT}}': cAny.trangThaiTT || 'Chưa thanh toán đủ',
     '{{DON_VI_TIEN_TE}}': curr,
-    '{{TI_GIA}}': formatMoneyVal(ctx.tiGia || 1, 'VND'),
+    '{{TI_GIA}}': formatMoneyVal(effectiveRate, 'VND'),
 
     '{{NGUOI_LAP}}': sender.ten_nguoi_lap || 'Le Phi Son',
     '{{CHUC_VU_NGUOI_LAP}}': sender.chuc_vu || 'Phó giám đốc NTS',
@@ -4726,8 +4888,7 @@ export function buildRowTokenMap(
   const gtcUsd = Number(it.Gia_tieu_chuanUSD) || 0
   const gnUsd = Number(it.gia_nhapUSD) || 0
   const tt = Number(rowItem.truocThue) || 0
-  const itemRate = Number(it.Ti_gia || ctx.tiGia) > 1 ? Number(it.Ti_gia || ctx.tiGia) : 25400
-  const ttUsd = curr === 'USD' ? tt : (tt / itemRate)
+  const ttUsd = computeRowTruocThueUsd(rowItem, ctx)
   const vat = Number(rowItem.vatAmount) || 0
   const st = Number(rowItem.sauThue) || 0
   const desc = it.Features || [it.Mo_ta_chung, it.Mo_ta_chi_tiet].filter(Boolean).join('\n') || it.Ten_hang || ''
@@ -4772,7 +4933,12 @@ export function buildRowTokenMap(
   const netMarginKhach = Math.round((giaKhachDg - giaOffHangKhach) * sl * 100) / 100
 
   // Agency / Dealer item calculations (matching exportAgencyExcel in baogiaFirebase)
-  const dlTyGia = Number(it.Ti_gia) > 0 ? Number(it.Ti_gia) : (Number(ctx.tiGia) > 1 ? Number(ctx.tiGia) : 26600)
+  const dlTyGia =
+    Number(rowItem.tiGia) > 0
+      ? Number(rowItem.tiGia)
+      : Number(it.Ti_gia) > 0
+        ? Number(it.Ti_gia)
+        : resolveEffectiveQuoteRate(ctx)
   const dlLpUsd =
     it.Don_gia !== undefined && it.Don_gia !== null && it.Don_gia !== ''
       ? Number(it.Don_gia) || 0
@@ -6871,8 +7037,7 @@ export async function generateExcelBlobFromTemplate(
   // Parse Commercial Terms (`dieu_khoan`) using the exact same helper as `renderTemplateToHtml`
   const parsedTermsLines = resolveParsedTermsForTemplate(tpl, ctx)
 
-  const rateForUsd = Number(ctx.tiGia) > 1 ? Number(ctx.tiGia) : 25400
-  const tongTruocUsdVal = Number((ctx.currency === 'USD' ? ctx.totals.truoc : (ctx.totals.truoc / rateForUsd)).toFixed(2))
+  const tongTruocUsdVal = Number(computeTotalTruocThueUsd(ctx).toFixed(2))
   const threeTotals = resolveThreePriceTotals(ctx)
   const numericGlobalTokens: Record<string, number> = {
     '{{TONG_TRUOC_THUE}}': ctx.totals.truoc,
@@ -9547,136 +9712,74 @@ async function resolveImageUrlToDataUrl(url: string): Promise<string> {
   return url
 }
 
-export async function exportWordFromTemplate(
+export async function generateWordDocxBlobFromTemplate(
   tpl: PrintTemplateConfig,
   ctx: QuoteExportContext,
   fileName = 'BaoGia_NTS'
-): Promise<void> {
+): Promise<Blob> {
   let htmlBody = renderTemplateToHtml(tpl, ctx)
   const pageCfg = tpl.cau_hinh_trang || ({} as any)
   const isLandscape = pageCfg.huong_giay === 'landscape'
   const fontFamily = pageCfg.font_mac_dinh || 'Calibri, Arial, sans-serif'
   const baseFontSize = pageCfg.co_chu_mac_dinh || 10
 
-  if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && tpl.custom_js?.trim()) {
     const tmp = document.createElement('div')
     tmp.innerHTML = htmlBody
-    if (tpl.custom_js?.trim()) {
-      runTemplateCustomJs(tmp, tpl, ctx)
-    }
-
-    // Ensure images have explicit pixel width/height attributes and embedded base64 data URLs for MS Word
-    const contentWidthPx = isLandscape ? 980 : 660
-    const logoWidthPct = Math.max(5, Math.min(100, Number(pageCfg.logo_width_pct) || 100))
-    const targetImgW = Math.round((contentWidthPx * logoWidthPct) / 100)
-    const targetImgH = Math.max(24, Math.min(500, Number(pageCfg.logo_height) || 74))
-
-    const imgs = Array.from(tmp.querySelectorAll('img'))
-    for (const img of imgs) {
-      const src = img.getAttribute('src') || ''
-      if (src) {
-        const absUrl = src.startsWith('/') && typeof window !== 'undefined'
-          ? `${window.location.origin}${src}`
-          : src
-        const dataUrl = await resolveImageUrlToDataUrl(absUrl)
-        img.setAttribute('src', dataUrl)
-      }
-      img.setAttribute('width', String(targetImgW))
-      img.setAttribute('height', String(targetImgH))
-      img.style.width = `${targetImgW}px`
-      img.style.height = `${targetImgH}px`
-    }
-
-    // Add explicit percentage widths to table cells on each row so MS Word respects column widths
-    const totalCols = Math.max(tpl.so_cot || 9, 1)
-    let sumColW = 0
-    for (let c = 1; c <= totalCols; c++) {
-      sumColW += Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
-    }
-    const safeSum = Math.max(1, sumColW)
-
-    const trs = Array.from(tmp.querySelectorAll('tr'))
-    trs.forEach(tr => {
-      let curCol = 1
-      const tds = Array.from(tr.querySelectorAll(':scope > td, :scope > th')) as HTMLElement[]
-      tds.forEach(td => {
-        const span = Math.max(1, Number(td.getAttribute('colspan')) || 1)
-        let spanW = 0
-        for (let cc = curCol; cc < curCol + span && cc <= totalCols; cc++) {
-          spanW += Math.max(0, ctx.previewColWidthOverrides?.[cc] ?? tpl.col_widths?.[cc] ?? 100)
-        }
-        const pct = ((spanW / safeSum) * 100).toFixed(2)
-        td.setAttribute('width', `${pct}%`)
-        if (!td.style.width || td.style.width !== '0px') {
-          td.style.width = `${pct}%`
-        }
-        curCol += span
-      })
-    })
-
+    runTemplateCustomJs(tmp, tpl, ctx)
     htmlBody = tmp.innerHTML
   }
 
-  const pageSizePt = isLandscape ? '841.9pt 595.3pt' : '595.3pt 841.9pt'
-  const orientXml = isLandscape ? 'landscape' : 'portrait'
-
-  const wordDocHtml = `<html xmlns:o="urn:schemas-microsoft-com:office:office"
-      xmlns:w="urn:schemas-microsoft-com:office:word"
-      xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-  <meta charset="utf-8" />
-  <title>${fileName}</title>
-  <!--[if gte mso 9]>
-  <xml>
-    <w:WordDocument>
-      <w:View>Print</w:View>
-      <w:Zoom>100</w:Zoom>
-      <w:DoNotOptimizeForBrowser/>
-    </w:WordDocument>
-  </xml>
-  <![endif]-->
-  <style>
-    @page WordSection1 {
-      size: ${pageSizePt};
-      mso-page-orientation: ${orientXml};
-      margin: 1.0cm 1.0cm 1.0cm 1.0cm;
-      mso-header-margin: 0.5cm;
-      mso-footer-margin: 0.5cm;
+  // Match exact column width weights used by renderTemplateToHtml (including 0px hidden columns)
+  const totalCols = Math.max(tpl.so_cot || 9, 1)
+  const itemRowIdx = Number(tpl.mapping_vung?.dong_mau_san_pham) || 9
+  const colWidthWeights: number[] = []
+  for (let c = 1; c <= totalCols; c++) {
+    const hasManualOverride = ctx.previewColWidthOverrides?.[c] !== undefined
+    let w = Math.max(0, ctx.previewColWidthOverrides?.[c] ?? tpl.col_widths?.[c] ?? 100)
+    if (w > 0 && !hasManualOverride) {
+      const itemToken = (tpl.grid_cells?.[`${itemRowIdx}_${c}`]?.value || '').trim()
+      if (itemToken === '{{TIEN_VAT}}') w = Math.max(w, 95)
+      else if (
+        itemToken === '{{DON_GIA_KH}}' ||
+        itemToken === '{{TT_TRUOC_THUE}}' ||
+        itemToken === '{{TT_SAU_THUE}}'
+      ) {
+        w = Math.max(w, 102)
+      }
     }
-    div.WordSection1 {
-      page: WordSection1;
-      width: 100%;
-    }
-    body {
-      font-family: ${fontFamily};
-      font-size: ${baseFontSize}pt;
-      margin: 0;
-      padding: 0;
-      color: #000000;
-    }
-    table {
-      width: 100% !important;
-      border-collapse: collapse !important;
-      table-layout: fixed !important;
-      mso-table-lspace: 0pt;
-      mso-table-rspace: 0pt;
-    }
-    td, th {
-      word-wrap: break-word;
-      mso-line-height-rule: exactly;
-    }
-  </style>
-</head>
-<body>
-  <div class="WordSection1">
-    ${htmlBody}
-  </div>
-</body>
-</html>`
+    colWidthWeights.push(w)
+  }
 
   const cleanName = String(fileName || 'BaoGia_NTS').replace(/\.(doc|docx|xlsx|pdf)$/i, '')
-  const blob = new Blob(['\ufeff', wordDocHtml], { type: 'application/msword;charset=utf-8' })
-  await deliverExportedFile(blob, `${cleanName}.doc`, 'application/msword')
+
+  return await buildNativeDocxBlobFromHtml(htmlBody, {
+    title: cleanName,
+    orientation: isLandscape ? 'landscape' : 'portrait',
+    pageSize: pageCfg.kho_giay === 'Letter' ? 'Letter' : 'A4',
+    marginCm: { top: 1.0, right: 1.0, bottom: 1.0, left: 1.0 },
+    defaultFont: fontFamily,
+    defaultFontSizePt: baseFontSize,
+    extraCss: tpl.custom_css || '',
+    colWidthWeights,
+    resolveImageDataUrl: async (src: string) => {
+      const absUrl =
+        src.startsWith('/') && typeof window !== 'undefined'
+          ? `${window.location.origin}${src}`
+          : src
+      return await resolveImageUrlToDataUrl(absUrl)
+    }
+  })
+}
+
+export async function exportWordFromTemplate(
+  tpl: PrintTemplateConfig,
+  ctx: QuoteExportContext,
+  fileName = 'BaoGia_NTS'
+): Promise<void> {
+  const cleanName = String(fileName || 'BaoGia_NTS').replace(/\.(doc|docx|xlsx|pdf)$/i, '')
+  const blob = await generateWordDocxBlobFromTemplate(tpl, ctx, cleanName)
+  await deliverExportedFile(blob, `${cleanName}.docx`, DOCX_MIME)
 }
 
 

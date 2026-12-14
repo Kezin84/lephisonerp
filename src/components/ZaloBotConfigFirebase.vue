@@ -86,6 +86,10 @@
       </div>
 
       <div class="tabs-right">
+        <router-link to="/zalo-bot-chat" class="btn-secondary-dark zalo-chat-jump-btn" title="Mở trang Tin nhắn Zalo Bot 2 chiều & Báo cáo Agent">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+          <span>Mở Tin nhắn Zalo Bot ↗</span>
+        </router-link>
         <button type="button" class="btn-secondary-dark" @click="checkBotConnection" :disabled="checkingBot">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
           <span>{{ checkingBot ? 'Đang kiểm tra...' : 'Kiểm tra kết nối Bot' }}</span>
@@ -191,6 +195,55 @@
           </div>
           <div style="font-size: 0.76rem; color: #94a3b8; margin-top: 8px; line-height: 1.45;">
             • Link rút gọn <code>/r/d/...</code>, <code>/r/w/...</code>, <code>/r/prev</code> nhảy thẳng vào danh sách tương ứng trên trang Báo cáo. Tin dài hơn 1.850 ký tự sẽ <strong>tự động tách làm 2 tin liên tiếp</strong> để không bị cắt mất nội dung.
+          </div>
+
+          <div class="webhook-box">
+            <div class="webhook-head">
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="webhook-title">Nhận tin Zalo tức thì 24/7 (Webhook)</span>
+                <span
+                  class="pill-badge"
+                  :style="
+                    config.webhookEnabled
+                      ? { background: 'rgba(16, 185, 129, 0.16)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.4)' }
+                      : { background: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.35)' }
+                  "
+                >
+                  {{ config.webhookEnabled ? 'ĐANG BẬT WEBHOOK (0s)' : 'ĐANG DÙNG POLLING' }}
+                </span>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button
+                  type="button"
+                  class="btn-mini emerald"
+                  :disabled="togglingWebhook"
+                  @click="handleEnableWebhook"
+                >
+                  {{ togglingWebhook ? 'Đang kích hoạt...' : (config.webhookEnabled ? 'Cập nhật Webhook' : 'Bật Webhook 24/7') }}
+                </button>
+                <button
+                  v-if="config.webhookEnabled"
+                  type="button"
+                  class="btn-mini danger"
+                  :disabled="togglingWebhook"
+                  @click="handleDisableWebhook"
+                >
+                  Tắt Webhook
+                </button>
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 10px; margin-bottom: 6px;">
+              <label>Webhook Endpoint URL (HTTPS công khai)</label>
+              <input
+                type="text"
+                v-model="config.webhookUrl"
+                class="form-input"
+                :placeholder="`${(config.webAppUrl || 'https://sonai.tech').replace(/\/+$/, '')}/api/zalo-bot/webhook`"
+              />
+            </div>
+            <div style="font-size: 0.74rem; color: #94a3b8; line-height: 1.45;">
+              Khi bật Webhook, mọi tin nhắn người dùng gửi cho Bot sẽ được Zalo đẩy thẳng về Cloudflare Worker và lưu realtime vào trang <router-link to="/zalo-bot-chat" style="color: #38bdf8;">Tin nhắn Zalo Bot</router-link> trong ~0.5 giây (không bị rớt tin như Polling).
+            </div>
           </div>
         </div>
 
@@ -783,6 +836,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, remove } from 'firebase/database'
 import {
@@ -790,6 +844,8 @@ import {
   fetchZaloBotConfig,
   saveZaloBotConfig,
   callZaloBotApi,
+  enableZaloBotWebhook,
+  disableZaloBotWebhook,
   sendZaloBotMessage,
   renderBotTemplate,
   executeBotCommand,
@@ -819,6 +875,7 @@ if (app?.options && !app.options.databaseURL) {
 }
 const database = getDatabase(app)
 
+const router = useRouter()
 const activeTab = ref('connect')
 const tabs = [
   { key: 'connect', label: '1. Kết nối & Gửi tin nhanh' },
@@ -832,6 +889,7 @@ const showToken = ref(false)
 const savingConfig = ref(false)
 const checkingBot = ref(false)
 const listeningNewChat = ref(false)
+const togglingWebhook = ref(false)
 const sendingMessage = ref(false)
 const previewingManual = ref(false)
 
@@ -1142,6 +1200,13 @@ const addRecipient = () => {
 }
 
 const listenForNewChatId = async () => {
+  if (config.value.webhookEnabled) {
+    showBanner(
+      `Webhook 24/7 đang bật — bạn chỉ cần nhắn riêng "alo" cho ${config.value.botAccount || botStatus.accountName} (hoặc @${config.value.botName || 'Bot SONAI SI'} alo trong nhóm) là hệ thống tự động bắt Chat ID ngay trong 1 giây!`,
+      'info'
+    )
+    return
+  }
   listeningNewChat.value = true
   showBanner(
     `Đang lắng nghe trong 25 giây... Nhắn riêng "alo" cho ${config.value.botAccount || botStatus.accountName} (cá nhân) hoặc gõ @${config.value.botName || 'Bot SONAI SI'} alo trong nhóm Zalo`,
@@ -1387,7 +1452,64 @@ const triggerCommandFromWeb = async (cmd, argVal = '') => {
   }
 }
 
+const handleEnableWebhook = async () => {
+  togglingWebhook.value = true
+  try {
+    const baseDomain = String(config.value.webAppUrl || 'https://sonai.tech').trim().replace(/\/+$/, '')
+    const targetUrl = String(config.value.webhookUrl || `${baseDomain}/api/zalo-bot/webhook`).trim()
+    if (!/^https:\/\//i.test(targetUrl)) {
+      showBanner('URL Webhook phải là địa chỉ https:// công khai (VD: https://sonai.tech/api/zalo-bot/webhook).', 'error')
+      return
+    }
+    if (!config.value.webhookSecret) {
+      config.value.webhookSecret = `sonai_wh_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+    }
+    config.value.webhookUrl = targetUrl
+    // Lưu trước secret & url lên Firebase để Worker xác thực đúng ngay khi Zalo gọi webhook
+    await saveZaloBotConfig(config.value)
+
+    const res = await enableZaloBotWebhook({
+      botToken: config.value.botToken,
+      webhookUrl: targetUrl,
+      secretToken: config.value.webhookSecret
+    })
+    if (res && res.ok) {
+      config.value.webhookEnabled = true
+      config.value = await saveZaloBotConfig(config.value)
+      showBanner(`Đã bật Webhook 24/7 thành công (${targetUrl})! Mọi tin nhắn Zalo sẽ đổ realtime về trang Tin nhắn Zalo Bot.`, 'success')
+    } else {
+      showBanner('Không thể đăng ký Webhook với Zalo: ' + (res?.description || 'Lỗi API'), 'error')
+    }
+  } catch (err) {
+    showBanner('Lỗi kích hoạt Webhook: ' + (err?.message || err), 'error')
+  } finally {
+    togglingWebhook.value = false
+  }
+}
+
+const handleDisableWebhook = async () => {
+  togglingWebhook.value = true
+  try {
+    const res = await disableZaloBotWebhook({ botToken: config.value.botToken })
+    if (res && res.ok) {
+      config.value.webhookEnabled = false
+      config.value = await saveZaloBotConfig(config.value)
+      showBanner('Đã tắt Webhook và chuyển Bot về chế độ Polling (getUpdates).', 'info')
+    } else {
+      showBanner('Không thể tắt Webhook: ' + (res?.description || 'Lỗi API'), 'error')
+    }
+  } catch (err) {
+    showBanner('Lỗi tắt Webhook: ' + (err?.message || err), 'error')
+  } finally {
+    togglingWebhook.value = false
+  }
+}
+
 const checkZaloCommandsNow = async () => {
+  if (config.value.webhookEnabled) {
+    showBanner('Webhook 24/7 đang bật — Bot nhận & phản hồi lệnh từ Zalo tức thì 0 giây, không cần kéo thủ công.', 'info')
+    return
+  }
   showBanner('Đang kiểm tra tin nhắn lệnh từ Zalo...', 'info')
   const res = await pollZaloBotCommandsOnce(6)
   if (res && res.length > 0) {
@@ -1430,6 +1552,16 @@ const formatLogTime = (iso) => {
 }
 
 onMounted(async () => {
+  if (typeof window !== 'undefined') {
+    const tabParam = new URLSearchParams(window.location.search).get('tab')
+    if (tabParam === 'agent_chat') {
+      router.replace('/zalo-bot-chat')
+      return
+    }
+    if (tabParam && tabs.some((t) => t.key === tabParam)) {
+      activeTab.value = tabParam
+    }
+  }
   config.value = await fetchZaloBotConfig()
   initialRecipientsLoaded = true
   if (config.value.recipients.length > 0) {
@@ -1812,6 +1944,45 @@ onUnmounted(() => {
   background: rgba(239, 68, 68, 0.14);
   color: #f87171;
   border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.btn-mini.amber {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.zalo-chat-jump-btn {
+  text-decoration: none;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+.zalo-chat-jump-btn:hover {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+}
+
+.webhook-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+.webhook-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.webhook-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .var-chip {

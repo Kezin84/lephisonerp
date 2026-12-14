@@ -30,6 +30,7 @@ import QuanLyFile from '../components/QuanLyFile.vue'
 import DatabaseViewer from '../components/DatabaseViewer.vue'
 import QuanLyMauInFirebase from '../components/QuanLyMauInFirebase.vue'
 import ZaloBotConfigFirebase from '../components/ZaloBotConfigFirebase.vue'
+import ZaloBotChatFirebase from '../components/ZaloBotChatFirebase.vue'
 import SystemConfig from '../components/SystemConfig.vue'
 import { isLocalDevHost } from '../services/systemConfig'
 import { resolveShortReportRedirect } from '../utils/zaloBotCore.js'
@@ -235,6 +236,13 @@ const routes = [
     name: 'ZaloBotConfigFirebase',
     component: ZaloBotConfigFirebase,
     meta: { title: 'Cấu hình Zalo Bot' }
+  },
+  {
+    path: '/zalo-bot-chat',
+    alias: ['/tin-nhan-zalo-bot', '/zalobotchat'],
+    name: 'ZaloBotChatFirebase',
+    component: ZaloBotChatFirebase,
+    meta: { title: 'Tin nhắn Zalo Bot' }
   },
   {
     path: '/r/:pathMatch(.*)*',

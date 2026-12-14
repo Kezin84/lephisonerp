@@ -751,7 +751,7 @@
               Xuất Excel
             </button>
             <button class="ribbon-btn-sm btn-export-word" @click="handleTestExport('word')">
-              Xuất Word (.doc)
+              Xuất Word (.docx)
             </button>
             <button class="ribbon-btn-sm btn-export-pdf" @click="handleTestExport('pdf')">
               In / PDF
@@ -1525,6 +1525,7 @@ import {
   exportWordFromTemplate,
   deliverExportedFile,
   buildQuoteFileName,
+  buildDealRegFileName,
   resolveHeaderLogoUrl,
   type PrintTemplateConfig,
   type TemplateAudience,
@@ -3133,12 +3134,26 @@ async function handleTestExport(format: 'excel' | 'word' | 'pdf' | 'png' | 'html
   if (!activeTpl.value) return
   const mockCtx = createMockQuoteContext(activeTpl.value)
   mockCtx.currency = previewCurrency.value
-  const testFileName = buildQuoteFileName({
-    tenKhachHang: mockCtx.khach?.Ten_khach_hang,
-    tenCongTy: mockCtx.khach?.Ten_cong_ty,
-    contentPO: mockCtx.noiDungPO,
-    fallbackCode: activeTpl.value.ten_mau || 'Mau_Bao_Gia'
-  })
+  const testFileName = isDealRegTemplate(activeTpl.value)
+    ? buildDealRegFileName({
+        tenCongTyEn: mockCtx.khach?.COMPANY || mockCtx.khach?.Ten_cong_ty,
+        tenCongTyVn: mockCtx.khach?.Ten_cong_ty || mockCtx.khach?.COMPANY,
+        contentPO: mockCtx.noiDungPO,
+        items: (mockCtx.rows || [])
+          .filter(r => r.type === 'item')
+          .map(r => ({
+            name: String(r.item?.Ten_hang || '').trim(),
+            qty: Number(r.item?.So_luong) || 1,
+            brand: String(r.item?.Ten_nha_cung_cap || r.item?.Ma_nha_cung_cap || '').trim()
+          })),
+        fallbackCode: activeTpl.value.ten_mau || 'DealReg'
+      })
+    : buildQuoteFileName({
+        tenKhachHang: mockCtx.khach?.Ten_khach_hang,
+        tenCongTy: mockCtx.khach?.Ten_cong_ty,
+        contentPO: mockCtx.noiDungPO,
+        fallbackCode: activeTpl.value.ten_mau || 'Mau_Bao_Gia'
+      })
 
   try {
     if (format === 'excel') {
@@ -3151,9 +3166,9 @@ async function handleTestExport(format: 'excel' | 'word' | 'pdf' | 'png' | 'html
       )
       showToast('Đã tải file Excel!')
     } else if (format === 'word') {
-      showToast('Đang xuất file Word (.doc)...')
+      showToast('Đang xuất file Word (.docx)...')
       await exportWordFromTemplate(activeTpl.value, mockCtx, testFileName)
-      showToast('Đã tải file Word (.doc)!')
+      showToast('Đã tải file Word (.docx)!')
     } else if (format === 'pdf') {
       exportPdfOrPrintFromTemplate(activeTpl.value, mockCtx, testFileName)
     } else if (format === 'png') {

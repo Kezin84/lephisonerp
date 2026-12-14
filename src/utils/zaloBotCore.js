@@ -45,8 +45,15 @@ export const normalizeZaloChatType = (rawType, chatId = '') => {
   return cid ? 'USER' : 'GROUP'
 }
 
-export const extractZaloChatFromUpdate = (item) => {
-  const msg = item?.message || item || {}
+export const extractZaloChatFromUpdate = (rawItem) => {
+  const item =
+    rawItem && typeof rawItem === 'object' && rawItem.result && typeof rawItem.result === 'object'
+      ? rawItem.result
+      : rawItem && typeof rawItem === 'object'
+        ? rawItem
+        : {}
+  const msg = item?.message && typeof item.message === 'object' ? item.message : item
+  const eventName = String(item?.event_name || msg?.event_name || '').trim().toLowerCase()
   const chatId = String(msg?.chat?.id || item?.chat?.id || msg?.from?.id || '').trim()
   const rawChatType = msg?.chat?.chat_type || msg?.chat?.type || item?.chat?.chat_type || ''
   const chatType = normalizeZaloChatType(rawChatType, chatId)
@@ -58,15 +65,43 @@ export const extractZaloChatFromUpdate = (item) => {
     chatType === 'GROUP'
       ? groupTitle || `Nhóm Zalo của ${senderName}`
       : `${senderName} (Cá nhân)`
+  const rawText = String(msg?.text || msg?.caption || '').trim()
+
+  let displayText = rawText
+  if (!displayText) {
+    if (msg?.photo || msg?.image || msg?.photo_url || eventName.includes('image') || eventName.includes('photo')) {
+      displayText = '[Hình ảnh]'
+    } else if (msg?.sticker || eventName.includes('sticker')) {
+      displayText = '[Sticker]'
+    } else if (msg?.voice || msg?.audio || eventName.includes('voice') || eventName.includes('audio')) {
+      displayText = '[Tin nhắn thoại]'
+    } else if (msg?.document || msg?.file || msg?.attachments?.length || eventName.includes('file')) {
+      displayText = '[Tệp đính kèm]'
+    } else if (msg?.location || eventName.includes('location')) {
+      displayText = '[Vị trí]'
+    }
+  }
+
+  let sentAtIso = new Date().toISOString()
+  const rawDate = Number(msg?.date ?? item?.date)
+  if (Number.isFinite(rawDate) && rawDate > 1e9) {
+    const ms = rawDate < 1e12 ? rawDate * 1000 : rawDate
+    const d = new Date(ms)
+    if (!Number.isNaN(d.getTime())) sentAtIso = d.toISOString()
+  }
 
   return {
     msg,
-    msgId: msg?.message_id || item?.message_id || '',
+    eventName,
+    isBot: Boolean(msg?.from?.is_bot),
+    msgId: msg?.message_id || msg?.msg_id || item?.message_id || item?.msg_id || '',
     chatId,
     chatType,
     senderName,
     displayName,
-    rawText: String(msg?.text || '').trim()
+    rawText,
+    displayText,
+    sentAtIso
   }
 }
 
@@ -918,7 +953,14 @@ export const buildBaseBotConfig = (sysZalo = {}) => {
           '- Địa chỉ: {dia_chi}\n' +
           '- Thời gian tạo: {thoi_gian}'
       }
-    }
+    },
+    agentChat: {
+      defaultTargetChatId: '',
+      autoClearAfterSend: true
+    },
+    webhookEnabled: false,
+    webhookUrl: '',
+    webhookSecret: ''
   }
 }
 
@@ -1024,7 +1066,19 @@ export const normalizeBotConfigWithDefault = (raw, sysZalo = {}) => {
         ...def.eventTriggers.onCustomerCreated,
         ...(raw.eventTriggers?.onCustomerCreated || {})
       }
-    }
+    },
+    agentChat: {
+      ...def.agentChat,
+      ...(raw.agentChat && typeof raw.agentChat === 'object' ? raw.agentChat : {}),
+      defaultTargetChatId: String(raw.agentChat?.defaultTargetChatId ?? def.agentChat.defaultTargetChatId ?? '').trim(),
+      autoClearAfterSend:
+        raw.agentChat?.autoClearAfterSend !== undefined
+          ? Boolean(raw.agentChat.autoClearAfterSend)
+          : def.agentChat.autoClearAfterSend
+    },
+    webhookEnabled: Boolean(raw.webhookEnabled),
+    webhookUrl: String(raw.webhookUrl || '').trim(),
+    webhookSecret: String(raw.webhookSecret || '').trim()
   }
 }
 

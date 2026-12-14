@@ -81,6 +81,75 @@ export const subscribeZaloRecipientsRealtime = (onRecipientsUpdate) => {
   }
 }
 
+export const subscribeZaloInboxRealtime = (onInboxUpdate) => {
+  try {
+    const db = getDbInstance()
+    const targetRef = dbRef(db, 'zalo_bot_config/inbox')
+    return onValue(targetRef, (snap) => {
+      if (!snap.exists()) {
+        if (typeof onInboxUpdate === 'function') onInboxUpdate([])
+        return
+      }
+      const raw = snap.val() || {}
+      const list = Object.entries(raw)
+        .map(([k, v]) => (v && typeof v === 'object' ? { ...v, id: v.id || k, _fbKey: k } : null))
+        .filter((x) => x && x.chatId)
+      list.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
+      if (typeof onInboxUpdate === 'function') {
+        onInboxUpdate(list.slice(-300))
+      }
+    })
+  } catch (err) {
+    console.warn('Không thể lắng nghe realtime inbox Zalo Bot:', err)
+    return () => {}
+  }
+}
+
+export const subscribeZaloLogsRealtime = (onLogsUpdate) => {
+  try {
+    const db = getDbInstance()
+    const targetRef = dbRef(db, 'zalo_bot_config/logs')
+    return onValue(targetRef, (snap) => {
+      if (!snap.exists()) {
+        if (typeof onLogsUpdate === 'function') onLogsUpdate([])
+        return
+      }
+      const raw = snap.val() || {}
+      const list = Object.entries(raw)
+        .map(([k, v]) => (v && typeof v === 'object' ? { ...v, id: v.id || k, _fbKey: k } : null))
+        .filter((x) => x && x.chatId)
+      list.sort((a, b) => String(a.timestamp || '').localeCompare(String(b.timestamp || '')))
+      if (typeof onLogsUpdate === 'function') {
+        onLogsUpdate(list.slice(-300))
+      }
+    })
+  } catch (err) {
+    console.warn('Không thể lắng nghe realtime logs Zalo Bot:', err)
+    return () => {}
+  }
+}
+
+export const markZaloInboxChatRead = async (chatId, inboxList = []) => {
+  const cleanChatId = String(chatId || '').trim()
+  if (!cleanChatId || !Array.isArray(inboxList) || inboxList.length === 0) return
+  const patch = {}
+  for (const item of inboxList) {
+    if (!item || item.read === true) continue
+    if (String(item.chatId || '').trim() !== cleanChatId) continue
+    const key = String(item._fbKey || item.id || '').trim()
+    if (key) {
+      patch[`${key}/read`] = true
+    }
+  }
+  if (Object.keys(patch).length === 0) return
+  try {
+    const db = getDbInstance()
+    await update(dbRef(db, 'zalo_bot_config/inbox'), patch)
+  } catch (err) {
+    console.warn('Không thể đánh dấu đã đọc tin nhắn Zalo:', err)
+  }
+}
+
 export const WORKER_HEARTBEAT_FRESH_MS = 180 * 1000
 
 export const isWorkerHeartbeatFresh = (hb) => {
@@ -177,6 +246,23 @@ export const callZaloBotApi = async (botToken, method, payload = {}) => {
     body: JSON.stringify(payload)
   })
   return await resDirect.json()
+}
+
+export const enableZaloBotWebhook = async ({ botToken, webhookUrl, secretToken = '' }) => {
+  const cleanUrl = String(webhookUrl || '').trim()
+  if (!cleanUrl || !/^https:\/\//i.test(cleanUrl)) {
+    return { ok: false, description: 'URL Webhook phải bắt đầu bằng https://' }
+  }
+  const cleanSecret = String(secretToken || '').trim()
+  const payload = {
+    url: cleanUrl,
+    ...(cleanSecret ? { secret_token: cleanSecret } : {})
+  }
+  return await callZaloBotApi(botToken, 'setWebhook', payload)
+}
+
+export const disableZaloBotWebhook = async ({ botToken }) => {
+  return await callZaloBotApi(botToken, 'deleteWebhook', {})
 }
 
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -433,12 +519,14 @@ export const checkAndRunScheduledBotTasks = async () => {
   }
 }
 
-export const pollZaloBotCommandsOnce = async (customTimeout = 8) => {
+export const pollZaloBotCommandsOnce = async (customTimeout = 8, options = {}) => {
+  if (options?.respectPause && shouldPauseZaloBotNow()) return null
   if (isPollingInFlight) return null
   isPollingInFlight = true
   try {
     const config = await fetchZaloBotConfig()
-    if (!config.enabled || !config.commandListenerEnabled) return null
+    if (!config.enabled) return null
+    if (options?.skipWhenWebhook && config.webhookEnabled) return null
 
     const data = await callZaloBotApi(config.botToken, 'getUpdates', { timeout: customTimeout })
     if (!data || !data.ok || !data.result) return null
@@ -448,11 +536,15 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8) => {
     const remoteProcessed = processedSnap && processedSnap.exists() ? processedSnap.val() || {} : {}
 
     const results = Array.isArray(data.result) ? data.result : [data.result]
+    const newlyProcessed = []
     const msgPatch = {}
+    const inboxPatch = {}
     let configUpdated = false
 
-    for (const item of results) {
+    for (let idx = 0; idx < results.length; idx++) {
+      const item = results[idx]
       const info = extractZaloChatFromUpdate(item)
+      if (info.isBot) continue
       const msgId = info.msgId
       const msgKey = msgId ? safeFirebaseKey(msgId) : ''
       if (msgId && (processedMessageIds.has(msgId) || remoteProcessed[msgKey])) continue
@@ -461,8 +553,9 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8) => {
         msgPatch[msgKey] = Date.now()
       }
 
-      const { chatId, rawText } = info
+      const { chatId, rawText, displayText } = info
       if (!chatId) continue
+      newlyProcessed.push(item)
 
       if (!Array.isArray(config.recipients)) config.recipients = []
       const recRes = upsertZaloRecipient(config.recipients, info)
@@ -470,7 +563,30 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8) => {
         configUpdated = true
       }
 
-      const matched = matchIncomingZaloCommand(rawText, config.botName, config.commands)
+      const matched =
+        config.commandListenerEnabled && !options?.skipAutoReply
+          ? matchIncomingZaloCommand(rawText, config.botName, config.commands)
+          : null
+
+      // Lưu toàn bộ tin nhắn người dùng nhắn tới Bot vào hộp thư đến realtime (zalo_bot_config/inbox)
+      if (displayText) {
+        const inboxKey = msgKey || `in_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`
+        inboxPatch[inboxKey] = {
+          id: inboxKey,
+          msgId: String(msgId || ''),
+          chatId,
+          chatType: info.chatType,
+          senderName: info.senderName,
+          displayName: info.displayName,
+          text: String(displayText).slice(0, 2000),
+          isCommand: Boolean(matched),
+          commandKeyword: matched?.cmd?.keyword || '',
+          timestamp: info.sentAtIso || new Date().toISOString(),
+          read: false,
+          source: 'web_poll'
+        }
+      }
+
       if (matched) {
         const replyText = await executeBotCommand(matched.cmd, matched.argStr, config.commands, {
           webAppUrl: config.webAppUrl,
@@ -485,13 +601,16 @@ export const pollZaloBotCommandsOnce = async (customTimeout = 8) => {
       }
     }
 
+    if (Object.keys(inboxPatch).length > 0) {
+      await update(dbRef(db, 'zalo_bot_config/inbox'), inboxPatch).catch(() => {})
+    }
     if (Object.keys(msgPatch).length > 0) {
       await update(dbRef(db, 'zalo_bot_config/processed_msg_ids'), msgPatch).catch(() => {})
     }
     if (configUpdated) {
       await saveZaloBotConfig(config)
     }
-    return results
+    return newlyProcessed
   } catch (e) {
     return null
   } finally {
@@ -504,7 +623,7 @@ const runBrowserFallbackTick = async () => {
   const hb = await fetchWorkerHeartbeat()
   if (isWorkerHeartbeatFresh(hb)) return
   await checkAndRunScheduledBotTasks()
-  await pollZaloBotCommandsOnce(6)
+  await pollZaloBotCommandsOnce(6, { skipWhenWebhook: true })
 }
 
 export const initZaloBotBackgroundService = () => {

@@ -447,7 +447,7 @@
                       target="_blank"
                       rel="noopener noreferrer"
                       class="qc-file-chip"
-                      :class="f.slot === 'khach' ? 'is-khach' : 'is-hd'"
+                      :class="f.slot === 'khach' ? 'is-khach' : f.slot === 'other' ? 'is-other' : 'is-hd'"
                       :title="f.name"
                       @click.stop
                     >
@@ -598,6 +598,13 @@
             multiple
             style="display: none"
             @change="handleSlotFileUpload($event, 'khach')"
+          />
+          <input
+            ref="contractFileInputOther"
+            type="file"
+            multiple
+            style="display: none"
+            @change="handleSlotFileUpload($event, 'other')"
           />
 
           <!-- Header Modal -->
@@ -1314,12 +1321,13 @@
                     <div
                       v-for="slotCfg in [
                         { key: 'hd' as const, title: 'File Báo giá Hợp đồng', files: parsedFilesHd, emptyText: 'Chưa có file hợp đồng' },
-                        { key: 'khach' as const, title: 'File Báo giá Khách', files: parsedFilesKhach, emptyText: 'Chưa có file báo giá khách' }
+                        { key: 'khach' as const, title: 'File Báo giá Khách', files: parsedFilesKhach, emptyText: 'Chưa có file báo giá khách' },
+                        { key: 'other' as const, title: 'File khác (Đính kèm bổ sung)', files: parsedFilesOther, emptyText: 'Chưa có file khác đính kèm' }
                       ]"
                       :key="'dm-slot-' + slotCfg.key"
                       class="dm-file-slot"
                     >
-                      <div class="slot-head" :class="slotCfg.key === 'khach' ? 'is-khach' : 'is-hd'">
+                      <div class="slot-head" :class="slotCfg.key === 'khach' ? 'is-khach' : slotCfg.key === 'other' ? 'is-other' : 'is-hd'">
                         <span class="slot-label">{{ slotCfg.title }} ({{ slotCfg.files.length }})</span>
                         <button
                           type="button"
@@ -1342,7 +1350,7 @@
                             target="_blank"
                             rel="noopener noreferrer"
                             class="slot-file-main"
-                            :class="slotCfg.key === 'khach' ? 'is-khach' : 'is-hd'"
+                            :class="slotCfg.key === 'khach' ? 'is-khach' : slotCfg.key === 'other' ? 'is-other' : 'is-hd'"
                             :title="f.name"
                           >
                             <span class="qc-file-ico" v-html="getCardFileIconSvg(f.name, f.link)"></span>
@@ -2206,6 +2214,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, push, onValue } from 'firebase/database'
 import ExcelJS from 'exceljs'
 import { buildQuoteFileName } from '../utils/printTemplateEngine'
+import { uploadBlobToCloudinary } from '../utils/vendorRefCloudinary'
 import QuoteCompareModal, { type CompareQuoteRow } from './QuoteCompareModal.vue'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
 
@@ -2362,6 +2371,13 @@ function showAsyncError(title: string, msg = '') {
 /* ======================
    INTERFACES & 47/54-COL MAPPERS (ĐỒNG BỘ 100% VỚI BAOGIAFIREBASE)
 ====================== */
+interface ContractOtherFile {
+  id: string
+  ten_file: string
+  link_file: string
+  ngay_tai: string
+}
+
 interface Contract {
   _fbKey: string
   ma_hop_dong: string
@@ -2398,6 +2414,7 @@ interface Contract {
   link_file: string
   ten_file_khach: string
   link_file_khach: string
+  danh_sach_file_khac: ContractOtherFile[]
   structure: string
   id_sale_report_craft: string
   id_sale_report: string
@@ -2917,8 +2934,32 @@ function mapRowToContract(r: any[], fbKey: string): Contract {
     id_sale_report: String(r[42] || ''),
     ten_file_khach: String(r[43] || ''),
     link_file_khach: String(r[44] || ''),
+    danh_sach_file_khac: [],
     lam_tron_ti_suat: Boolean(r[46] === true || String(r[46]).toUpperCase() === 'TRUE')
   }
+}
+
+function normalizeContractOtherFiles(raw: any): ContractOtherFile[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object'
+      ? Object.values(raw)
+      : []
+  const seen = new Set<string>()
+  const out: ContractOtherFile[] = []
+  arr.forEach((item: any, idx: number) => {
+    if (!item || typeof item !== 'object') return
+    const link = String(item.link_file || item.url || '').trim()
+    if (!link || seen.has(link)) return
+    seen.add(link)
+    out.push({
+      id: String(item.id || `FK_${Date.now()}_${idx}`),
+      ten_file: String(item.ten_file || item.name || `File ${idx + 1}`).trim(),
+      link_file: link,
+      ngay_tai: String(item.ngay_tai || '').trim()
+    })
+  })
+  return out
 }
 
 function applyHdSnapshot(data: any) {
@@ -2933,6 +2974,13 @@ function applyHdSnapshot(data: any) {
     const rawObj = v && typeof v === 'object' && !Array.isArray(v) ? (v as any) : null
     const r = fbHopDongTongQuatToRow(v, k)
     const c = mapRowToContract(r, k)
+    if (rawObj && rawObj.danh_sach_file_khac !== undefined) {
+      c.danh_sach_file_khac = normalizeContractOtherFiles(rawObj.danh_sach_file_khac)
+    } else if (c.id_sale_report_craft && saleReportCraftMap.value?.[c.id_sale_report_craft]?.danh_sach_file_khac) {
+      c.danh_sach_file_khac = normalizeContractOtherFiles(
+        saleReportCraftMap.value[c.id_sale_report_craft].danh_sach_file_khac
+      )
+    }
     if (!c.ma_hop_dong) continue
     // Bỏ qua các bản nháp upload ngoài / nhân bản tạo từ SaleReport (HD_CRAFT_*) khi chưa chốt deal
     const isExternalCraft =
@@ -4521,11 +4569,13 @@ const detailSummary = computed(() => {
 ====================== */
 const contractFileInputHd = ref<HTMLInputElement | null>(null)
 const contractFileInputKhach = ref<HTMLInputElement | null>(null)
-const uploadingFileSlot = ref<'hd' | 'khach' | null>(null)
+const contractFileInputOther = ref<HTMLInputElement | null>(null)
+const uploadingFileSlot = ref<'hd' | 'khach' | 'other' | null>(null)
 
-function triggerSlotUpload(slot: 'hd' | 'khach') {
+function triggerSlotUpload(slot: 'hd' | 'khach' | 'other') {
   if (slot === 'hd') contractFileInputHd.value?.click()
-  else contractFileInputKhach.value?.click()
+  else if (slot === 'khach') contractFileInputKhach.value?.click()
+  else contractFileInputOther.value?.click()
 }
 
 function parseJsonArray(val: string): string[] {
@@ -4554,10 +4604,14 @@ function extractFilePairs(tenStr: string, linkStr: string): { name: string; link
 }
 
 function getTotalContractFilesCount(c: Contract): number {
-  return extractFilePairs(c.ten_file, c.link_file).length + extractFilePairs(c.ten_file_khach, c.link_file_khach).length
+  return (
+    extractFilePairs(c.ten_file, c.link_file).length +
+    extractFilePairs(c.ten_file_khach, c.link_file_khach).length +
+    normalizeContractOtherFiles(c.danh_sach_file_khac).length
+  )
 }
 
-function getCardFilesList(c: Contract): { slot: 'hd' | 'khach'; label: string; name: string; link: string }[] {
+function getCardFilesList(c: Contract): { slot: 'hd' | 'khach' | 'other'; label: string; name: string; link: string }[] {
   const hd = extractFilePairs(c.ten_file, c.link_file).map(f => ({
     slot: 'hd' as const,
     label: 'HĐ',
@@ -4570,7 +4624,13 @@ function getCardFilesList(c: Contract): { slot: 'hd' | 'khach'; label: string; n
     name: f.name,
     link: f.link
   }))
-  return [...hd, ...khach]
+  const other = normalizeContractOtherFiles(c.danh_sach_file_khac).map(f => ({
+    slot: 'other' as const,
+    label: 'Khác',
+    name: f.ten_file,
+    link: f.link_file
+  }))
+  return [...hd, ...khach, ...other]
 }
 
 function getCardFileIconSvg(fileName: string, fileUrl = ''): string {
@@ -4658,7 +4718,55 @@ const parsedFilesHd = computed(() =>
 const parsedFilesKhach = computed(() =>
   selectedContract.value ? extractFilePairs(selectedContract.value.ten_file_khach, selectedContract.value.link_file_khach) : []
 )
-const detailFilesTotalCount = computed(() => parsedFilesHd.value.length + parsedFilesKhach.value.length)
+const parsedFilesOther = computed(() =>
+  selectedContract.value
+    ? normalizeContractOtherFiles(selectedContract.value.danh_sach_file_khac).map(f => ({
+        id: f.id,
+        name: f.ten_file,
+        link: f.link_file,
+        ngay_tai: f.ngay_tai
+      }))
+    : []
+)
+const detailFilesTotalCount = computed(
+  () => parsedFilesHd.value.length + parsedFilesKhach.value.length + parsedFilesOther.value.length
+)
+
+async function persistContractOtherFiles(
+  contract: Contract,
+  otherFiles: ContractOtherFile[]
+) {
+  const cleanList = normalizeContractOtherFiles(otherFiles)
+  const targetKey = contract._fbKey || contract.ma_hop_dong
+
+  const snap = await get(dbRef(database, `hop_dong_tong_quat/${targetKey}`))
+  if (snap.exists()) {
+    const val = snap.val()
+    if (Array.isArray(val)) {
+      const upgradedObj: Record<string, any> = rowToFbHopDongTongQuat(val)
+      upgradedObj.danh_sach_file_khac = cleanList
+      await set(dbRef(database, `hop_dong_tong_quat/${targetKey}`), upgradedObj)
+    } else {
+      await update(dbRef(database, `hop_dong_tong_quat/${targetKey}`), {
+        danh_sach_file_khac: cleanList
+      })
+    }
+  }
+
+  // Đồng bộ 2 chiều sang sale_report và sale_report_craft (dùng chung field danh_sach_file_khac)
+  const multiPatch: Record<string, any> = {}
+  if (contract.id_sale_report) {
+    multiPatch[`sale_report/${contract.id_sale_report}/danh_sach_file_khac`] = cleanList
+  }
+  if (contract.id_sale_report_craft) {
+    multiPatch[`sale_report_craft/${contract.id_sale_report_craft}/danh_sach_file_khac`] = cleanList
+  }
+  if (Object.keys(multiPatch).length > 0) {
+    await update(dbRef(database), multiPatch).catch(() => {})
+  }
+
+  contract.danh_sach_file_khac = cleanList
+}
 
 async function persistContractSlotFiles(
   contract: Contract,
@@ -4756,25 +4864,39 @@ async function persistContractSlotFiles(
   }
 }
 
-async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach') {
+async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other') {
   const input = e.target as HTMLInputElement
   const files = input.files
   if (!files || !files.length || !selectedContract.value) return
 
   uploadingFileSlot.value = slot
   try {
+    if (slot === 'other') {
+      const curList = normalizeContractOtherFiles(selectedContract.value.danh_sach_file_khac)
+      const now = new Date()
+      const pad = (n: number) => String(n).padStart(2, '0')
+      const nowStr = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        const secureUrl = await uploadBlobToCloudinary(file, file.name)
+        if (secureUrl) {
+          curList.push({
+            id: `FK_${Date.now()}_${i}_${Math.floor(Math.random() * 1000)}`,
+            ten_file: file.name,
+            link_file: secureUrl,
+            ngay_tai: nowStr
+          })
+        }
+      }
+      await persistContractOtherFiles(selectedContract.value, curList)
+      triggerToast('Đã tải lên và đồng bộ File khác sang Sale Report', 'success')
+      return
+    }
+
     const curPairs = slot === 'hd' ? [...parsedFilesHd.value] : [...parsedFilesKhach.value]
     for (let i = 0; i < files.length; i++) {
       const file = files[i]
-      const formData = new FormData()
-      formData.append('upload_preset', 'upload_file')
-      formData.append('file', file)
-      const uploadRes = await fetch('https://api.cloudinary.com/v1_1/db6fzs3rh/auto/upload', {
-        method: 'POST',
-        body: formData
-      }).then(r => r.json())
-
-      const secureUrl = String(uploadRes?.secure_url || '').trim()
+      const secureUrl = await uploadBlobToCloudinary(file, file.name)
       if (secureUrl) {
         curPairs.push({ name: file.name, link: secureUrl })
       }
@@ -4796,8 +4918,29 @@ async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach') {
   }
 }
 
-async function removeSlotFile(slot: 'hd' | 'khach', idx: number) {
+async function removeSlotFile(slot: 'hd' | 'khach' | 'other', idx: number) {
   if (!selectedContract.value) return
+  if (slot === 'other') {
+    const curList = normalizeContractOtherFiles(selectedContract.value.danh_sach_file_khac)
+    const removed = curList[idx]
+    if (!removed) return
+    const ok = await askConfirm({
+      title: 'Gỡ file đính kèm?',
+      message: `Bạn có chắc muốn gỡ file "${removed.ten_file}" khỏi báo giá này (và đồng bộ Sale Report)?`,
+      confirmText: 'Gỡ file',
+      variant: 'danger'
+    })
+    if (!ok || !selectedContract.value) return
+    curList.splice(idx, 1)
+    try {
+      await persistContractOtherFiles(selectedContract.value, curList)
+      triggerToast('Đã gỡ file khác và đồng bộ Sale Report', 'success')
+    } catch (err: any) {
+      triggerToast('Lỗi khi gỡ file: ' + String(err?.message || err), 'error')
+    }
+    return
+  }
+
   const curPairs = slot === 'hd' ? [...parsedFilesHd.value] : [...parsedFilesKhach.value]
   const removed = curPairs[idx]
   if (!removed) return
@@ -5368,6 +5511,9 @@ function buildCraftSyncPayloadFromContract(item: Contract, existingCraft: any, c
     link_excel_bao_gia_khach: linkFileKhach,
     linkBaoGiaKhach: linkFileKhach,
     ten_file_bao_gia_khach: tenFileKhach,
+    danh_sach_file_khac: normalizeContractOtherFiles(
+      item.danh_sach_file_khac?.length ? item.danh_sach_file_khac : existingCraft?.danh_sach_file_khac
+    ),
     tenFileBGKhach: tenFileKhach,
     cong_no: Math.max(0, item.tong_sau_thue - daTT),
     so_tien_da_thanh_toan: daTT,
@@ -5824,7 +5970,12 @@ async function chotDealAndSaleReport(item: Contract) {
     }
     hdRow[13] = congNoCu
 
-    await set(dbRef(database, `hop_dong_tong_quat/${maHopDongMoi}`), rowToFbHopDongTongQuat(hdRow))
+    const officialOtherFiles = normalizeContractOtherFiles(
+      item.danh_sach_file_khac?.length ? item.danh_sach_file_khac : existingCraft?.danh_sach_file_khac
+    )
+    const officialHdObj: Record<string, any> = rowToFbHopDongTongQuat(hdRow)
+    officialHdObj.danh_sach_file_khac = officialOtherFiles
+    await set(dbRef(database, `hop_dong_tong_quat/${maHopDongMoi}`), officialHdObj)
     await saveContractVersionFirebase(maHopDongMoi, item.so_hop_dong, item.ma_hop_dong)
     await markDraftsAsCompletedFirebase(maGocFinal, maHopDongMoi)
 
@@ -5914,6 +6065,7 @@ async function chotDealAndSaleReport(item: Contract) {
       linkBaoGiaKhach: linkFileKhach,
       ten_file_bao_gia_khach: tenFileKhach,
       tenFileBGKhach: tenFileKhach,
+      danh_sach_file_khac: officialOtherFiles,
       cong_no: item.tong_sau_thue,
       so_tien_da_thanh_toan: 0,
       thoi_gian_thanh_toan: '',
@@ -8404,6 +8556,9 @@ onUnmounted(() => {
 .qc-file-chip.is-khach:hover .qc-file-name {
   color: var(--emerald-text);
 }
+.qc-file-chip.is-other:hover .qc-file-name {
+  color: #7c3aed;
+}
 .qc-file-tag {
   flex-shrink: 0;
   margin-top: 1px;
@@ -8419,6 +8574,11 @@ onUnmounted(() => {
   background: var(--emerald-bg);
   color: var(--emerald-text);
   border-color: var(--emerald-border);
+}
+.qc-file-chip.is-other .qc-file-tag {
+  background: rgba(139, 92, 246, 0.14);
+  color: #7c3aed;
+  border-color: rgba(139, 92, 246, 0.35);
 }
 .qc-file-name {
   min-width: 0;
@@ -9914,6 +10074,10 @@ onUnmounted(() => {
   background: var(--emerald-bg);
   border-left: 3px solid var(--emerald-text);
 }
+.slot-head.is-other {
+  background: rgba(139, 92, 246, 0.12);
+  border-left: 3px solid #7c3aed;
+}
 .slot-label {
   font-size: 11.5px;
   font-weight: 800;
@@ -9924,6 +10088,9 @@ onUnmounted(() => {
 }
 .slot-head.is-khach .slot-label {
   color: var(--emerald-text);
+}
+.slot-head.is-other .slot-label {
+  color: #7c3aed;
 }
 .slot-upload-btn {
   width: auto;
@@ -9948,6 +10115,14 @@ onUnmounted(() => {
 }
 .slot-head.is-khach .slot-upload-btn:hover:not(:disabled) {
   background: #059669;
+  color: #ffffff;
+}
+.slot-head.is-other .slot-upload-btn {
+  border-color: rgba(139, 92, 246, 0.45);
+  color: #7c3aed;
+}
+.slot-head.is-other .slot-upload-btn:hover:not(:disabled) {
+  background: #7c3aed;
   color: #ffffff;
 }
 .slot-empty {
@@ -9995,6 +10170,10 @@ onUnmounted(() => {
 }
 .slot-file-main.is-khach:hover .slot-file-name {
   color: var(--emerald-text);
+  text-decoration: underline;
+}
+.slot-file-main.is-other:hover .slot-file-name {
+  color: #7c3aed;
   text-decoration: underline;
 }
 .slot-file-actions {

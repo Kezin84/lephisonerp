@@ -263,7 +263,16 @@
             v-if="isSidebarOpen"
             @click="toggleGroup('system')"
           >
-            <span>Hệ thống & Cấu hình</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px;">
+              <span>Hệ thống & Cấu hình</span>
+              <span
+                v-if="zaloInboxUnreadCount > 0 && !openGroups.system"
+                class="zalo-group-unread-pill"
+                :title="`${zaloInboxUnreadCount} tin nhắn Zalo Bot chưa đọc`"
+              >
+                {{ zaloInboxUnreadCount > 99 ? '99+' : zaloInboxUnreadCount }}
+              </span>
+            </span>
             <svg :style="{ transform: openGroups.system ? 'rotate(180deg)' : 'rotate(0)' }" class="nav-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </div>
           <div class="nav-section-divider hide-on-mobile" v-else></div>
@@ -275,6 +284,28 @@
             <router-link to="/database-viewer" class="nav-item hide-on-mobile" title="Xem Database">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
               <span class="nav-text">Xem Database</span>
+            </router-link>
+            <router-link to="/zalo-bot-chat" class="nav-item hide-on-mobile" title="Tin nhắn Zalo Bot">
+              <div style="position: relative; display: inline-flex;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+                <div
+                  v-if="zaloInboxUnreadCount > 0"
+                  class="task-badge zalo-unread-badge"
+                  :title="`${zaloInboxUnreadCount} tin nhắn Zalo Bot chưa đọc`"
+                >
+                  {{ zaloInboxUnreadCount > 99 ? '99+' : zaloInboxUnreadCount }}
+                </div>
+              </div>
+              <div class="nav-text-container" style="flex: 1; display: flex; align-items: center; justify-content: space-between;">
+                <span class="nav-text" style="white-space: nowrap;">Tin nhắn Zalo Bot</span>
+                <div
+                  v-if="zaloInboxUnreadCount > 0"
+                  class="task-badge-inline zalo-unread-badge-inline"
+                  :title="`${zaloInboxUnreadCount} tin nhắn Zalo Bot chưa đọc`"
+                >
+                  {{ zaloInboxUnreadCount > 99 ? '99+' : zaloInboxUnreadCount }}
+                </div>
+              </div>
             </router-link>
             <router-link to="/zalo-bot-config" class="nav-item hide-on-mobile" title="Cấu hình Zalo Bot">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
@@ -482,7 +513,12 @@
 
         <!-- NHÓM 5: HỆ THỐNG & CẤU HÌNH (MOBILE DRAWER) -->
         <div class="drawer-section-title clickable" @click="toggleGroup('system')">
-          <span>Hệ thống & Cấu hình</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px;">
+            <span>Hệ thống & Cấu hình</span>
+            <span v-if="zaloInboxUnreadCount > 0 && !openGroups.system" class="zalo-group-unread-pill">
+              {{ zaloInboxUnreadCount > 99 ? '99+' : zaloInboxUnreadCount }}
+            </span>
+          </span>
           <svg :style="{ transform: openGroups.system ? 'rotate(180deg)' : 'rotate(0)' }" class="nav-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
         </div>
         <div v-show="openGroups.system" class="drawer-group-items">
@@ -493,6 +529,13 @@
           <router-link to="/database-viewer" class="drawer-item" @click="isMobileDrawerOpen = false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
             <span>Xem Database</span>
+          </router-link>
+          <router-link to="/zalo-bot-chat" class="drawer-item" @click="isMobileDrawerOpen = false">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+            <span style="flex: 1;">Tin nhắn Zalo Bot</span>
+            <div v-if="zaloInboxUnreadCount > 0" class="drawer-dup-badge zalo-unread-drawer-badge">
+              {{ zaloInboxUnreadCount > 99 ? '99+' : zaloInboxUnreadCount }}
+            </div>
           </router-link>
           <router-link to="/zalo-bot-config" class="drawer-item" @click="isMobileDrawerOpen = false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
@@ -562,7 +605,11 @@ import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, onValue } from 'firebase/database'
-import { initZaloBotBackgroundService, stopZaloBotBackgroundService } from './utils/zaloBotService'
+import {
+  initZaloBotBackgroundService,
+  stopZaloBotBackgroundService,
+  subscribeZaloInboxRealtime
+} from './utils/zaloBotService'
 import { computeCustomerDuplicateGroups, extractCustomerListFromSnapshotVal } from './utils/customerDuplicateHelper'
 import {
   useSystemConfig,
@@ -607,6 +654,7 @@ const handleQuickToggleDb = () => {
 const handleLogout = () => {
   stopZaloBotBackgroundService()
   stopCustomerDuplicateListener()
+  stopZaloInboxUnreadListener()
   localStorage.removeItem('auth_token')
   sessionStorage.removeItem('auth_token')
   isMobileDrawerOpen.value = false
@@ -634,7 +682,7 @@ const GROUP_ROUTES = {
   sales: ['/baogiafirebase', '/quanlybaogiafirebase', '/pipeline-firebase', '/po-preview-firebase'],
   catalog: ['/customerfirebase', '/quanlyhanghoafirebase', '/license-old-data-firebase'],
   documents: ['/quanlydieukhoanfirebase', '/mau-in-firebase', '/kho-luu-tru-firebase', '/quan-ly-file'],
-  system: ['/system-config', '/database-viewer', '/zalo-bot-config']
+  system: ['/system-config', '/database-viewer', '/zalo-bot-chat', '/zalo-bot-config']
 }
 
 const loadSavedSidebarGroups = () => {
@@ -818,6 +866,32 @@ const stopCustomerDuplicateListener = () => {
     unsubscribeCustomerDup = null
   }
   customerDuplicateCount.value = 0
+}
+
+const zaloInboxUnreadCount = ref(0)
+let unsubscribeZaloInbox = null
+
+const initZaloInboxUnreadListener = () => {
+  if (unsubscribeZaloInbox) return
+  try {
+    unsubscribeZaloInbox = subscribeZaloInboxRealtime((list) => {
+      if (!Array.isArray(list)) {
+        zaloInboxUnreadCount.value = 0
+        return
+      }
+      zaloInboxUnreadCount.value = list.filter((m) => m && m.read !== true).length
+    })
+  } catch (err) {
+    console.warn('Failed to init Zalo inbox unread listener:', err)
+  }
+}
+
+const stopZaloInboxUnreadListener = () => {
+  if (typeof unsubscribeZaloInbox === 'function') {
+    unsubscribeZaloInbox()
+    unsubscribeZaloInbox = null
+  }
+  zaloInboxUnreadCount.value = 0
 }
 
 const API_URL = 'https://script.google.com/macros/s/AKfycbx1yDOQLxYgJb5w30KmxQHF8AYUZln_5q58HCKP4zlUmtJye6aJBiSt3oyT0j_3QaigdQ/exec'
@@ -1089,6 +1163,7 @@ onMounted(() => {
     fetchIncompleteTasks()
     initZaloBotBackgroundService()
     initCustomerDuplicateListener()
+    initZaloInboxUnreadListener()
   }
 })
 
@@ -1105,12 +1180,14 @@ watch(
       syncSystemConfigWithCloud()
       initZaloBotBackgroundService()
       initCustomerDuplicateListener()
+      initZaloInboxUnreadListener()
     }
   }
 )
 
 onUnmounted(() => {
   stopCustomerDuplicateListener()
+  stopZaloInboxUnreadListener()
   window.removeEventListener('focus', handleWindowFocusCloudSync)
   window.removeEventListener('scroll', handleGlobalScrollCapture, { capture: true })
   window.removeEventListener('touchstart', clearScrollingToTopGuard)
@@ -1211,6 +1288,28 @@ body.app-has-open-modal .app-layout .scroll-to-top,
 
 .ios-guide-drawer-btn {
   color: #38bdf8 !important;
+}
+
+.zalo-group-unread-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.zalo-unread-badge,
+.zalo-unread-badge-inline,
+.zalo-unread-drawer-badge {
+  background: #ef4444 !important;
+  color: #ffffff !important;
 }
 
 @media (min-width: 769px) and (max-width: 1100px) {
