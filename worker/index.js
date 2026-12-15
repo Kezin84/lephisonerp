@@ -1,12 +1,17 @@
 import {
   DEFAULT_BOT_TOKEN,
+  DEFAULT_CLOUDINARY_CLOUD_NAME,
+  DEFAULT_CLOUDINARY_UPLOAD_PRESET,
   DEFAULT_FIREBASE_DATABASE_URL,
   TASK_SCHEDULES_VERSION,
   buildContextFromDatasets,
   buildZaloHeaderTextStyles,
+  buildZaloInboxRecord,
   extractZaloChatFromUpdate,
+  getCloudinaryMaxBytesForFile,
   getVietnamDateParts,
   interpolateTemplate,
+  isCloudinaryUrl,
   isScheduleDueNow,
   matchIncomingZaloCommand,
   normalizeBotConfigWithDefault,
@@ -143,9 +148,23 @@ const loadResolvedBotConfig = async (rtdb, env = {}) => {
     defaultBotToken: fallbackToken
   }
 
+  const storage = {
+    cloudinaryCloudName: String(
+      runtimeVal?.storage?.cloudinaryCloudName ||
+        env.CLOUDINARY_CLOUD_NAME ||
+        DEFAULT_CLOUDINARY_CLOUD_NAME
+    ).trim(),
+    cloudinaryUploadPreset: String(
+      runtimeVal?.storage?.cloudinaryUploadPreset ||
+        env.CLOUDINARY_UPLOAD_PRESET ||
+        DEFAULT_CLOUDINARY_UPLOAD_PRESET
+    ).trim()
+  }
+
   const rawExists = Boolean(settingsVal && typeof settingsVal === 'object')
   return {
     config: normalizeBotConfigWithDefault(settingsVal, sysZalo),
+    storage,
     rawExists,
     needsMigration: Boolean(
       rawExists && Number(settingsVal.taskSchedulesVersion || 0) < TASK_SCHEDULES_VERSION
@@ -270,7 +289,88 @@ const sendAndLog = async ({ rtdb, botToken, chatId, text, source }) => {
   }
 }
 
-const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
+const archiveRemoteFileToCloudinaryInWorker = async (
+  storage,
+  { fileUrl, fileName = '', fileSize = 0, fileType = '' } = {}
+) => {
+  const cleanUrl = String(fileUrl || '').trim()
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, reason: 'Thiếu URL tệp hợp lệ' }
+  }
+  if (isCloudinaryUrl(cleanUrl)) {
+    return { ok: true, url: cleanUrl }
+  }
+  const cloudName = String(storage?.cloudinaryCloudName || DEFAULT_CLOUDINARY_CLOUD_NAME).trim()
+  const uploadPreset = String(storage?.cloudinaryUploadPreset || DEFAULT_CLOUDINARY_UPLOAD_PRESET).trim()
+  const maxBytes = getCloudinaryMaxBytesForFile(fileType, fileName, cleanUrl)
+  const maxMb = Math.round(maxBytes / (1024 * 1024))
+  if (Number(fileSize) > maxBytes) {
+    return { ok: false, reason: `Vượt giới hạn ${maxMb}MB của Cloudinary` }
+  }
+
+  const uploadToCloudinary = async (resourceType, value, name = '') => {
+    const fd = new FormData()
+    fd.append('upload_preset', uploadPreset)
+    if (typeof value === 'string') {
+      fd.append('file', value)
+    } else {
+      fd.append('file', value, name || 'zalo_file')
+    }
+    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, {
+      method: 'POST',
+      body: fd
+    })
+    const data = await res.json().catch(() => ({}))
+    const url = String(data?.secure_url || data?.url || '').trim()
+    return {
+      ok: Boolean(res.ok && /^https:\/\//i.test(url)),
+      url,
+      error: data?.error?.message || `HTTP ${res.status}`
+    }
+  }
+
+  let lastErr = ''
+  // Bước 1: Để Cloudinary tự kéo file từ URL (không tốn RAM Worker)
+  for (const rt of ['auto', 'raw']) {
+    try {
+      const attempt = await uploadToCloudinary(rt, cleanUrl)
+      if (attempt.ok) return { ok: true, url: attempt.url }
+      lastErr = attempt.error || lastErr
+    } catch (err) {
+      lastErr = err?.message || lastErr
+    }
+  }
+
+  // Bước 2: Fallback tải Blob qua Worker rồi upload kèm tên tệp gốc
+  try {
+    const dl = await fetch(cleanUrl)
+    if (!dl.ok) {
+      return { ok: false, reason: lastErr || `Không tải được tệp từ Zalo (HTTP ${dl.status})` }
+    }
+    const contentLen = Number(dl.headers.get('content-length') || 0)
+    if (contentLen > maxBytes) {
+      return { ok: false, reason: `Vượt giới hạn ${maxMb}MB của Cloudinary` }
+    }
+    const blob = await dl.blob()
+    if (!blob || blob.size <= 0) {
+      return { ok: false, reason: lastErr || 'Tệp tải về từ Zalo trống' }
+    }
+    if (blob.size > maxBytes) {
+      return { ok: false, reason: `Vượt giới hạn ${maxMb}MB của Cloudinary` }
+    }
+    for (const rt of ['auto', 'raw']) {
+      const attempt = await uploadToCloudinary(rt, blob, fileName || 'zalo_file')
+      if (attempt.ok) return { ok: true, url: attempt.url }
+      lastErr = attempt.error || lastErr
+    }
+  } catch (err) {
+    lastErr = err?.message || lastErr
+  }
+
+  return { ok: false, reason: String(lastErr || 'Chưa thể lưu bản sao Cloudinary').slice(0, 160) }
+}
+
+const processIncomingUpdates = async ({ rtdb, config, storage, items, loader }) => {
   if (!Array.isArray(items) || items.length === 0) return { processed: 0, replied: 0 }
 
   const remoteProcessed = (await rtdb.get('zalo_bot_config/processed_msg_ids').catch(() => ({}))) || {}
@@ -288,6 +388,7 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
   let processed = 0
   let replied = 0
   const inboxPatch = {}
+  const filesToArchive = []
 
   for (let idx = 0; idx < items.length; idx++) {
     const item = items[idx]
@@ -316,23 +417,16 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
       ? matchIncomingZaloCommand(rawText, config.botName, config.commands)
       : null
 
-    if (displayText || info.photoUrl) {
+    if (displayText || info.photoUrl || info.fileUrl) {
       const inboxKey = msgKey || `in_${Date.now()}_${idx}_${Math.floor(Math.random() * 1000)}`
-      inboxPatch[inboxKey] = {
-        id: inboxKey,
-        msgId: String(msgId || ''),
-        chatId,
-        chatType: info.chatType,
-        senderName: info.senderName,
-        displayName: info.displayName,
-        text: String(displayText || '[Hình ảnh]').slice(0, 2000),
-        photoUrl: String(info.photoUrl || ''),
-        messageType: String(info.messageType || (info.photoUrl ? 'CHAT_PHOTO' : 'CHAT_TEXT')),
-        isCommand: Boolean(matched),
-        commandKeyword: matched?.cmd?.keyword || '',
-        timestamp: info.sentAtIso || new Date().toISOString(),
-        read: false,
+      const record = buildZaloInboxRecord(info, {
+        inboxKey,
+        matched,
         source: 'cloudflare_worker'
+      })
+      inboxPatch[inboxKey] = record
+      if (record.fileUrl && !record.fileArchived) {
+        filesToArchive.push({ inboxKey, record })
       }
     }
 
@@ -366,6 +460,34 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
   if (configUpdated) {
     await rtdb.set('zalo_bot_config/settings', config).catch(() => {})
   }
+  if (filesToArchive.length > 0) {
+    await Promise.allSettled(
+      filesToArchive.map(async ({ inboxKey, record }) => {
+        const res = await archiveRemoteFileToCloudinaryInWorker(storage, {
+          fileUrl: record.zaloFileUrl || record.fileUrl,
+          fileName: record.fileName,
+          fileSize: record.fileSize,
+          fileType: record.fileType
+        })
+        if (res.ok && res.url) {
+          await rtdb
+            .patch(`zalo_bot_config/inbox/${inboxKey}`, {
+              fileUrl: res.url,
+              cloudinaryUrl: res.url,
+              fileArchived: true,
+              fileArchiveNote: ''
+            })
+            .catch(() => {})
+        } else {
+          await rtdb
+            .patch(`zalo_bot_config/inbox/${inboxKey}`, {
+              fileArchiveNote: res.reason || 'Chưa thể lưu bản sao Cloudinary'
+            })
+            .catch(() => {})
+        }
+      })
+    )
+  }
 
   return { processed, replied }
 }
@@ -373,7 +495,7 @@ const processIncomingUpdates = async ({ rtdb, config, items, loader }) => {
 const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
   const rtdb = createRtdbClient(env)
   const vnNow = getVietnamDateParts(new Date())
-  const { config, rawExists, needsMigration } = await loadResolvedBotConfig(rtdb, env)
+  const { config, storage, rawExists, needsMigration } = await loadResolvedBotConfig(rtdb, env)
 
   await rtdb
     .set('zalo_bot_config/worker_heartbeat', {
@@ -456,7 +578,7 @@ const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
       const upd = await callZaloApiDirect(config.botToken, 'getUpdates', { timeout: 2 })
       if (upd?.ok && upd?.result) {
         const items = Array.isArray(upd.result) ? upd.result : [upd.result]
-        const cmdRes = await processIncomingUpdates({ rtdb, config, items, loader })
+        const cmdRes = await processIncomingUpdates({ rtdb, config, storage, items, loader })
         commandsReplied = cmdRes.replied
       }
     } catch {
@@ -485,16 +607,28 @@ const proxyZaloBotApi = async (request, url) => {
   const headers = new Headers()
   const ct = request.headers.get('content-type')
   if (ct) headers.set('content-type', ct)
+  const cl = request.headers.get('content-length')
+  if (cl) headers.set('content-length', cl)
 
   const init = {
     method: request.method,
     headers
   }
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    init.body = await request.arrayBuffer()
+  if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
+    init.body = request.body
+    init.duplex = 'half'
   }
 
-  const upstreamRes = await fetch(upstreamUrl, init)
+  let upstreamRes
+  try {
+    upstreamRes = await fetch(upstreamUrl, init)
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, description: err?.message || 'Lỗi kết nối Zalo Bot API qua Worker proxy' },
+      502,
+      corsHeaders
+    )
+  }
   const outHeaders = new Headers(upstreamRes.headers)
   Object.entries(corsHeaders).forEach(([k, v]) => outHeaders.set(k, v))
 
@@ -548,7 +682,7 @@ export default {
       try {
         const body = await request.json()
         const rtdb = createRtdbClient(env)
-        const { config } = await loadResolvedBotConfig(rtdb, env)
+        const { config, storage } = await loadResolvedBotConfig(rtdb, env)
         const expectedSecret = String(env.ZALO_WEBHOOK_SECRET || config.webhookSecret || '').trim()
         if (expectedSecret) {
           const provided = request.headers.get('X-Bot-Api-Secret-Token') || ''
@@ -568,7 +702,7 @@ export default {
         const firstInfo = items[0] ? extractZaloChatFromUpdate(items[0]) : null
         ctx.waitUntil(
           Promise.all([
-            processIncomingUpdates({ rtdb, config, items, loader }),
+            processIncomingUpdates({ rtdb, config, storage, items, loader }),
             rtdb
               .set('zalo_bot_config/webhook_last_event', {
                 receivedAt: new Date().toISOString(),

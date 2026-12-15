@@ -12,6 +12,128 @@ export const DEFAULT_TASK_LINK_MODE = 'day_week'
 
 export const DEFAULT_WORKER_TIMEZONE = 'Asia/Ho_Chi_Minh'
 
+export const DEFAULT_CLOUDINARY_CLOUD_NAME = 'db6fzs3rh'
+
+export const DEFAULT_CLOUDINARY_UPLOAD_PRESET = 'upload_file'
+
+export const ZALO_MAX_FILE_BYTES = 50 * 1024 * 1024
+
+export const ZALO_MAX_FILE_URL_BYTES = 20 * 1024 * 1024
+
+export const ZALO_CLOUDINARY_MAX_FILE_BYTES = 10 * 1024 * 1024
+
+export const ZALO_CLOUDINARY_MAX_MEDIA_BYTES = 50 * 1024 * 1024
+
+export const ZALO_SUPPORTED_FILE_EXTENSIONS = [
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'odt',
+  'ods',
+  'odp',
+  'rtf',
+  'txt',
+  'csv',
+  'zip',
+  'rar',
+  '7z',
+  'gz',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'mp3',
+  'm4a',
+  'aac',
+  'wav',
+  'mp4',
+  'mov'
+]
+
+export const ZALO_FILE_INPUT_ACCEPT = ZALO_SUPPORTED_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')
+
+export const isCloudinaryUrl = (url = '') =>
+  /^https?:\/\/res\.cloudinary\.com\//i.test(String(url || '').trim())
+
+export const extractFileNameFromUrl = (rawUrl = '', fallback = 'Tệp đính kèm') => {
+  const clean = String(rawUrl || '').trim()
+  if (!clean) return fallback
+  try {
+    const parsed = new URL(clean)
+    const seg = parsed.pathname.split('/').filter(Boolean).pop() || ''
+    if (!seg) return fallback
+    let decoded = seg
+    try {
+      decoded = decodeURIComponent(seg)
+    } catch {
+      // keep raw segment
+    }
+    const trimmed = decoded.trim().slice(0, 255)
+    return trimmed || fallback
+  } catch {
+    const tail = clean.split('?')[0].split('#')[0].split('/').filter(Boolean).pop() || ''
+    return tail.trim().slice(0, 255) || fallback
+  }
+}
+
+export const extractFileExtension = (fileName = '', fileUrl = '', mimeOrType = '') => {
+  const fromName = String(fileName || '').trim().match(/\.([a-zA-Z0-9]{1,10})$/)
+  if (fromName) return fromName[1].toLowerCase()
+  if (fileUrl) {
+    const derived = extractFileNameFromUrl(fileUrl, '')
+    const fromUrl = derived.match(/\.([a-zA-Z0-9]{1,10})$/)
+    if (fromUrl) return fromUrl[1].toLowerCase()
+  }
+  const mt = String(mimeOrType || '').trim().toLowerCase()
+  if (mt && !mt.includes('/') && /^[a-z0-9]{1,10}$/.test(mt)) return mt
+  if (mt.includes('pdf')) return 'pdf'
+  if (mt.includes('spreadsheetml') || mt.includes('excel')) return 'xlsx'
+  if (mt.includes('wordprocessingml')) return 'docx'
+  if (mt.includes('msword')) return 'doc'
+  if (mt.includes('presentationml')) return 'pptx'
+  if (mt.includes('powerpoint')) return 'ppt'
+  if (mt.includes('csv')) return 'csv'
+  if (mt === 'text/plain') return 'txt'
+  if (mt.includes('zip')) return 'zip'
+  if (mt.includes('rar')) return 'rar'
+  if (mt.includes('7z')) return '7z'
+  if (mt.includes('gzip')) return 'gz'
+  if (mt.includes('mpeg')) return 'mp3'
+  if (mt.includes('mp4')) return 'mp4'
+  if (mt.includes('quicktime')) return 'mov'
+  if (mt.includes('wav')) return 'wav'
+  if (mt.includes('png')) return 'png'
+  if (mt.includes('jpeg') || mt.includes('jpg')) return 'jpg'
+  if (mt.includes('webp')) return 'webp'
+  if (mt.includes('gif')) return 'gif'
+  return ''
+}
+
+export const isMediaFileForCloudinary = (fileType = '', fileName = '', fileUrl = '') => {
+  const mt = String(fileType || '').trim().toLowerCase()
+  if (mt.startsWith('audio/') || mt.startsWith('video/')) return true
+  const ext = extractFileExtension(fileName, fileUrl, mt)
+  return ext === 'mp3' || ext === 'm4a' || ext === 'aac' || ext === 'wav' || ext === 'mp4' || ext === 'mov'
+}
+
+export const getCloudinaryMaxBytesForFile = (fileType = '', fileName = '', fileUrl = '') =>
+  isMediaFileForCloudinary(fileType, fileName, fileUrl)
+    ? ZALO_CLOUDINARY_MAX_MEDIA_BYTES
+    : ZALO_CLOUDINARY_MAX_FILE_BYTES
+
+export const isZaloFilePlaceholderText = (text = '', fileName = '') => {
+  const t = String(text || '').trim()
+  if (!t || t === '[Tệp đính kèm]') return true
+  const cleanName = String(fileName || '').trim()
+  if (cleanName && t === `[Tệp: ${cleanName}]`) return true
+  return false
+}
+
 export const normalizeWebAppUrl = (raw) => {
   const s = String(raw || '').trim().replace(/\/+$/, '')
   if (/^https?:\/\/[^/\s]+/i.test(s)) return s
@@ -54,46 +176,166 @@ export const extractZaloChatFromUpdate = (rawItem) => {
         : {}
   const msg = item?.message && typeof item.message === 'object' ? item.message : item
   const eventName = String(item?.event_name || msg?.event_name || '').trim().toLowerCase()
-  const chatId = String(msg?.chat?.id || item?.chat?.id || msg?.from?.id || '').trim()
-  const rawChatType = msg?.chat?.chat_type || msg?.chat?.type || item?.chat?.chat_type || ''
+  const chatId = String(
+    msg?.chat?.id || item?.chat?.id || msg?.from?.id || item?.sender?.id || ''
+  ).trim()
+  const rawChatType =
+    msg?.chat?.chat_type ||
+    msg?.chat?.type ||
+    item?.chat?.chat_type ||
+    item?.chat?.type ||
+    ''
   const chatType = normalizeZaloChatType(rawChatType, chatId)
-  const senderName = String(
-    msg?.from?.display_name || msg?.from?.name || msg?.chat?.title || ''
-  ).trim() || 'Người dùng Zalo'
-  const groupTitle = String(msg?.chat?.title || msg?.chat?.name || '').trim()
+  const senderName =
+    String(
+      msg?.from?.display_name ||
+        msg?.from?.name ||
+        item?.sender?.display_name ||
+        item?.sender?.name ||
+        msg?.chat?.title ||
+        item?.chat?.title ||
+        ''
+    ).trim() || 'Người dùng Zalo'
+  const groupTitle = String(
+    msg?.chat?.title || msg?.chat?.name || item?.chat?.title || item?.chat?.name || ''
+  ).trim()
   const displayName =
     chatType === 'GROUP'
       ? groupTitle || `Nhóm Zalo của ${senderName}`
       : `${senderName} (Cá nhân)`
   const rawText = String(msg?.text || msg?.caption || '').trim()
   const messageType = String(msg?.message_type || '').trim()
-  const photoUrl = String(
+
+  const firstAtt = Array.isArray(msg?.attachments) ? msg.attachments[0] : null
+  const attType = String(
+    firstAtt?.type || firstAtt?.media_type || firstAtt?.payload?.type || ''
+  )
+    .trim()
+    .toLowerCase()
+  const attUrl = String(
+    firstAtt?.payload?.url ||
+      firstAtt?.payload?.file_url ||
+      firstAtt?.url ||
+      firstAtt?.file_url ||
+      ''
+  ).trim()
+
+  const fileObj =
+    msg?.file && typeof msg.file === 'object'
+      ? msg.file
+      : msg?.document && typeof msg.document === 'object'
+        ? msg.document
+        : null
+  const isFileEvent =
+    eventName.includes('file') ||
+    eventName.includes('document') ||
+    messageType === 'CHAT_FILE'
+  const isImageEvent =
+    eventName.includes('image') ||
+    eventName.includes('photo') ||
+    messageType === 'CHAT_PHOTO'
+  const looksLikeImageUrl = (u) => /\.(png|jpe?g|gif|webp|bmp)(\?|#|$)/i.test(String(u || '').trim())
+
+  const isFileAtt = Boolean(
+    firstAtt &&
+      (attType === 'file' ||
+        attType === 'document' ||
+        attType === 'audio' ||
+        attType === 'video' ||
+        (!attType && attUrl && (isFileEvent || (!isImageEvent && !looksLikeImageUrl(attUrl) && !eventName.includes('sticker') && !eventName.includes('link') && !eventName.includes('location')))))
+  )
+  const isImageAtt = Boolean(
+    firstAtt &&
+      !isFileEvent &&
+      (attType === 'image' ||
+        attType === 'photo' ||
+        attType === 'gif' ||
+        (!attType && attUrl && !isFileAtt && (isImageEvent || looksLikeImageUrl(attUrl))))
+  )
+
+  const fileUrl = String(
+    msg?.file_url ||
+      (typeof msg?.file === 'string' ? msg.file : '') ||
+      fileObj?.file_url ||
+      fileObj?.url ||
+      (typeof msg?.document === 'string' ? msg.document : '') ||
+      (isFileAtt ? attUrl : '') ||
+      ''
+  ).trim()
+
+  const hasExplicitFile = Boolean(fileUrl || fileObj || msg?.file || msg?.document || isFileAtt || isFileEvent)
+
+  let fileName = String(
+    msg?.file_name ||
+      fileObj?.file_name ||
+      fileObj?.name ||
+      (isFileAtt
+        ? firstAtt?.payload?.file_name ||
+          firstAtt?.payload?.name ||
+          firstAtt?.file_name ||
+          firstAtt?.name ||
+          firstAtt?.title
+        : '') ||
+      ''
+  )
+    .trim()
+    .slice(0, 255)
+  if (fileUrl && !fileName) {
+    fileName = extractFileNameFromUrl(fileUrl, 'Tệp đính kèm')
+  }
+
+  const rawFileSize =
+    msg?.file_size ??
+    fileObj?.file_size ??
+    fileObj?.size ??
+    (isFileAtt ? firstAtt?.payload?.size ?? firstAtt?.payload?.file_size ?? firstAtt?.size : 0)
+  const fileSize = Math.max(0, Math.round(Number(rawFileSize) || 0))
+
+  const rawFileType = String(
+    msg?.file_type ||
+      msg?.mime_type ||
+      fileObj?.file_type ||
+      fileObj?.mime_type ||
+      fileObj?.type ||
+      (isFileAtt
+        ? firstAtt?.payload?.mime_type ||
+          firstAtt?.payload?.file_type ||
+          firstAtt?.mime_type ||
+          (attType && attType !== 'file' && attType !== 'document' ? attType : '')
+        : '') ||
+      ''
+  ).trim()
+  const fileType = rawFileType || (hasExplicitFile ? extractFileExtension(fileName, fileUrl) : '')
+
+  const rawPhotoUrl = String(
     msg?.photo_url ||
       (typeof msg?.photo === 'string' ? msg.photo : msg?.photo?.url) ||
       msg?.image_url ||
       (typeof msg?.image === 'string' ? msg.image : msg?.image?.url) ||
-      msg?.attachments?.[0]?.payload?.url ||
-      msg?.attachments?.[0]?.url ||
+      (isImageAtt ? attUrl : '') ||
       ''
   ).trim()
+  const photoUrl = isFileEvent || (fileUrl && rawPhotoUrl === fileUrl) ? '' : rawPhotoUrl
 
   let displayText = rawText
   if (!displayText) {
-    if (photoUrl || msg?.photo || msg?.image || eventName.includes('image') || eventName.includes('photo') || messageType === 'CHAT_PHOTO') {
+    if (hasExplicitFile && !photoUrl) {
+      displayText = fileName ? `[Tệp: ${fileName}]` : '[Tệp đính kèm]'
+    } else if (photoUrl || msg?.photo || msg?.image || isImageEvent) {
       displayText = '[Hình ảnh]'
     } else if (msg?.sticker || eventName.includes('sticker')) {
       displayText = '[Sticker]'
     } else if (msg?.voice || msg?.audio || eventName.includes('voice') || eventName.includes('audio')) {
       displayText = '[Tin nhắn thoại]'
-    } else if (msg?.document || msg?.file || msg?.attachments?.length || eventName.includes('file')) {
-      displayText = '[Tệp đính kèm]'
+    } else if (hasExplicitFile) {
+      displayText = fileName ? `[Tệp: ${fileName}]` : '[Tệp đính kèm]'
     } else if (msg?.location || eventName.includes('location')) {
       displayText = '[Vị trí]'
     }
   }
 
   let sentAtIso = new Date().toISOString()
-  const rawDate = Number(msg?.date ?? item?.date)
+  const rawDate = Number(msg?.date ?? item?.date ?? msg?.timestamp ?? item?.timestamp)
   if (Number.isFinite(rawDate) && rawDate > 1e9) {
     const ms = rawDate < 1e12 ? rawDate * 1000 : rawDate
     const d = new Date(ms)
@@ -105,7 +347,11 @@ export const extractZaloChatFromUpdate = (rawItem) => {
     eventName,
     messageType,
     photoUrl,
-    isBot: Boolean(msg?.from?.is_bot),
+    fileUrl,
+    fileName,
+    fileSize,
+    fileType,
+    isBot: Boolean(msg?.from?.is_bot ?? item?.sender?.is_bot),
     msgId: msg?.message_id || msg?.msg_id || item?.message_id || item?.msg_id || '',
     chatId,
     chatType,
@@ -115,6 +361,52 @@ export const extractZaloChatFromUpdate = (rawItem) => {
     displayText,
     sentAtIso
   }
+}
+
+export const buildZaloInboxRecord = (info, { inboxKey, matched = null, source = '' } = {}) => {
+  const fileUrl = String(info?.fileUrl || '').trim()
+  const fileName = String(info?.fileName || '').trim().slice(0, 255)
+  const fileSize = Math.max(0, Math.round(Number(info?.fileSize) || 0))
+  const fileType = String(info?.fileType || '').trim()
+  const photoUrl = String(info?.photoUrl || '').trim()
+  const alreadyCloudinary = Boolean(fileUrl && isCloudinaryUrl(fileUrl))
+  const fallbackText = fileUrl
+    ? fileName
+      ? `[Tệp: ${fileName}]`
+      : '[Tệp đính kèm]'
+    : '[Hình ảnh]'
+
+  const record = {
+    id: inboxKey,
+    msgId: String(info?.msgId || ''),
+    chatId: String(info?.chatId || '').trim(),
+    chatType: info?.chatType || 'USER',
+    senderName: info?.senderName || 'Người dùng Zalo',
+    displayName: info?.displayName || info?.senderName || 'Người dùng Zalo',
+    text: String(info?.displayText || fallbackText).slice(0, 2000),
+    photoUrl,
+    messageType: String(
+      info?.messageType || (fileUrl ? 'CHAT_FILE' : photoUrl ? 'CHAT_PHOTO' : 'CHAT_TEXT')
+    ),
+    isCommand: Boolean(matched),
+    commandKeyword: matched?.cmd?.keyword || '',
+    timestamp: info?.sentAtIso || new Date().toISOString(),
+    read: false,
+    source
+  }
+
+  if (fileUrl || fileName || record.messageType === 'CHAT_FILE') {
+    record.fileUrl = fileUrl
+    record.zaloFileUrl = alreadyCloudinary ? '' : fileUrl
+    record.cloudinaryUrl = alreadyCloudinary ? fileUrl : ''
+    record.fileName = fileName || 'Tệp đính kèm'
+    record.fileSize = fileSize
+    record.fileType = fileType || extractFileExtension(fileName, fileUrl)
+    record.fileArchived = alreadyCloudinary
+    record.fileArchiveNote = ''
+  }
+
+  return record
 }
 
 export const upsertZaloRecipient = (recipients, info) => {

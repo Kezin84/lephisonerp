@@ -136,8 +136,9 @@
     >
       <div v-if="isDragOver && activeThread" class="zchat-drop-overlay">
         <div class="zchat-drop-card">
-          <div style="font-size: 2rem; margin-bottom: 6px;">🖼️</div>
-          <div>Thả ảnh vào đây để gửi qua Zalo Bot</div>
+          <div style="font-size: 2rem; margin-bottom: 6px;">📎</div>
+          <div>Thả ảnh hoặc tệp đính kèm vào đây để gửi qua Zalo Bot</div>
+          <div class="zchat-drop-sub">Ảnh tự nén • Tệp tối đa 50MB (tự lưu bản sao Cloudinary ≤ 10MB)</div>
         </div>
       </div>
 
@@ -284,8 +285,69 @@
                   />
                 </div>
 
+                <div v-if="hasFileAttachment(msg)" class="zchat-file-card">
+                  <div class="zchat-file-badge" :class="getFileBadgeInfo(msg.fileName, msg.fileUrl, msg.fileType).tone">
+                    {{ getFileBadgeInfo(msg.fileName, msg.fileUrl, msg.fileType).label }}
+                  </div>
+                  <div class="zchat-file-info">
+                    <div class="zchat-file-name" :title="msg.fileName || 'Tệp đính kèm'">
+                      {{ msg.fileName || 'Tệp đính kèm' }}
+                    </div>
+                    <div class="zchat-file-meta">
+                      <span v-if="msg.fileSize > 0">{{ formatFileSize(msg.fileSize) }}</span>
+                      <span v-if="msg.fileSize > 0" class="zchat-file-dot">•</span>
+                      <span>{{ getFileBadgeInfo(msg.fileName, msg.fileUrl, msg.fileType).label }}</span>
+                      <span
+                        v-if="msg.fileArchived"
+                        class="zchat-file-pill is-cloud"
+                        title="Đã lưu bản sao trên Cloudinary để tải lại lâu dài"
+                      >
+                        Cloudinary
+                      </span>
+                      <span
+                        v-else-if="msg.direction === 'out' && !msg.sending && msg.ok !== false && !msg.fileUrl"
+                        class="zchat-file-pill is-direct"
+                        :title="msg.fileArchiveNote || 'Đã gửi trực tiếp qua Zalo, chưa có bản sao Cloudinary'"
+                      >
+                        Chỉ gửi Zalo
+                      </span>
+                      <span
+                        v-else-if="msg.direction === 'out' && !msg.sending && msg.fileUrl"
+                        class="zchat-file-pill is-ext"
+                        title="Gửi bằng đường dẫn công khai"
+                      >
+                        Link tệp
+                      </span>
+                      <span
+                        v-else-if="msg.direction === 'in' && msg.fileUrl"
+                        class="zchat-file-pill is-zalo"
+                        :title="msg.fileArchiveNote || 'Đang dùng link trực tiếp từ Zalo (có thể hết hạn sau một thời gian)'"
+                      >
+                        Link Zalo
+                      </span>
+                    </div>
+                    <div
+                      v-if="!msg.fileArchived && msg.fileArchiveNote && !msg.sending"
+                      class="zchat-file-note"
+                      :title="msg.fileArchiveNote"
+                    >
+                      {{ msg.fileArchiveNote }}
+                    </div>
+                  </div>
+                  <button
+                    v-if="msg.fileUrl && !msg.sending"
+                    type="button"
+                    class="zchat-file-dl-btn"
+                    :disabled="downloadingFileUid === msg.uid"
+                    title="Tải tệp về máy"
+                    @click="downloadChatFile(msg)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  </button>
+                </div>
+
                 <div
-                  v-if="msg.text && (!msg.photoUrl || msg.text !== '[Hình ảnh]')"
+                  v-if="shouldShowMessageText(msg)"
                   class="zchat-bubble-body"
                 >
                   <template v-for="(lineObj, lIdx) in tokenizeMessageLines(msg.text)" :key="lIdx">
@@ -328,7 +390,7 @@
                     Xem ảnh
                   </button>
                   <button
-                    v-if="msg.photoUrl"
+                    v-if="msg.photoUrl && !msg.sending"
                     type="button"
                     class="zchat-reuse-btn"
                     @click="reusePhotoIntoComposer(msg.photoUrl, msg.text)"
@@ -336,8 +398,47 @@
                   >
                     Gửi lại ảnh
                   </button>
+                  <a
+                    v-if="hasFileAttachment(msg) && msg.fileUrl && !msg.sending"
+                    :href="msg.fileUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="zchat-reuse-btn"
+                    title="Mở tệp trong tab mới"
+                  >
+                    Mở file ↗
+                  </a>
                   <button
-                    v-if="msg.text && msg.text !== '[Hình ảnh]'"
+                    v-if="hasFileAttachment(msg) && msg.fileUrl && !msg.sending"
+                    type="button"
+                    class="zchat-reuse-btn"
+                    :disabled="downloadingFileUid === msg.uid"
+                    title="Tải tệp về máy với tên gốc"
+                    @click="downloadChatFile(msg)"
+                  >
+                    {{ downloadingFileUid === msg.uid ? 'Đang tải...' : 'Tải về' }}
+                  </button>
+                  <button
+                    v-if="hasFileAttachment(msg) && msg.direction === 'in' && msg.fileUrl && !msg.fileArchived && canArchiveFileMeta(msg.fileType, msg.fileName, msg.fileSize)"
+                    type="button"
+                    class="zchat-reuse-btn"
+                    :disabled="archivingFileUid === msg.uid"
+                    title="Lưu bản sao lên Cloudinary để tải lại lâu dài"
+                    @click="retryArchiveIncomingFile(msg)"
+                  >
+                    {{ archivingFileUid === msg.uid ? 'Đang lưu...' : 'Lưu Cloudinary' }}
+                  </button>
+                  <button
+                    v-if="hasFileAttachment(msg) && msg.fileUrl && /^https?:\/\//i.test(msg.fileUrl) && !msg.sending"
+                    type="button"
+                    class="zchat-reuse-btn"
+                    title="Gửi lại tệp này"
+                    @click="reuseFileIntoComposer(msg)"
+                  >
+                    Gửi lại file
+                  </button>
+                  <button
+                    v-if="shouldShowMessageText(msg)"
                     type="button"
                     class="zchat-reuse-btn"
                     @click="reuseTextIntoComposer(msg.text)"
@@ -377,6 +478,15 @@
                 data-testid="agent-chat-photo-input"
                 @change="handlePhotoFileSelect"
               />
+              <input
+                ref="docFileInputRef"
+                type="file"
+                :accept="ZALO_FILE_INPUT_ACCEPT"
+                multiple
+                style="display: none;"
+                data-testid="agent-chat-file-input"
+                @change="handleDocFileSelect"
+              />
               <button
                 type="button"
                 class="zchat-attach-btn"
@@ -388,12 +498,31 @@
               </button>
               <button
                 type="button"
+                class="zchat-attach-btn is-file"
+                data-testid="agent-chat-file-btn"
+                title="Chọn tệp đính kèm (PDF, Word, Excel, ZIP, video...) tối đa 50MB gửi qua Zalo & lưu bản sao Cloudinary"
+                @click="triggerDocFilePicker"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                <span>Gửi file</span>
+              </button>
+              <button
+                type="button"
                 class="zchat-attach-btn is-link"
-                :class="{ active: showPhotoUrlBar }"
+                :class="{ active: urlBarMode === 'photo' }"
                 title="Dán link ảnh https:// trực tiếp"
-                @click="showPhotoUrlBar = !showPhotoUrlBar"
+                @click="toggleUrlBar('photo')"
               >
                 <span>Link ảnh</span>
+              </button>
+              <button
+                type="button"
+                class="zchat-attach-btn is-link"
+                :class="{ active: urlBarMode === 'file' }"
+                title="Dán link tệp https:// trực tiếp (tối đa 20MB)"
+                @click="toggleUrlBar('file')"
+              >
+                <span>Link file</span>
               </button>
               <button
                 v-for="v in quickVars"
@@ -408,7 +537,7 @@
             </div>
           </div>
 
-          <div v-if="showPhotoUrlBar" class="zchat-photo-url-bar">
+          <div v-if="urlBarMode === 'photo'" class="zchat-photo-url-bar">
             <input
               v-model.trim="photoUrlInput"
               type="url"
@@ -419,27 +548,75 @@
             <button type="button" class="zchat-photo-url-add" @click="addPhotoByUrl">Thêm ảnh</button>
           </div>
 
-          <div v-if="pendingImages.length > 0" class="zchat-pending-photos">
-            <div v-for="(img, idx) in pendingImages" :key="img.id" class="zchat-pending-item">
-              <img
-                :src="img.previewUrl"
-                :alt="img.name"
-                class="zchat-pending-thumb"
-                @click="openLightbox(img.previewUrl, img.name)"
-              />
-              <div class="zchat-pending-meta">
-                <span class="zchat-pending-name" :title="img.name">{{ img.name }}</span>
-                <span class="zchat-pending-sub">{{ img.remoteUrl ? 'Link HTTPS' : formatFileSize(img.size) }}</span>
+          <div v-else-if="urlBarMode === 'file'" class="zchat-photo-url-bar is-file-bar">
+            <input
+              v-model.trim="fileUrlInput"
+              type="url"
+              class="zchat-photo-url-input"
+              placeholder="Dán link tệp https://... (PDF, DOCX, XLSX, ZIP... tối đa 20MB)"
+              @keydown.enter.prevent="addFileByUrl"
+            />
+            <input
+              v-model.trim="fileUrlNameInput"
+              type="text"
+              class="zchat-photo-url-input zchat-photo-url-name"
+              placeholder="Tên file (tuỳ chọn)"
+              @keydown.enter.prevent="addFileByUrl"
+            />
+            <button type="button" class="zchat-photo-url-add" @click="addFileByUrl">Thêm file</button>
+          </div>
+
+          <div v-if="pendingImages.length > 0 || pendingFiles.length > 0" class="zchat-pending-wrap">
+            <div class="zchat-pending-photos">
+              <div v-for="(img, idx) in pendingImages" :key="img.id" class="zchat-pending-item">
+                <img
+                  :src="img.previewUrl"
+                  :alt="img.name"
+                  class="zchat-pending-thumb"
+                  @click="openLightbox(img.previewUrl, img.name)"
+                />
+                <div class="zchat-pending-meta">
+                  <span class="zchat-pending-name" :title="img.name">{{ img.name }}</span>
+                  <span class="zchat-pending-sub">{{ img.remoteUrl ? 'Link HTTPS' : formatFileSize(img.size) }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="zchat-pending-del"
+                  title="Gỡ ảnh này"
+                  @click="removePendingImage(idx)"
+                >
+                  ✕
+                </button>
               </div>
-              <button
-                type="button"
-                class="zchat-pending-del"
-                title="Gỡ ảnh này"
-                @click="removePendingImage(idx)"
-              >
-                ✕
-              </button>
+
+              <div v-for="(item, idx) in pendingFiles" :key="item.id" class="zchat-pending-item is-file">
+                <div
+                  class="zchat-pending-file-badge"
+                  :class="getFileBadgeInfo(item.name, item.remoteUrl, item.type).tone"
+                >
+                  {{ getFileBadgeInfo(item.name, item.remoteUrl, item.type).label }}
+                </div>
+                <div class="zchat-pending-meta">
+                  <span class="zchat-pending-name" :title="item.name">{{ item.name }}</span>
+                  <span class="zchat-pending-sub">
+                    {{ getPendingFileSubtitle(item) }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="zchat-pending-del"
+                  title="Gỡ tệp này"
+                  @click="removePendingFile(idx)"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
+
+            <label v-if="hasPendingLocalFiles" class="zchat-archive-toggle">
+              <input v-model="saveFilesToCloudinary" type="checkbox" />
+              <span>Lưu thêm bản sao Cloudinary (≤ 10MB, audio/video ≤ 50MB) để tải lại lâu dài</span>
+            </label>
           </div>
 
           <div
@@ -460,11 +637,7 @@
               aria-label="Nhập nội dung tin nhắn gửi qua ZaloBot"
               rows="3"
               class="zchat-textarea"
-              :placeholder="
-                pendingImages.length > 0
-                  ? `Nhập chú thích kèm ${pendingImages.length} ảnh gửi tới ${activeThread.name}... (Ctrl + Enter để gửi)`
-                  : `Nhắn tới ${activeThread.name}... (Ctrl + V để dán ảnh, Ctrl + Enter để gửi)`
-              "
+              :placeholder="composerPlaceholder"
               @paste="handleComposerPaste"
               @keydown.ctrl.enter.prevent="sendChatMessageNow"
             ></textarea>
@@ -473,14 +646,16 @@
                 type="button"
                 class="zchat-send-btn"
                 data-testid="agent-chat-send-btn"
-                :disabled="sendingNow || (!draftText.trim() && pendingImages.length === 0)"
+                :disabled="sendingNow || (!draftText.trim() && pendingImages.length === 0 && pendingFiles.length === 0)"
                 @click="sendChatMessageNow"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                 <span>{{ sendingProgressLabel }}</span>
               </button>
               <span class="zchat-char-count" :class="{ 'is-multi': draftText.length > 1850 }">
-                <template v-if="pendingImages.length > 0">{{ pendingImages.length }} ảnh • </template>{{ draftText.length }} ký tự
+                <template v-if="pendingImages.length > 0">{{ pendingImages.length }} ảnh • </template>
+                <template v-if="pendingFiles.length > 0">{{ pendingFiles.length }} file • </template>
+                {{ draftText.length }} ký tự
                 <template v-if="draftText.length > 1850"> ({{ splitCount }} tin)</template>
               </span>
             </div>
@@ -535,7 +710,9 @@ import {
   saveZaloBotConfig,
   sendZaloBotMessage,
   sendZaloBotPhoto,
+  sendZaloBotFile,
   uploadZaloChatImage,
+  archiveZaloInboxFile,
   renderBotTemplate,
   pollZaloBotCommandsOnce,
   fetchWorkerHeartbeat,
@@ -546,7 +723,14 @@ import {
   markZaloInboxChatRead,
   normalizeZaloChatType,
   splitZaloMessages,
-  isZaloHeaderLine
+  isZaloHeaderLine,
+  isZaloFilePlaceholderText,
+  extractFileExtension,
+  extractFileNameFromUrl,
+  getCloudinaryMaxBytesForFile,
+  ZALO_MAX_FILE_BYTES,
+  ZALO_FILE_INPUT_ACCEPT,
+  ZALO_SUPPORTED_FILE_EXTENSIONS
 } from '../utils/zaloBotService'
 
 const config = ref(getDefaultZaloBotConfig())
@@ -571,12 +755,21 @@ const handleSwitchToLiveDb = () => switchDbModeAndReload()
 const messagesScrollRef = ref(null)
 const composerTextareaRef = ref(null)
 const photoFileInputRef = ref(null)
+const docFileInputRef = ref(null)
 const pendingImages = ref([])
+const pendingFiles = ref([])
+const saveFilesToCloudinary = ref(true)
 const optimisticMessages = ref([])
-const showPhotoUrlBar = ref(false)
+const urlBarMode = ref('')
 const photoUrlInput = ref('')
+const fileUrlInput = ref('')
+const fileUrlNameInput = ref('')
+const downloadingFileUid = ref('')
+const archivingFileUid = ref('')
 const isDragOver = ref(false)
 let dragDepth = 0
+
+const ZALO_SUPPORTED_EXT_SET = new Set(ZALO_SUPPORTED_FILE_EXTENSIONS)
 
 const lightbox = reactive({
   open: false,
@@ -603,10 +796,35 @@ const handleGlobalKeydown = (e) => {
   }
 }
 
+const hasPendingLocalFiles = computed(() =>
+  pendingFiles.value.some((item) => item && !item.remoteUrl && item.file)
+)
+
 const sendingProgressLabel = computed(() => {
   if (sendingStatusText.value) return sendingStatusText.value
   if (sendingNow.value) return 'Đang gửi...'
-  return pendingImages.value.length > 0 ? 'Gửi ảnh' : 'Gửi'
+  const imgCount = pendingImages.value.length
+  const fileCount = pendingFiles.value.length
+  if (imgCount > 0 && fileCount > 0) return 'Gửi đính kèm'
+  if (fileCount > 0) return 'Gửi file'
+  if (imgCount > 0) return 'Gửi ảnh'
+  return 'Gửi'
+})
+
+const composerPlaceholder = computed(() => {
+  const name = activeThread.value?.name || 'Zalo'
+  const imgCount = pendingImages.value.length
+  const fileCount = pendingFiles.value.length
+  if (imgCount > 0 && fileCount > 0) {
+    return `Nhập chú thích kèm ${imgCount} ảnh & ${fileCount} tệp gửi tới ${name}... (Ctrl + Enter để gửi)`
+  }
+  if (fileCount > 0) {
+    return `Nhập chú thích kèm ${fileCount} tệp gửi tới ${name}... (Ctrl + Enter để gửi)`
+  }
+  if (imgCount > 0) {
+    return `Nhập chú thích kèm ${imgCount} ảnh gửi tới ${name}... (Ctrl + Enter để gửi)`
+  }
+  return `Nhắn tới ${name}... (Ctrl + V để dán ảnh/file, Ctrl + Enter để gửi)`
 })
 
 const sendFeedback = reactive({
@@ -706,6 +924,65 @@ const formatOutSourceLabel = (source) => {
   return config.value.botName || 'Bot SONAI SI'
 }
 
+const hasFileAttachment = (msg) =>
+  Boolean(msg && (msg.fileUrl || msg.fileName || msg.messageType === 'CHAT_FILE'))
+
+const shouldShowMessageText = (msg) => {
+  const text = String(msg?.text || '').trim()
+  if (!text) return false
+  if (msg?.photoUrl && text === '[Hình ảnh]') return false
+  if (hasFileAttachment(msg) && isZaloFilePlaceholderText(text, msg?.fileName)) return false
+  return true
+}
+
+const formatThreadPreviewText = (record) => {
+  const text = String(record?.text || '').trim()
+  const hasFile = Boolean(record?.fileUrl || record?.fileName || record?.messageType === 'CHAT_FILE')
+  if (hasFile) {
+    const label = !isZaloFilePlaceholderText(text, record?.fileName)
+      ? text
+      : record?.fileName || 'Tệp đính kèm'
+    return `📎 ${label}`
+  }
+  if (record?.photoUrl) {
+    return text && text !== '[Hình ảnh]' ? `📷 ${text}` : '📷 Hình ảnh'
+  }
+  return text
+}
+
+const getFileBadgeInfo = (fileName = '', fileUrl = '', fileType = '') => {
+  const ext = extractFileExtension(fileName, fileUrl, fileType)
+  const label = (ext || 'FILE').toUpperCase().slice(0, 5)
+  if (ext === 'pdf') return { label, tone: 'is-pdf' }
+  if (['xls', 'xlsx', 'xlsb', 'csv', 'ods'].includes(ext)) return { label, tone: 'is-sheet' }
+  if (['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)) return { label, tone: 'is-doc' }
+  if (['ppt', 'pptx', 'odp'].includes(ext)) return { label, tone: 'is-slide' }
+  if (['zip', 'rar', '7z', 'gz'].includes(ext)) return { label, tone: 'is-zip' }
+  if (['mp3', 'm4a', 'aac', 'wav', 'mp4', 'mov'].includes(ext)) return { label, tone: 'is-media' }
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return { label, tone: 'is-img' }
+  return { label, tone: 'is-generic' }
+}
+
+const canArchiveFileMeta = (fileType = '', fileName = '', fileSize = 0) => {
+  const size = Number(fileSize) || 0
+  if (size <= 0) return true
+  return size <= getCloudinaryMaxBytesForFile(fileType, fileName)
+}
+
+const getPendingFileSubtitle = (item) => {
+  if (!item) return ''
+  if (item.remoteUrl) return 'Link HTTPS'
+  const sizeStr = formatFileSize(item.size)
+  if (!saveFilesToCloudinary.value) {
+    return sizeStr ? `${sizeStr} • Chỉ gửi Zalo` : 'Chỉ gửi Zalo'
+  }
+  if (canArchiveFileMeta(item.type, item.name, item.size)) {
+    return sizeStr ? `${sizeStr} • Zalo + Cloudinary` : 'Zalo + Cloudinary'
+  }
+  const maxMb = Math.round(getCloudinaryMaxBytesForFile(item.type, item.name) / (1024 * 1024))
+  return sizeStr ? `${sizeStr} • Chỉ Zalo (>${maxMb}MB)` : `Chỉ Zalo (>${maxMb}MB)`
+}
+
 const buildUnifiedMessagesForChat = (chatId) => {
   const cleanId = String(chatId || '').trim()
   if (!cleanId) return []
@@ -715,11 +992,22 @@ const buildUnifiedMessagesForChat = (chatId) => {
     if (String(m?.chatId || '').trim() !== cleanId) continue
     list.push({
       uid: `in_${m._fbKey || m.id || m.timestamp}`,
+      id: m.id || m._fbKey || '',
+      _fbKey: m._fbKey || m.id || '',
       direction: 'in',
       chatId: cleanId,
       senderName: m.senderName || m.displayName || 'Người dùng Zalo',
       text: String(m.text || ''),
       photoUrl: String(m.photoUrl || '').trim(),
+      fileUrl: String(m.fileUrl || '').trim(),
+      cloudinaryUrl: String(m.cloudinaryUrl || '').trim(),
+      zaloFileUrl: String(m.zaloFileUrl || '').trim(),
+      fileName: String(m.fileName || '').trim(),
+      fileSize: Number(m.fileSize || 0) || 0,
+      fileType: String(m.fileType || '').trim(),
+      fileArchived: Boolean(m.fileArchived),
+      fileArchiveNote: String(m.fileArchiveNote || '').trim(),
+      messageType: String(m.messageType || ''),
       timestamp: m.timestamp || '',
       read: m.read === true,
       isCommand: Boolean(m.isCommand),
@@ -735,11 +1023,23 @@ const buildUnifiedMessagesForChat = (chatId) => {
     const src = String(l.source || '')
     list.push({
       uid: `out_${l._fbKey || l.id || l.timestamp}`,
+      id: l.id || l._fbKey || '',
+      _fbKey: l._fbKey || l.id || '',
       direction: 'out',
       chatId: cleanId,
       senderName: config.value.botName || 'Bot SONAI SI',
       text: String(l.text || ''),
       photoUrl: String(l.photoUrl || '').trim(),
+      fileUrl: String(l.fileUrl || '').trim(),
+      cloudinaryUrl: String(l.cloudinaryUrl || '').trim(),
+      zaloFileUrl: String(l.zaloFileUrl || '').trim(),
+      fileName: String(l.fileName || '').trim(),
+      fileSize: Number(l.fileSize || 0) || 0,
+      fileType: String(l.fileType || '').trim(),
+      fileArchived: Boolean(l.fileArchived),
+      fileArchiveNote: String(l.fileArchiveNote || '').trim(),
+      fileDelivery: String(l.fileDelivery || '').trim(),
+      messageType: String(l.messageType || ''),
       timestamp: l.timestamp || '',
       source: src,
       ok: l.ok !== false,
@@ -796,11 +1096,7 @@ const allThreads = computed(() => {
       t.lastMessage = {
         direction: 'in',
         senderName: m.senderName || 'Người dùng',
-        text: m.photoUrl
-          ? m.text && m.text !== '[Hình ảnh]'
-            ? `📷 ${m.text}`
-            : '📷 Hình ảnh'
-          : String(m.text || '')
+        text: formatThreadPreviewText(m)
       }
     }
   }
@@ -825,11 +1121,7 @@ const allThreads = computed(() => {
       t.lastMessage = {
         direction: 'out',
         senderName: 'Bot',
-        text: l.photoUrl
-          ? l.text && l.text !== '[Hình ảnh]'
-            ? `📷 ${l.text}`
-            : '📷 Hình ảnh'
-          : String(l.text || '')
+        text: formatThreadPreviewText(l)
       }
     }
   }
@@ -1071,8 +1363,52 @@ const queueImageFiles = (files) => {
   nextTick(() => composerTextareaRef.value?.focus())
 }
 
+const toggleUrlBar = (mode) => {
+  urlBarMode.value = urlBarMode.value === mode ? '' : mode
+}
+
+const isInlinePhotoFile = (file) => {
+  const mime = String(file?.type || '').toLowerCase()
+  return mime.startsWith('image/') && mime !== 'image/svg+xml'
+}
+
+const queueAttachmentFiles = (files) => {
+  const arr = Array.from(files || []).filter(Boolean)
+  if (arr.length === 0) return
+  for (const file of arr) {
+    if (file.size <= 0) {
+      sendFeedback.ok = false
+      sendFeedback.text = `Tệp "${file.name}" đang trống (0 byte) — không thể gửi.`
+      continue
+    }
+    if (file.size > ZALO_MAX_FILE_BYTES) {
+      sendFeedback.ok = false
+      sendFeedback.text = `Tệp "${file.name}" lớn hơn 50MB — Zalo Bot chỉ hỗ trợ gửi trực tiếp tối đa 50MB.`
+      continue
+    }
+    const ext = extractFileExtension(file.name, '', file.type)
+    if (ext && !ZALO_SUPPORTED_EXT_SET.has(ext)) {
+      sendFeedback.ok = false
+      sendFeedback.text = `Lưu ý: định dạng .${ext} không nằm trong danh sách Zalo Bot công bố chính thức — Zalo có thể từ chối khi gửi.`
+    }
+    pendingFiles.value.push({
+      id: `file_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      remoteUrl: '',
+      name: String(file.name || 'Tệp đính kèm').trim().slice(0, 255),
+      size: file.size || 0,
+      type: String(file.type || ext || '').trim()
+    })
+  }
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
 const triggerPhotoPicker = () => {
   photoFileInputRef.value?.click()
+}
+
+const triggerDocFilePicker = () => {
+  docFileInputRef.value?.click()
 }
 
 const handlePhotoFileSelect = (e) => {
@@ -1083,20 +1419,32 @@ const handlePhotoFileSelect = (e) => {
   if (e?.target) e.target.value = ''
 }
 
+const handleDocFileSelect = (e) => {
+  const files = e?.target?.files
+  if (files && files.length > 0) {
+    queueAttachmentFiles(files)
+  }
+  if (e?.target) e.target.value = ''
+}
+
 const handleComposerPaste = (e) => {
   const items = e?.clipboardData?.items
   if (!items) return
   const pastedImages = []
+  const pastedFiles = []
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
-    if (item && item.kind === 'file' && String(item.type || '').startsWith('image/')) {
+    if (item && item.kind === 'file') {
       const f = item.getAsFile()
-      if (f) pastedImages.push(f)
+      if (!f) continue
+      if (isInlinePhotoFile(f)) pastedImages.push(f)
+      else pastedFiles.push(f)
     }
   }
-  if (pastedImages.length > 0) {
+  if (pastedImages.length > 0 || pastedFiles.length > 0) {
     e.preventDefault()
-    queueImageFiles(pastedImages)
+    if (pastedImages.length > 0) queueImageFiles(pastedImages)
+    if (pastedFiles.length > 0) queueAttachmentFiles(pastedFiles)
   }
 }
 
@@ -1120,10 +1468,16 @@ const onDropFiles = (e) => {
   dragDepth = 0
   isDragOver.value = false
   if (!activeThread.value) return
-  const files = e?.dataTransfer?.files
-  if (files && files.length > 0) {
-    queueImageFiles(files)
+  const files = Array.from(e?.dataTransfer?.files || []).filter(Boolean)
+  if (files.length === 0) return
+  const imgs = []
+  const docs = []
+  for (const f of files) {
+    if (isInlinePhotoFile(f)) imgs.push(f)
+    else docs.push(f)
   }
+  if (imgs.length > 0) queueImageFiles(imgs)
+  if (docs.length > 0) queueAttachmentFiles(docs)
 }
 
 const addPhotoByUrl = () => {
@@ -1144,8 +1498,104 @@ const addPhotoByUrl = () => {
     isObjectUrl: false
   })
   photoUrlInput.value = ''
-  showPhotoUrlBar.value = false
+  urlBarMode.value = ''
   nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const addFileByUrl = () => {
+  const url = String(fileUrlInput.value || '').trim()
+  if (!url) return
+  if (!/^https?:\/\//i.test(url)) {
+    sendFeedback.ok = false
+    sendFeedback.text = 'Link tệp phải bắt đầu bằng https:// hoặc http://'
+    return
+  }
+  const name =
+    String(fileUrlNameInput.value || '').trim().slice(0, 255) ||
+    extractFileNameFromUrl(url, 'Tệp đính kèm')
+  const ext = extractFileExtension(name, url)
+  pendingFiles.value.push({
+    id: `furl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    file: null,
+    remoteUrl: url,
+    name,
+    size: 0,
+    type: ext
+  })
+  fileUrlInput.value = ''
+  fileUrlNameInput.value = ''
+  urlBarMode.value = ''
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const reuseFileIntoComposer = (msg) => {
+  const url = String(msg?.cloudinaryUrl || msg?.fileUrl || '').trim()
+  if (!url || !/^https?:\/\//i.test(url)) return
+  const name = String(msg?.fileName || '').trim().slice(0, 255) || extractFileNameFromUrl(url, 'Tệp đính kèm')
+  pendingFiles.value.push({
+    id: `freuse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    file: null,
+    remoteUrl: url,
+    name,
+    size: Number(msg?.fileSize || 0) || 0,
+    type: String(msg?.fileType || extractFileExtension(name, url)).trim()
+  })
+  if (shouldShowMessageText(msg) && !draftText.value.trim()) {
+    draftText.value = msg.text
+  }
+  nextTick(() => composerTextareaRef.value?.focus())
+}
+
+const removePendingFile = (idx) => {
+  pendingFiles.value.splice(idx, 1)
+}
+
+const downloadChatFile = async (msg) => {
+  const url = String(msg?.fileUrl || '').trim()
+  if (!url || downloadingFileUid.value === msg.uid) return
+  const fileName = String(msg?.fileName || '').trim() || extractFileNameFromUrl(url, 'tep-dinh-kem')
+  const knownSize = Number(msg?.fileSize || 0) || 0
+
+  if (knownSize > 15 * 1024 * 1024) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+
+  downloadingFileUid.value = msg.uid
+  try {
+    const res = await fetch(url)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const blob = await res.blob()
+    const objUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = objUrl
+    a.download = fileName
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(objUrl), 4000)
+  } catch {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  } finally {
+    downloadingFileUid.value = ''
+  }
+}
+
+const retryArchiveIncomingFile = async (msg) => {
+  if (!msg || archivingFileUid.value === msg.uid) return
+  archivingFileUid.value = msg.uid
+  try {
+    const res = await archiveZaloInboxFile(msg)
+    if (res && res.ok) {
+      sendFeedback.ok = true
+      sendFeedback.text = `Đã lưu bản sao "${msg.fileName || 'tệp'}" lên Cloudinary.`
+    } else {
+      sendFeedback.ok = false
+      sendFeedback.text = `Chưa thể lưu bản sao Cloudinary: ${res?.reason || 'Lỗi không xác định'}`
+    }
+  } finally {
+    archivingFileUid.value = ''
+  }
 }
 
 const reusePhotoIntoComposer = (photoUrl, caption = '') => {
@@ -1250,22 +1700,29 @@ const manualPollNow = async () => {
 const sendChatMessageNow = async () => {
   const hasText = Boolean(draftText.value.trim())
   const hasPhotos = pendingImages.value.length > 0
-  if (!activeChatId.value || (!hasText && !hasPhotos) || sendingNow.value) return
+  const hasFiles = pendingFiles.value.length > 0
+  const hasAttachments = hasPhotos || hasFiles
+  if (!activeChatId.value || (!hasText && !hasAttachments) || sendingNow.value) return
 
   const targetChatId = activeChatId.value
   const targetName = activeThread.value?.name || targetChatId
   const rawDraft = draftText.value
-  const queue = hasPhotos ? [...pendingImages.value] : []
+  const photoQueue = hasPhotos ? [...pendingImages.value] : []
+  const fileQueue = hasFiles ? [...pendingFiles.value] : []
+  const shouldArchiveFiles = saveFilesToCloudinary.value
 
   // Xóa ô nhập ngay lập tức + đẩy bong bóng tạm (Optimistic UI) tạo cảm giác 0ms như app Zalo
   draftText.value = ''
   clearAllPendingImages(false)
+  pendingFiles.value = []
 
   sendingNow.value = true
   sendingStatusText.value = ''
   sendFeedback.text = ''
 
   const optUids = []
+  let captionSent = false
+  let totalOk = 0
   try {
     const finalText = hasText
       ? await renderBotTemplate(
@@ -1275,10 +1732,10 @@ const sendChatMessageNow = async () => {
         )
       : ''
 
-    if (hasPhotos) {
+    if (hasAttachments) {
       const nowBase = Date.now()
-      const optItems = queue.map((item, idx) => {
-        const uid = `opt_${nowBase}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+      const photoOptItems = photoQueue.map((item, idx) => {
+        const uid = `opt_img_${nowBase}_${idx}_${Math.random().toString(36).slice(2, 6)}`
         optUids.push(uid)
         return reactive({
           uid,
@@ -1297,66 +1754,169 @@ const sendChatMessageNow = async () => {
           _revokeUrl: item.isObjectUrl ? item.previewUrl : ''
         })
       })
-      optimisticMessages.value.push(...optItems)
+
+      const fileOptItems = fileQueue.map((item, idx) => {
+        const uid = `opt_file_${nowBase}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+        optUids.push(uid)
+        const willArchive = Boolean(
+          !item.remoteUrl &&
+            shouldArchiveFiles &&
+            canArchiveFileMeta(item.type, item.name, item.size)
+        )
+        return reactive({
+          uid,
+          direction: 'out',
+          chatId: targetChatId,
+          senderName: config.value.botName || 'Bot SONAI SI',
+          text: !hasPhotos && idx === 0 && finalText ? finalText : `[Tệp: ${item.name}]`,
+          photoUrl: '',
+          fileUrl: item.remoteUrl || '',
+          fileName: item.name,
+          fileSize: item.size || 0,
+          fileType: item.type || '',
+          fileArchived: false,
+          fileArchiveNote: '',
+          messageType: 'CHAT_FILE',
+          timestamp: new Date(nowBase + photoQueue.length + idx).toISOString(),
+          source: 'agent_chat_file',
+          ok: true,
+          sending: true,
+          sendingLabel: item.remoteUrl
+            ? 'Đang gửi file...'
+            : willArchive
+              ? 'Đang gửi Zalo & lưu Cloudinary...'
+              : 'Đang gửi file lên Zalo...',
+          isAgentSource: true,
+          isAutoSystem: false,
+          _revokeUrl: ''
+        })
+      })
+
+      optimisticMessages.value.push(...photoOptItems, ...fileOptItems)
       scrollToBottom()
 
-      // Nén & tải lên Cloudinary SONG SONG tất cả ảnh để tối ưu tốc độ tối đa
-      sendingStatusText.value = queue.length > 1 ? `Nén & tải ${queue.length} ảnh...` : 'Đang nén & tải...'
-      const uploadResults = await Promise.all(
-        queue.map(async (item, idx) => {
-          if (item.remoteUrl) {
-            return { ok: true, url: item.remoteUrl }
-          }
-          try {
-            const uploaded = await uploadZaloChatImage(item.file)
-            optItems[idx].sendingLabel = 'Đang chuyển vào Zalo...'
-            return { ok: true, url: uploaded.url }
-          } catch (err) {
-            optItems[idx].sending = false
-            optItems[idx].ok = false
-            return { ok: false, error: err?.message || 'Lỗi tải ảnh lên Cloudinary' }
-          }
-        })
-      )
-
-      let okCount = 0
+      let photoOkCount = 0
+      let fileOkCount = 0
+      let fileArchivedCount = 0
+      let fileDirectOnlyNote = ''
       let firstError = ''
-      for (let i = 0; i < queue.length; i++) {
-        const up = uploadResults[i]
-        if (!up.ok) {
-          if (!firstError) firstError = up.error
-          continue
-        }
+
+      if (hasPhotos) {
+        // Nén & tải lên Cloudinary SONG SONG tất cả ảnh để tối ưu tốc độ tối đa
         sendingStatusText.value =
-          queue.length > 1 ? `Gửi Zalo ${i + 1}/${queue.length}...` : 'Đang gửi Zalo...'
-        optItems[i].sendingLabel = 'Đang gửi Zalo...'
-        const r = await sendZaloBotPhoto({
-          botToken: config.value.botToken,
-          chatId: targetChatId,
-          photoUrl: up.url,
-          caption: i === 0 ? finalText : '',
-          source: 'agent_chat_photo'
-        })
-        if (r && r.ok) {
-          okCount++
-          removeOptimisticByUids([optItems[i].uid])
-        } else {
-          if (!firstError) firstError = r?.description || 'Lỗi gửi ảnh'
-          removeOptimisticByUids([optItems[i].uid])
+          photoQueue.length > 1 ? `Nén & tải ${photoQueue.length} ảnh...` : 'Đang nén & tải...'
+        const uploadResults = await Promise.all(
+          photoQueue.map(async (item, idx) => {
+            if (item.remoteUrl) {
+              return { ok: true, url: item.remoteUrl }
+            }
+            try {
+              const uploaded = await uploadZaloChatImage(item.file)
+              photoOptItems[idx].sendingLabel = 'Đang chuyển vào Zalo...'
+              return { ok: true, url: uploaded.url }
+            } catch (err) {
+              photoOptItems[idx].sending = false
+              photoOptItems[idx].ok = false
+              return { ok: false, error: err?.message || 'Lỗi tải ảnh lên Cloudinary' }
+            }
+          })
+        )
+
+        for (let i = 0; i < photoQueue.length; i++) {
+          const up = uploadResults[i]
+          if (!up.ok) {
+            if (!firstError) firstError = up.error
+            removeOptimisticByUids([photoOptItems[i].uid])
+            continue
+          }
+          sendingStatusText.value =
+            photoQueue.length > 1 ? `Gửi ảnh ${i + 1}/${photoQueue.length}...` : 'Đang gửi ảnh...'
+          photoOptItems[i].sendingLabel = 'Đang gửi Zalo...'
+          const captionForThis = !captionSent ? finalText : ''
+          const r = await sendZaloBotPhoto({
+            botToken: config.value.botToken,
+            chatId: targetChatId,
+            photoUrl: up.url,
+            caption: captionForThis,
+            source: 'agent_chat_photo'
+          })
+          removeOptimisticByUids([photoOptItems[i].uid])
+          if (r && r.ok) {
+            photoOkCount++
+            totalOk++
+            if (captionForThis) captionSent = true
+          } else if (!firstError) {
+            firstError = r?.description || 'Lỗi gửi ảnh'
+          }
         }
       }
 
-      if (okCount === queue.length) {
+      if (hasFiles) {
+        for (let i = 0; i < fileQueue.length; i++) {
+          const item = fileQueue[i]
+          sendingStatusText.value =
+            fileQueue.length > 1 ? `Gửi file ${i + 1}/${fileQueue.length}...` : 'Đang gửi file...'
+          const captionForThis = !captionSent ? finalText : ''
+          const r = await sendZaloBotFile({
+            botToken: config.value.botToken,
+            chatId: targetChatId,
+            file: item.file || null,
+            fileUrl: item.remoteUrl || '',
+            fileName: item.name,
+            fileSize: item.size || 0,
+            fileType: item.type || '',
+            caption: captionForThis,
+            source: 'agent_chat_file',
+            archiveToCloudinary: shouldArchiveFiles
+          })
+          removeOptimisticByUids([fileOptItems[i].uid])
+          if (r && r.ok) {
+            fileOkCount++
+            totalOk++
+            if (captionForThis) captionSent = true
+            if (r.fileArchived) {
+              fileArchivedCount++
+            } else if (!item.remoteUrl && !fileDirectOnlyNote && r.fileArchiveNote) {
+              fileDirectOnlyNote = r.fileArchiveNote
+            }
+          } else if (!firstError) {
+            firstError = r?.description || 'Lỗi gửi tệp'
+          }
+        }
+      }
+
+      const totalRequested = photoQueue.length + fileQueue.length
+      const summaryParts = []
+      if (photoOkCount > 0) summaryParts.push(`${photoOkCount} ảnh`)
+      if (fileOkCount > 0) summaryParts.push(`${fileOkCount} tệp`)
+      const timeLabel = new Date().toLocaleTimeString('vi-VN')
+
+      let archiveSuffix = ''
+      if (fileOkCount > 0) {
+        const localFileSent = fileQueue.some((f) => !f.remoteUrl)
+        if (fileArchivedCount > 0 && fileArchivedCount === fileOkCount) {
+          archiveSuffix = ' (đã lưu bản sao Cloudinary)'
+        } else if (fileArchivedCount > 0) {
+          archiveSuffix = ` (đã lưu ${fileArchivedCount}/${fileOkCount} bản sao Cloudinary)`
+        } else if (localFileSent && fileDirectOnlyNote) {
+          archiveSuffix = ` (đã gửi trực tiếp Zalo — chưa lưu Cloudinary: ${fileDirectOnlyNote})`
+        }
+      }
+
+      if (totalOk === totalRequested) {
         sendFeedback.ok = true
-        sendFeedback.text = `Đã gửi ${okCount} ảnh tới ${targetName} lúc ${new Date().toLocaleTimeString('vi-VN')}.`
+        sendFeedback.text = `Đã gửi ${summaryParts.join(' & ')} tới ${targetName} lúc ${timeLabel}${archiveSuffix}.`
         scrollToBottom()
-      } else if (okCount > 0) {
+      } else if (totalOk > 0) {
         sendFeedback.ok = false
-        sendFeedback.text = `Đã gửi ${okCount}/${queue.length} ảnh (có ảnh lỗi: ${firstError}).`
+        sendFeedback.text = `Đã gửi ${summaryParts.join(' & ')}/${totalRequested} mục${archiveSuffix} (có mục lỗi: ${firstError}).`
         scrollToBottom()
       } else {
+        if (hasText && !captionSent) {
+          draftText.value = rawDraft
+        }
         sendFeedback.ok = false
-        sendFeedback.text = 'Gửi ảnh thất bại: ' + (firstError || 'Lỗi không xác định')
+        sendFeedback.text = `Gửi đính kèm thất bại: ${firstError || 'Lỗi không xác định'}`
       }
       return
     }
@@ -1401,7 +1961,7 @@ const sendChatMessageNow = async () => {
     }
   } catch (err) {
     removeOptimisticByUids(optUids)
-    if (!hasPhotos && !draftText.value) {
+    if (totalOk === 0 && !captionSent && !draftText.value && hasText) {
       draftText.value = rawDraft
     }
     sendFeedback.ok = false
@@ -1486,6 +2046,7 @@ onUnmounted(() => {
     window.removeEventListener('keydown', handleGlobalKeydown)
   }
   clearAllPendingImages()
+  pendingFiles.value = []
   clearAllOptimisticMessages()
   if (typeof unsubRecipients === 'function') unsubRecipients()
   if (typeof unsubInbox === 'function') unsubInbox()
@@ -2102,7 +2663,10 @@ onUnmounted(() => {
 .zchat-bubble-foot {
   display: flex;
   justify-content: flex-end;
-  opacity: 0.65;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  opacity: 0.72;
   transition: opacity 0.15s;
 }
 .zchat-bubble:hover .zchat-bubble-foot {
@@ -2116,10 +2680,17 @@ onUnmounted(() => {
   font-weight: 700;
   cursor: pointer;
   padding: 0 2px;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
 }
-.zchat-reuse-btn:hover {
+.zchat-reuse-btn:hover:not(:disabled) {
   color: #38bdf8;
   text-decoration: underline;
+}
+.zchat-reuse-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 /* === COMPOSER === */
@@ -2314,6 +2885,12 @@ onUnmounted(() => {
   font-size: 0.96rem;
   text-align: center;
 }
+.zchat-drop-sub {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #bae6fd;
+}
 
 .zchat-mock-banner {
   display: flex;
@@ -2388,6 +2965,14 @@ onUnmounted(() => {
 .zchat-attach-btn:hover {
   background: rgba(16, 185, 129, 0.25);
 }
+.zchat-attach-btn.is-file {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+.zchat-attach-btn.is-file:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
 .zchat-attach-btn.is-link {
   border-color: rgba(148, 163, 184, 0.35);
   background: rgba(148, 163, 184, 0.12);
@@ -2404,9 +2989,10 @@ onUnmounted(() => {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 .zchat-photo-url-input {
-  flex: 1;
+  flex: 1 1 220px;
   min-width: 0;
   padding: 6px 10px;
   border-radius: 8px;
@@ -2415,6 +3001,9 @@ onUnmounted(() => {
   color: #f8fafc;
   font-size: 0.8rem;
   outline: none;
+}
+.zchat-photo-url-name {
+  flex: 0 1 190px;
 }
 .zchat-photo-url-input:focus {
   border-color: #38bdf8;
@@ -2434,6 +3023,11 @@ onUnmounted(() => {
   background: rgba(56, 189, 248, 0.28);
 }
 
+.zchat-pending-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .zchat-pending-photos {
   display: flex;
   flex-wrap: wrap;
@@ -2447,7 +3041,191 @@ onUnmounted(() => {
   border-radius: 10px;
   background: rgba(15, 23, 42, 0.85);
   border: 1px solid rgba(56, 189, 248, 0.35);
-  max-width: 240px;
+  max-width: 260px;
+}
+.zchat-pending-item.is-file {
+  max-width: 290px;
+}
+.zchat-pending-file-badge,
+.zchat-file-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(51, 65, 85, 0.45);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.zchat-pending-file-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  font-size: 0.62rem;
+}
+.zchat-file-badge.is-pdf,
+.zchat-pending-file-badge.is-pdf {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fca5a5;
+}
+.zchat-file-badge.is-sheet,
+.zchat-pending-file-badge.is-sheet {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+.zchat-file-badge.is-doc,
+.zchat-pending-file-badge.is-doc {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+}
+.zchat-file-badge.is-slide,
+.zchat-pending-file-badge.is-slide {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fcd34d;
+}
+.zchat-file-badge.is-zip,
+.zchat-pending-file-badge.is-zip {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: rgba(192, 132, 252, 0.42);
+  color: #d8b4fe;
+}
+.zchat-file-badge.is-media,
+.zchat-pending-file-badge.is-media {
+  background: rgba(236, 72, 153, 0.18);
+  border-color: rgba(244, 114, 182, 0.42);
+  color: #f9a8d4;
+}
+.zchat-file-badge.is-img,
+.zchat-pending-file-badge.is-img {
+  background: rgba(20, 184, 166, 0.18);
+  border-color: rgba(45, 212, 191, 0.42);
+  color: #5eead4;
+}
+
+.zchat-file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  margin: 2px 0 4px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  min-width: min(260px, 100%);
+  max-width: min(440px, 100%);
+}
+.zchat-file-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.zchat-file-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.3;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.zchat-file-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+.zchat-file-dot {
+  opacity: 0.6;
+}
+.zchat-file-pill {
+  font-size: 0.64rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  line-height: 1.35;
+}
+.zchat-file-pill.is-cloud {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #34d399;
+}
+.zchat-file-pill.is-direct {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.4);
+  color: #fbbf24;
+}
+.zchat-file-pill.is-zalo {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #38bdf8;
+}
+.zchat-file-pill.is-ext {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #cbd5e1;
+}
+.zchat-file-note {
+  font-size: 0.68rem;
+  color: #fcd34d;
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zchat-file-dl-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s;
+}
+.zchat-file-dl-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.28);
+  color: #ffffff;
+}
+.zchat-file-dl-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.zchat-archive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+  cursor: pointer;
+  user-select: none;
+  width: fit-content;
+}
+.zchat-archive-toggle input {
+  accent-color: #10b981;
+  cursor: pointer;
 }
 .zchat-pending-thumb {
   width: 44px;
@@ -2609,6 +3387,13 @@ onUnmounted(() => {
   }
   .zchat-composer {
     padding: 8px 10px 10px;
+  }
+  .zchat-file-card {
+    min-width: 0;
+    width: 100%;
+  }
+  .zchat-photo-url-name {
+    flex: 1 1 100%;
   }
 }
 </style>
