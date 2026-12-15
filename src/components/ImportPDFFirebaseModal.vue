@@ -10,6 +10,19 @@
         <div class="upload-section-mini" v-if="scanComplete || scanning">
           <div class="upload-area-mini" @click="triggerFileInput" @dragover.prevent @drop.prevent="handleDrop">
             <p>Kéo thả thêm file PDF vào đây, ấn <strong>Ctrl+V</strong> để Dán, hoặc <strong>Nhấn để chọn file</strong></p>
+            <button
+              type="button"
+              class="btn-paste-pdf is-mini"
+              :disabled="scanning || saving"
+              @click.stop="pastePdfFromClipboard"
+              title="Dán file PDF từ Clipboard (Ctrl + V)"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+              </svg>
+              <span>Dán PDF</span>
+            </button>
           </div>
         </div>
 
@@ -18,6 +31,19 @@
           <div class="upload-area" @click="triggerFileInput" @dragover.prevent @drop.prevent="handleDrop">
             <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#6c757d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
             <p>Kéo thả file PDF vào đây, ấn <strong>Ctrl+V</strong> để Dán, hoặc <strong>Nhấn để chọn file</strong></p>
+            <button
+              type="button"
+              class="btn-paste-pdf"
+              :disabled="scanning || saving"
+              @click.stop="pastePdfFromClipboard"
+              title="Dán file PDF từ Clipboard (Ctrl + V)"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+              </svg>
+              <span>Dán PDF</span>
+            </button>
           </div>
         </div>
         
@@ -272,7 +298,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.js?url'
 import AsyncConfirmModal from './AsyncConfirmModal.vue'
@@ -286,6 +312,13 @@ const emit = defineEmits(['close', 'import-success'])
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getDatabase, ref as dbRef, push, set } from "firebase/database";
 import { callDeepSeek } from '../services/deepseek'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  isPdfFile,
+  readFilesFromClipboardApi,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 import {
   loadCustomerAndPoCatalog,
   fuzzyMatchCustomer,
@@ -506,14 +539,40 @@ const triggerFileInput = () => {
 }
 
 // Bắt sự kiện Paste
-const handlePaste = (e) => {
-  if (e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0) {
-    handleFiles(e.clipboardData.files)
+const handlePaste = async (e) => {
+  if (scanning.value || saving.value || asyncModal.value?.show || showVendorPickerModal.value) {
+    return
   }
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+  e.preventDefault()
+  const normalized = normalizePastedFiles(files, 'License_PDF')
+  await handleFiles(normalized)
+}
+useWindowPaste(handlePaste, { capture: true })
+
+const pastePdfFromClipboard = async () => {
+  if (scanning.value || saving.value) return
+  errorMsg.value = ''
+  const res = await readFilesFromClipboardApi({ accept: '.pdf,application/pdf', prefix: 'License_PDF' })
+  if (!res.supported) {
+    errorMsg.value = 'Trình duyệt không hỗ trợ đọc trực tiếp Clipboard. Vui lòng nhấn Ctrl + V để dán file PDF.'
+    return
+  }
+  if (res.denied) {
+    errorMsg.value = 'Không thể truy cập Clipboard (bị từ chối quyền). Vui lòng nhấn Ctrl + V để dán file PDF.'
+    return
+  }
+  if (res.files.length === 0) {
+    errorMsg.value = res.rejected.length > 0
+      ? 'Chỉ hỗ trợ dán hoặc chọn file định dạng PDF.'
+      : 'Clipboard hiện không có file PDF (hãy nhấn Ctrl + V nếu bạn vừa copy file PDF từ máy tính).'
+    return
+  }
+  await handleFiles(res.files)
 }
 
 onMounted(async () => {
-  window.addEventListener('paste', handlePaste)
   const [catalog, existingLics] = await Promise.all([
     loadCustomerAndPoCatalog(database),
     loadExistingLicensesCatalog(database)
@@ -524,15 +583,11 @@ onMounted(async () => {
   formDatas.value.forEach(f => autoMatchCardCustomer(f))
 })
 
-onUnmounted(() => {
-  window.removeEventListener('paste', handlePaste)
-})
-
 const handleDrop = (e) => handleFiles(e.dataTransfer.files)
 const handleFileUpload = (e) => handleFiles(e.target.files)
 
 const handleFiles = async (filesList) => {
-  const files = Array.from(filesList).filter(f => f.type === 'application/pdf')
+  const files = Array.from(filesList || []).filter(f => isPdfFile(f))
   if (files.length === 0) {
     errorMsg.value = 'Chỉ hỗ trợ dán hoặc chọn file định dạng PDF.'
     return
@@ -1100,11 +1155,49 @@ const saveData = async () => {
 .upload-area-mini {
   border: 1px dashed #cbd5e1;
   border-radius: 8px;
-  padding: 12px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
   text-align: center;
   cursor: pointer;
   background: #f8fafc;
   transition: all 0.2s;
+}
+
+.btn-paste-pdf {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-paste-pdf.is-mini {
+  margin-top: 0;
+  padding: 5px 11px;
+  font-size: 0.8rem;
+}
+
+.btn-paste-pdf:hover:not(:disabled) {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.btn-paste-pdf:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .upload-area-mini:hover {

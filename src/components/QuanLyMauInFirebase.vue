@@ -153,7 +153,12 @@
 
           <!-- Upload Single Logo via Cloudinary -->
           <div class="ribbon-group">
-            <label class="ribbon-btn-sm btn-upload-logo" title="Tải ảnh Logo lên Cloudinary">
+            <label
+              class="ribbon-btn-sm btn-upload-logo"
+              title="Tải ảnh Logo lên Cloudinary (hoặc Ctrl + V để dán ảnh)"
+              @mouseenter="hoveredMauInUpload = 'logo'"
+              @mouseleave="hoveredMauInUpload = null"
+            >
               <input type="file" accept="image/*" style="display: none;" @change="handleUploadLogoToCloudinary" />
               <span v-if="uploadingLogo">Đang tải...</span>
               <span v-else>Upload Logo</span>
@@ -555,7 +560,12 @@
                             draggable="false"
                           />
                           <div class="logo-overlay-tools" @mousedown.stop>
-                            <label class="logo-upload-mini" title="Tải ảnh Logo mới lên Cloudinary">
+                            <label
+                              class="logo-upload-mini"
+                              title="Tải ảnh Logo mới lên Cloudinary (hoặc Ctrl + V để dán ảnh)"
+                              @mouseenter="hoveredMauInUpload = 'logo'"
+                              @mouseleave="hoveredMauInUpload = null"
+                            >
                               <input type="file" accept="image/*" style="display: none;" @change="handleUploadLogoToCloudinary" />
                               <span>{{ uploadingLogo ? 'Đang tải...' : 'Đổi Logo' }}</span>
                             </label>
@@ -872,7 +882,13 @@
             <button class="btn btn-blue" @click="handleCreateBlankTemplate">
               + Mẫu tự thiết kế
             </button>
-            <label class="btn btn-secondary" style="cursor: pointer; margin: 0;">
+            <label
+              class="btn btn-secondary"
+              style="cursor: pointer; margin: 0;"
+              title="Import file Excel .xlsx (hoặc Ctrl + V để dán)"
+              @mouseenter="hoveredMauInUpload = 'import_xlsx'"
+              @mouseleave="hoveredMauInUpload = null"
+            >
               <input type="file" accept=".xlsx" multiple style="display: none;" @change="handleImportExcelFiles" />
               <span>Import file .xlsx</span>
             </label>
@@ -1143,10 +1159,16 @@
                 </div>
                 <div class="logo-upload-controls">
                   <div style="display: flex; gap: 8px; align-items: center;">
-                    <label class="btn btn-amber" style="cursor: pointer; margin: 0;">
+                    <label
+                      class="btn btn-amber"
+                      style="cursor: pointer; margin: 0;"
+                      title="Tải ảnh Logo mới lên Cloudinary (hoặc Ctrl + V để dán ảnh)"
+                      @mouseenter="hoveredMauInUpload = 'logo'"
+                      @mouseleave="hoveredMauInUpload = null"
+                    >
                       <input type="file" accept="image/*" style="display: none;" @change="handleUploadLogoToCloudinary" />
                       <span v-if="uploadingLogo">Đang tải lên Cloudinary...</span>
-                      <span v-else>Tải Logo mới lên (Cloudinary)</span>
+                      <span v-else>Tải Logo mới lên (Cloudinary · Ctrl+V)</span>
                     </label>
                     <button type="button" class="btn btn-blue" @click="setLogoFullWidth">
                       Full Width 100%
@@ -1176,9 +1198,15 @@
               <div class="form-field" style="margin-top: 14px; padding-top: 14px; border-top: 1px dashed rgba(255,255,255,0.1);">
                 <label>Cập nhật lưới từ file Excel (.xlsx) khác:</label>
                 <div>
-                  <label class="btn btn-secondary" style="cursor: pointer; margin: 0;">
+                  <label
+                    class="btn btn-secondary"
+                    style="cursor: pointer; margin: 0;"
+                    title="Chọn file Excel .xlsx để nạp lại cấu trúc (hoặc Ctrl + V để dán)"
+                    @mouseenter="hoveredMauInUpload = 'replace_xlsx'"
+                    @mouseleave="hoveredMauInUpload = null"
+                  >
                     <input type="file" accept=".xlsx" style="display: none;" @change="handleReplaceExcelForCurrentTemplate" />
-                    Chọn file .xlsx để nạp lại cấu trúc
+                    Chọn file .xlsx để nạp lại cấu trúc (Ctrl+V)
                   </label>
                 </div>
               </div>
@@ -1533,6 +1561,13 @@ import {
   type GridCellData,
   type TokenDef
 } from '../utils/printTemplateEngine'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const router = useRouter()
 
@@ -2149,8 +2184,10 @@ function handleGridKeydown(e: KeyboardEvent) {
       return
     }
     if (k === 'v') {
-      e.preventDefault()
-      pasteToSelectedCells()
+      if (clipboardCell.value && !hoveredMauInUpload.value) {
+        e.preventDefault()
+        pasteToSelectedCells()
+      }
       return
     }
     if (k === 's') {
@@ -3608,6 +3645,94 @@ async function handleDeleteTemplate(tpl: PrintTemplateConfig) {
     saving.value = false
   }
 }
+
+const hoveredMauInUpload = ref<'logo' | 'import_xlsx' | 'replace_xlsx' | null>(null)
+
+watch([showTemplateModal, showSettingsModal], () => {
+  hoveredMauInUpload.value = null
+})
+
+function handleMauInPaste(e: ClipboardEvent) {
+  if (showTokenModal.value) return
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  const hover = hoveredMauInUpload.value
+  const inListModal = showTemplateModal.value || !activeTpl.value
+  const inSettingsModal = showSettingsModal.value && Boolean(activeTpl.value)
+  const isEditingTemplate = Boolean(activeTpl.value) && !showTemplateModal.value
+
+  const { matched: imageFiles } = filterFilesByAccept(files, 'image/*')
+  const { matched: xlsxFiles } = filterFilesByAccept(files, '.xlsx')
+
+  if (
+    hover === 'logo' ||
+    (isEditingTemplate && hover !== 'import_xlsx' && hover !== 'replace_xlsx' && imageFiles.length > 0)
+  ) {
+    e.preventDefault()
+    if (!activeTpl.value) {
+      showToast('Vui lòng mở một mẫu in trước khi dán ảnh Logo.')
+      return
+    }
+    if (imageFiles.length === 0) {
+      showToast('Chỉ hỗ trợ dán tệp hình ảnh (PNG, JPG, WebP...) cho Logo.')
+      return
+    }
+    if (uploadingLogo.value) {
+      showToast('Đang tải ảnh Logo lên, vui lòng chờ...')
+      return
+    }
+    const normalized = normalizePastedFiles([imageFiles[0]], 'Logo_mau_in')
+    void handleUploadLogoToCloudinary(createSyntheticFileChangeEvent(normalized))
+    return
+  }
+
+  if (
+    hover === 'replace_xlsx' ||
+    ((inSettingsModal || isEditingTemplate) && hover !== 'import_xlsx' && xlsxFiles.length > 0)
+  ) {
+    e.preventDefault()
+    if (!activeTpl.value) {
+      showToast('Vui lòng mở một mẫu in để nạp lại cấu trúc .xlsx.')
+      return
+    }
+    if (xlsxFiles.length === 0) {
+      showToast('Chỉ hỗ trợ dán file Excel .xlsx để nạp lại cấu trúc.')
+      return
+    }
+    if (loading.value) {
+      showToast('Đang xử lý file, vui lòng chờ...')
+      return
+    }
+    void handleReplaceExcelForCurrentTemplate(createSyntheticFileChangeEvent([xlsxFiles[0]]))
+    return
+  }
+
+  if (hover === 'import_xlsx' || (inListModal && xlsxFiles.length > 0)) {
+    e.preventDefault()
+    if (xlsxFiles.length === 0) {
+      showToast('Chỉ hỗ trợ dán file Excel .xlsx để import mẫu in.')
+      return
+    }
+    if (loading.value) {
+      showToast('Đang xử lý file, vui lòng chờ...')
+      return
+    }
+    void handleImportExcelFiles(createSyntheticFileChangeEvent(xlsxFiles))
+    return
+  }
+
+  e.preventDefault()
+  if (inListModal && imageFiles.length > 0) {
+    showToast('Hãy mở một mẫu in để dán ảnh Logo, hoặc dán file .xlsx để import mẫu mới.')
+  } else if (inListModal) {
+    showToast('Chỉ hỗ trợ dán file Excel .xlsx để import mẫu in.')
+  } else {
+    showToast('Chỉ hỗ trợ dán ảnh Logo hoặc file Excel .xlsx cho mẫu in.')
+  }
+}
+
+useWindowPaste(handleMauInPaste)
 
 onMounted(() => {
   const mainEl = document.querySelector('.main-content') as HTMLElement | null

@@ -2,12 +2,15 @@
   <div class="po-preview-container">
     <div class="header-actions">
       <h2>Danh sách PO đã Import (Firebase)</h2>
-      <div class="upload-btn-wrapper">
-        <button class="btn-primary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-          Import File PO
-        </button>
-        <input type="file" accept=".xlsx, .xls" multiple @change="handleFileUpload" />
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <div class="upload-btn-wrapper" title="Chọn file Excel PO (.xlsx, .xls) hoặc nhấn Ctrl + V để dán">
+          <button class="btn-primary">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+            Import File PO
+          </button>
+          <input type="file" accept=".xlsx, .xls" multiple title="Chọn file Excel PO (.xlsx, .xls) hoặc nhấn Ctrl + V để dán" @change="handleFileUpload" />
+        </div>
+        <span style="font-size: 0.85rem; color: #64748b; white-space: nowrap;">hoặc Ctrl + V</span>
       </div>
     </div>
 
@@ -205,7 +208,7 @@
 
     <div v-else class="empty-state">
       <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="empty-icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><line x1="9" y1="15" x2="15" y2="15"></line></svg>
-      <p>Vui lòng import file Excel mẫu (form_mau) để xem thông tin PO / Đơn hàng được chia thành phần chuẩn.</p>
+      <p>Vui lòng import file Excel mẫu (form_mau) hoặc nhấn <strong>Ctrl + V</strong> để dán file Excel (.xlsx, .xls) và xem thông tin PO / Đơn hàng.</p>
     </div>
   </div>
 </template>
@@ -215,6 +218,12 @@ import { ref } from 'vue'
 import * as XLSX from 'xlsx-js-style'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, push } from 'firebase/database'
+import {
+  extractClipboardFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
@@ -626,6 +635,23 @@ const handleFileUpload = async (event) => {
     event.target.value = null
   }
 }
+
+const handlePoPreviewPaste = async (e) => {
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  e.preventDefault()
+  if (loading.value) return
+  const { matched, rejected } = filterFilesByAccept(files, '.xlsx,.xls')
+  if (matched.length > 0) {
+    await handleFileUpload(createSyntheticFileChangeEvent(matched))
+  }
+  if (rejected.length > 0) {
+    alert('Chỉ hỗ trợ dán file Excel (.xlsx, .xls).')
+  }
+}
+
+useWindowPaste(handlePoPreviewPaste)
 
 const removeRecord = (index) => {
   importedRecords.value.splice(index, 1)

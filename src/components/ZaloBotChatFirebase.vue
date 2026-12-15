@@ -490,7 +490,7 @@
               <button
                 type="button"
                 class="zchat-attach-btn"
-                title="Chọn ảnh từ máy để gửi qua Zalo (hoặc Ctrl+V dán ảnh chụp màn hình)"
+                title="Chọn ảnh từ máy để gửi qua Zalo (hoặc nhấn Ctrl+V ở bất kỳ đâu để dán ảnh)"
                 @click="triggerPhotoPicker"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
@@ -500,7 +500,7 @@
                 type="button"
                 class="zchat-attach-btn is-file"
                 data-testid="agent-chat-file-btn"
-                title="Chọn tệp đính kèm (PDF, Word, Excel, ZIP, video...) tối đa 50MB gửi qua Zalo & lưu bản sao Cloudinary"
+                title="Chọn tệp đính kèm (PDF, Word, Excel, ZIP, video...) tối đa 50MB gửi qua Zalo & lưu bản sao Cloudinary (hoặc nhấn Ctrl+V ở bất kỳ đâu)"
                 @click="triggerDocFilePicker"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
@@ -638,7 +638,6 @@
               rows="3"
               class="zchat-textarea"
               :placeholder="composerPlaceholder"
-              @paste="handleComposerPaste"
               @keydown.ctrl.enter.prevent="sendChatMessageNow"
             ></textarea>
             <div class="zchat-send-col">
@@ -704,6 +703,11 @@
 <script setup>
 import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { isLocalDevHost, isMockDbActive, switchDbModeAndReload } from '../services/systemConfig'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 import {
   getDefaultZaloBotConfig,
   fetchZaloBotConfig,
@@ -1428,18 +1432,16 @@ const handleDocFileSelect = (e) => {
 }
 
 const handleComposerPaste = (e) => {
-  const items = e?.clipboardData?.items
-  if (!items) return
+  if (!activeThread.value || lightbox.open) return
+  const rawFiles = extractClipboardFiles(e)
+  if (rawFiles.length === 0) return
+
+  const normalized = normalizePastedFiles(rawFiles, 'Zalo_paste')
   const pastedImages = []
   const pastedFiles = []
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]
-    if (item && item.kind === 'file') {
-      const f = item.getAsFile()
-      if (!f) continue
-      if (isInlinePhotoFile(f)) pastedImages.push(f)
-      else pastedFiles.push(f)
-    }
+  for (const f of normalized) {
+    if (isInlinePhotoFile(f)) pastedImages.push(f)
+    else pastedFiles.push(f)
   }
   if (pastedImages.length > 0 || pastedFiles.length > 0) {
     e.preventDefault()
@@ -1447,6 +1449,8 @@ const handleComposerPaste = (e) => {
     if (pastedFiles.length > 0) queueAttachmentFiles(pastedFiles)
   }
 }
+
+useWindowPaste(handleComposerPaste)
 
 const onDragEnter = () => {
   if (!activeThread.value) return

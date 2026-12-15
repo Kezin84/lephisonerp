@@ -447,6 +447,7 @@
             type="button"
             class="cf-btn cf-btn-primary cf-hide-mob"
             @click="showAddChoiceModal = true"
+            title="Thêm khách hàng mới hoặc nhấn Ctrl + V để dán trực tiếp file Báo giá / DXMH (Excel, PDF)"
           >
             <i class="ri-add-line"></i>
             <span>Thêm mới</span>
@@ -1604,7 +1605,14 @@
               <i class="ri-arrow-right-s-line cf-choice-arr"></i>
             </button>
 
-            <button type="button" class="cf-choice-card is-emerald" @click="triggerQuoteImportFromChoice">
+            <button
+              type="button"
+              class="cf-choice-card is-emerald"
+              @click="triggerQuoteImportFromChoice"
+              @mouseenter="hoveredCustomerImportType = 'quote'"
+              @mouseleave="hoveredCustomerImportType = null"
+              title="Chọn file Báo giá (.xlsx, .xls, .pdf) hoặc di chuột vào thẻ này rồi nhấn Ctrl + V để dán"
+            >
               <div class="cf-choice-ico is-emerald">
                 <i class="ri-file-text-line"></i>
               </div>
@@ -1615,7 +1623,14 @@
               <i class="ri-arrow-right-s-line cf-choice-arr"></i>
             </button>
 
-            <button type="button" class="cf-choice-card is-amber" @click="triggerDxmhImportFromChoice">
+            <button
+              type="button"
+              class="cf-choice-card is-amber"
+              @click="triggerDxmhImportFromChoice"
+              @mouseenter="hoveredCustomerImportType = 'dxmh'"
+              @mouseleave="hoveredCustomerImportType = null"
+              title="Chọn file Đề xuất mua hàng (.xlsx, .xls) hoặc di chuột vào thẻ này rồi nhấn Ctrl + V để dán"
+            >
               <div class="cf-choice-ico is-amber">
                 <i class="ri-file-excel-2-line"></i>
               </div>
@@ -1626,6 +1641,11 @@
               <i class="ri-arrow-right-s-line cf-choice-arr"></i>
             </button>
           </div>
+
+          <p class="cf-choice-paste-hint">
+            <i class="ri-clipboard-line"></i>
+            <span>Mẹo: Nhấn <kbd>Ctrl + V</kbd> để dán trực tiếp file Excel/PDF (di chuột vào thẻ muốn import)</span>
+          </p>
         </div>
       </div>
     </div>
@@ -3671,6 +3691,15 @@ import {
   normalizeCompanyForDupCheck,
   removeDiacritics
 } from '../utils/customerDuplicateHelper'
+import {
+  extractClipboardFiles,
+  filterFilesByAccept,
+  normalizePastedFiles,
+  createSyntheticFileChangeEvent,
+  isPdfFile,
+  isImageFile,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 import FormattedInput from './FormattedInput.vue'
 
 const _pdfGlobalWorker = pdfjsLib?.GlobalWorkerOptions || pdfjsLib?.default?.GlobalWorkerOptions
@@ -4199,6 +4228,11 @@ const getCustomerAddress = (kh) => {
 const fileInput = ref(null)
 const quoteFileInput = ref(null)
 const showAddChoiceModal = ref(false)
+const hoveredCustomerImportType = ref(null) // 'dxmh' | 'quote' | null
+
+watch(showAddChoiceModal, (isOpen) => {
+  if (!isOpen) hoveredCustomerImportType.value = null
+})
 
 const triggerFileInput = () => {
   if (fileInput.value) fileInput.value.click()
@@ -4214,14 +4248,97 @@ const openAddModalFromChoice = () => {
 }
 
 const triggerQuoteImportFromChoice = () => {
+  hoveredCustomerImportType.value = null
   showAddChoiceModal.value = false
   triggerQuoteFileInput()
 }
 
 const triggerDxmhImportFromChoice = () => {
+  hoveredCustomerImportType.value = null
   showAddChoiceModal.value = false
   triggerFileInput()
 }
+
+const handleCustomerPaste = async (e) => {
+  const hasBlockingModal = Boolean(
+    isModalOpen.value ||
+    isDuplicateModalOpen.value ||
+    isTagModalOpen.value ||
+    isIndustryPickerOpen.value ||
+    showCustomGlassTuner.value ||
+    paymentModal.value?.show ||
+    baogiaDialog.value?.show ||
+    asyncResultModal.value?.show ||
+    (isMobileViewport.value && openCfPickerKey.value)
+  )
+  if ((!showAddChoiceModal.value && hasBlockingModal) || (showAddChoiceModal.value && (baogiaDialog.value?.show || asyncResultModal.value?.show || isModalOpen.value)) || loading.value) {
+    return
+  }
+
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  let target = null
+  if (hoveredCustomerImportType.value === 'dxmh' || hoveredCustomerImportType.value === 'quote') {
+    target = hoveredCustomerImportType.value
+  } else if (files.some((f) => isPdfFile(f))) {
+    target = 'quote'
+  } else {
+    const looksLikeDxmh = files.some((f) => {
+      const norm = removeDiacritics(String(f?.name || '')).toLowerCase()
+      return (
+        norm.includes('dxmh') ||
+        norm.includes('de_xuat') ||
+        norm.includes('de xuat') ||
+        norm.includes('mua_hang') ||
+        norm.includes('mua hang')
+      )
+    })
+    target = looksLikeDxmh ? 'dxmh' : 'quote'
+  }
+
+  const accept = target === 'dxmh' ? '.xlsx,.xls' : '.xlsx,.xls,.pdf'
+  const { matched, rejected } = filterFilesByAccept(files, accept)
+  e.preventDefault()
+
+  if (matched.length === 0) {
+    const hasAnyImage = rejected.some((f) => isImageFile(f))
+    if (target === 'dxmh') {
+      showToast(
+        hasAnyImage
+          ? 'Import DXMH chỉ hỗ trợ file Excel (.xlsx, .xls), không hỗ trợ dán ảnh.'
+          : 'Import DXMH chỉ hỗ trợ file Excel (.xlsx, .xls).',
+        'warning',
+        3800
+      )
+    } else {
+      showToast(
+        hasAnyImage
+          ? 'Trang Khách hàng chỉ hỗ trợ import file Excel (.xlsx, .xls) hoặc PDF (.pdf), không hỗ trợ dán ảnh.'
+          : 'Import Báo giá chỉ hỗ trợ file Excel (.xlsx, .xls) hoặc PDF (.pdf).',
+        'warning',
+        4000
+      )
+    }
+    return
+  }
+
+  showAddChoiceModal.value = false
+  hoveredCustomerImportType.value = null
+  const prefix = target === 'dxmh' ? 'DXMH_paste' : 'BaoGia_KH_paste'
+  const normalized = normalizePastedFiles(matched, prefix)
+  const syntheticEvent = createSyntheticFileChangeEvent(normalized)
+  const skippedNote = rejected.length > 0 ? ` (bỏ qua ${rejected.length} file không đúng định dạng)` : ''
+
+  if (target === 'dxmh') {
+    showToast(`Đã nhận ${normalized.length} file dán → Import Đề xuất mua hàng (DXMH)...${skippedNote}`, 'info', 2600)
+    await handleFileUpload(syntheticEvent)
+  } else {
+    showToast(`Đã nhận ${normalized.length} file dán → Import Báo giá...${skippedNote}`, 'info', 2600)
+    await handleQuoteFileUpload(syntheticEvent)
+  }
+}
+useWindowPaste(handleCustomerPaste)
 
 const cleanExtractedQuoteCompany = (raw) => {
   if (!raw) return ''
@@ -10564,6 +10681,37 @@ button.pl-opt-card.is-sheet-card .pl-opt-title {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.cf-choice-paste-hint {
+  margin: 2px 0 0;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--cf-surface-soft);
+  border: 1px dashed var(--cf-border-strong);
+  color: var(--cf-text-muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.4;
+}
+
+.cf-choice-paste-hint i {
+  font-size: 14px;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.cf-choice-paste-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--cf-border-strong);
+  background: rgba(148, 163, 184, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
 }
 
 .cf-choice-card {

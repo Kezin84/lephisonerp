@@ -56,7 +56,7 @@
           <span>Thư mục mới</span>
         </button>
 
-        <button type="button" class="klt-btn klt-btn-sky" @click="triggerUpload">
+        <button type="button" class="klt-btn klt-btn-sky" title="Tải file lên (hoặc nhấn Ctrl + V để dán trực tiếp vào thư mục hiện tại)" @click="triggerUpload">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <span>Tải file lên</span>
         </button>
@@ -378,8 +378,15 @@
                 Thư mục
                 <span v-if="previewItem.created_time" class="tabular-nums"> • {{ previewItem.created_time }}</span>
               </p>
-              <div v-if="previewItem.Ten_cong_ty || previewItem.Ten_khach_hang" class="klt-item-customer-tag is-lg">
-                {{ [previewItem.Ten_cong_ty, previewItem.Ten_khach_hang].filter(Boolean).join(' - ') }}
+              <div v-if="previewItem.Ten_cong_ty || previewItem.Ten_khach_hang" class="klt-item-customer-tag is-lg is-removable" :title="formatCustomerLabel(previewItem, ' - ')">
+                <span class="klt-tag-text">{{ formatCustomerLabel(previewItem, ' - ') }}</span>
+                <button
+                  type="button"
+                  class="klt-tag-remove-btn"
+                  title="Gỡ nhãn khách hàng"
+                  aria-label="Gỡ nhãn khách hàng"
+                  @click.stop="handleRemoveLabel(previewItem)"
+                >✕</button>
               </div>
             </div>
           </div>
@@ -409,6 +416,14 @@
       <div class="selection-actions">
         <button type="button" class="klt-btn klt-btn-neutral klt-btn-sm" @click="handleBulkCopy" :disabled="selectedItems.length === 0">Copy</button>
         <button type="button" class="klt-btn klt-btn-neutral klt-btn-sm" @click="handleBulkCut" :disabled="selectedItems.length === 0">Cut</button>
+        <button
+          v-if="selectedLabeledCount > 0"
+          type="button"
+          class="klt-btn klt-btn-rose-soft klt-btn-sm"
+          @click="handleBulkRemoveLabel"
+        >
+          Gỡ nhãn ({{ selectedLabeledCount }})
+        </button>
         <button type="button" class="klt-btn klt-btn-rose klt-btn-sm" @click="handleBulkDeleteSelected" :disabled="selectedItems.length === 0">Xóa đã chọn</button>
         <button type="button" class="klt-btn klt-btn-neutral klt-btn-sm" @click="cancelSelectionMode">Hủy</button>
       </div>
@@ -562,7 +577,15 @@
           </div>
         </div>
 
-        <div class="klt-modal-foot">
+        <div class="klt-modal-foot" :class="{ 'has-leading-action': hasCustomerLabel(labelTarget) }">
+          <button
+            v-if="hasCustomerLabel(labelTarget)"
+            type="button"
+            class="klt-btn klt-btn-rose-soft klt-modal-foot-leading"
+            @click="handleRemoveLabelFromModal"
+          >
+            Gỡ nhãn
+          </button>
           <button type="button" class="klt-btn klt-btn-neutral" @click="showLabelModal = false">Hủy</button>
           <button type="button" class="klt-btn klt-btn-emerald" @click="saveLabelData">Lưu nhãn</button>
         </div>
@@ -1002,7 +1025,7 @@
               <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
             <h4 class="klt-drop-title">Chọn file hoặc kéo thả vào đây</h4>
-            <p class="klt-drop-sub">Ảnh sẽ được tự động tối ưu kích thước; bạn có thể dán (Ctrl+V) trực tiếp vào cửa sổ này</p>
+            <p class="klt-drop-sub">Ảnh sẽ được tự động tối ưu kích thước; bạn có thể nhấn Ctrl+V để dán trực tiếp tại đây hoặc ngay ngoài thư mục</p>
             <span class="klt-btn klt-btn-sky klt-btn-sm" style="margin-top: 12px;">Chọn tệp từ thiết bị</span>
           </div>
         </div>
@@ -1082,6 +1105,10 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
           <span>Gắn nhãn khách - cty</span>
         </div>
+        <div v-if="hasCustomerLabel(contextMenu.item)" class="menu-item warning" @click="handleRemoveLabel()">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/><line x1="2" y1="22" x2="22" y2="2"/></svg>
+          <span>Gỡ nhãn khách - cty</span>
+        </div>
         <div class="menu-divider"></div>
         <div class="menu-item danger" @click="handleDelete">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -1117,6 +1144,11 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, remove } from 'firebase/database'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
@@ -1197,14 +1229,14 @@ const showAlert = (message, title = 'Thông báo') => {
   })
 }
 
-const showConfirm = (message, title = 'Xác nhận') => {
+const showConfirm = (message, title = 'Xác nhận', confirmText = 'Đồng ý') => {
   return new Promise((resolve) => {
     customDialog.value = {
       show: true,
       type: 'confirm',
       title,
       message,
-      confirmText: 'Đồng ý',
+      confirmText,
       cancelText: 'Hủy',
       onConfirm: () => {
         customDialog.value.show = false
@@ -1807,6 +1839,8 @@ const isAnyModalOpen = computed(() => (
   customDialog.value.show
 ))
 
+let lastInternalPasteAt = 0
+
 const handleKeydown = (e) => {
   if (isAnyModalOpen.value || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return
 
@@ -1820,6 +1854,9 @@ const handleKeydown = (e) => {
   } else if (e.ctrlKey && e.key === 'x') {
     handleCut()
   } else if (e.ctrlKey && e.key === 'v') {
+    if (clipboard.value.items && clipboard.value.items.length > 0) {
+      lastInternalPasteAt = Date.now()
+    }
     handlePaste()
   } else if (e.key === 'Delete') {
     if (selectionMode.value && selectedItems.value.length > 0) {
@@ -1932,9 +1969,9 @@ const handleTouchEnd = () => {
 }
 
 // Context Menu Methods (Clamped safely inside viewport)
-const clampContextPos = (x, y, isItemMenu = true) => {
+const clampContextPos = (x, y, isItemMenu = true, extraItems = 0) => {
   const menuW = 225
-  const menuH = isItemMenu ? 260 : 140
+  const menuH = (isItemMenu ? 260 : 140) + extraItems * 36
   const maxX = Math.max(12, window.innerWidth - menuW - 12)
   const maxY = Math.max(12, window.innerHeight - menuH - 12)
   return {
@@ -1945,14 +1982,15 @@ const clampContextPos = (x, y, isItemMenu = true) => {
 
 const openItemContextMenu = (event, item) => {
   event?.preventDefault?.()
-  selectedItemId.value = item.id
-  const pos = clampContextPos(event.clientX, event.clientY, true)
+  const realItem = getRealStorageItem(item) || item
+  selectedItemId.value = realItem.id
+  const pos = clampContextPos(event.clientX, event.clientY, true, hasCustomerLabel(realItem) ? 1 : 0)
   contextMenu.value = {
     show: true,
     x: pos.x,
     y: pos.y,
     type: 'item',
-    item
+    item: realItem
   }
 }
 
@@ -2305,8 +2343,113 @@ const handleDelete = async () => {
 }
 
 // Label Actions
+const hasCustomerLabel = (item) => Boolean(
+  item && (
+    String(item.Ten_khach_hang || '').trim() ||
+    String(item.Ten_cong_ty || '').trim() ||
+    String(item.Ma_khach_hang || '').trim() ||
+    String(item.Ma_cong_ty || '').trim()
+  )
+)
+
+const formatCustomerLabel = (item, sep = ' · ') => {
+  if (!item) return ''
+  return [item.Ten_cong_ty, item.Ten_khach_hang]
+    .map(v => String(v || '').trim())
+    .filter(Boolean)
+    .join(sep)
+}
+
+const getRealStorageItem = (itemOrId) => {
+  const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id
+  if (!id) return null
+  return storageData.value.find(i => i.id === id) || null
+}
+
+const findLabeledAncestor = (item, excludeIds = new Set()) => {
+  let currParentId = item?.parents_id
+  const visited = new Set()
+  while (currParentId && !visited.has(currParentId)) {
+    visited.add(currParentId)
+    const parent = storageData.value.find(i => i.id === currParentId)
+    if (!parent) break
+    if (!excludeIds.has(parent.id) && (parent.Ten_cong_ty || parent.Ten_khach_hang)) {
+      return parent
+    }
+    currParentId = parent.parents_id
+  }
+  return null
+}
+
+const selectedLabeledItems = computed(() => (
+  selectedItems.value
+    .map(id => getRealStorageItem(id))
+    .filter(item => hasCustomerLabel(item))
+))
+
+const selectedLabeledCount = computed(() => selectedLabeledItems.value.length)
+
+const applyLabelToItems = async (targetItems, { ma_kh = '', ten_kh = '', ma_ct = '', ten_ct = '' } = {}) => {
+  const isClearing = !ma_kh && !ten_kh && !ma_ct && !ten_ct
+  const affectedMap = new Map()
+
+  for (const target of targetItems) {
+    const realItem = getRealStorageItem(target)
+    if (!realItem) continue
+    affectedMap.set(realItem.id, realItem)
+
+    if (realItem.type === 'folder') {
+      const descendants = getAllDescendants(realItem.id)
+      for (const desc of descendants) {
+        const realDesc = getRealStorageItem(desc.id)
+        if (realDesc && (!isClearing || hasCustomerLabel(realDesc))) {
+          affectedMap.set(realDesc.id, realDesc)
+        }
+      }
+    }
+  }
+
+  const affectedItems = Array.from(affectedMap.values())
+  if (affectedItems.length === 0) return true
+
+  const snapshots = affectedItems.map(item => ({
+    item,
+    Ma_khach_hang: item.Ma_khach_hang || '',
+    Ten_khach_hang: item.Ten_khach_hang || '',
+    Ma_cong_ty: item.Ma_cong_ty || '',
+    Ten_cong_ty: item.Ten_cong_ty || ''
+  }))
+  const prevFilterCustomer = filterCustomer.value
+
+  for (const item of affectedItems) {
+    item.Ma_khach_hang = ma_kh
+    item.Ten_khach_hang = ten_kh
+    item.Ma_cong_ty = ma_ct
+    item.Ten_cong_ty = ten_ct
+  }
+
+  if (filterCustomer.value && !uniqueCompanyCustomers.value.some(c => c.key === filterCustomer.value)) {
+    filterCustomer.value = ''
+  }
+
+  const res = await bulkEdit(affectedItems.map(item => ({ ...item })))
+  if (!res || res.status !== 'success') {
+    for (const snap of snapshots) {
+      snap.item.Ma_khach_hang = snap.Ma_khach_hang
+      snap.item.Ten_khach_hang = snap.Ten_khach_hang
+      snap.item.Ma_cong_ty = snap.Ma_cong_ty
+      snap.item.Ten_cong_ty = snap.Ten_cong_ty
+    }
+    filterCustomer.value = prevFilterCustomer
+    await showAlert('Không thể cập nhật nhãn khách hàng lên Firebase. Vui lòng thử lại.', 'Lỗi')
+    return false
+  }
+
+  return true
+}
+
 const openLabelModal = () => {
-  const item = contextMenu.value.item || storageData.value.find(i => i.id === selectedItemId.value)
+  const item = getRealStorageItem(contextMenu.value.item || selectedItemId.value)
   if (!item) return
 
   closeContextMenu()
@@ -2319,50 +2462,80 @@ const openLabelModal = () => {
 }
 
 const saveLabelData = async () => {
-  if (!labelTarget.value) return
+  const item = getRealStorageItem(labelTarget.value)
+  if (!item) return
 
-  const item = labelTarget.value
   const ma_kh = generatedMaKH.value
   const ma_ct = generatedMaCT.value
   const ten_kh = labelForm.value.ten_khach_hang.trim()
   const ten_ct = labelForm.value.ten_cong_ty.trim()
 
-  item.Ma_khach_hang = ma_kh
-  item.Ten_khach_hang = ten_kh
-  item.Ma_cong_ty = ma_ct
-  item.Ten_cong_ty = ten_ct
-
   showLabelModal.value = false
+  await applyLabelToItems([item], { ma_kh, ten_kh, ma_ct, ten_ct })
+}
 
-  await postData({
-    ...item,
-    Ma_khach_hang: ma_kh,
-    Ten_khach_hang: ten_kh,
-    Ma_cong_ty: ma_ct,
-    Ten_cong_ty: ten_ct,
-    action: 'edit'
-  })
+const confirmAndRemoveLabel = async (targetItem = null, { closeModal = false } = {}) => {
+  const realItem = getRealStorageItem(targetItem || contextMenu.value.item || selectedItemId.value)
+  closeContextMenu()
+  if (!realItem || !hasCustomerLabel(realItem)) return
 
-  if (item.type === 'folder') {
-    const descendants = getAllDescendants(item.id)
-    if (descendants.length > 0) {
-      const itemsToEdit = []
-      for (const desc of descendants) {
-        const realItem = storageData.value.find(i => i.id === desc.id)
-        if (realItem) {
-          realItem.Ma_khach_hang = ma_kh
-          realItem.Ten_khach_hang = ten_kh
-          realItem.Ma_cong_ty = ma_ct
-          realItem.Ten_cong_ty = ten_ct
+  const labelText = formatCustomerLabel(realItem, ' - ') || realItem.Ma_khach_hang || realItem.Ma_cong_ty
+  const labeledDescCount = realItem.type === 'folder'
+    ? getAllDescendants(realItem.id).filter(d => hasCustomerLabel(d)).length
+    : 0
+
+  let message = realItem.type === 'folder' && labeledDescCount > 0
+    ? `Bạn có chắc muốn gỡ nhãn "${labelText}" khỏi thư mục "${realItem.name}" và ${labeledDescCount} mục bên trong?`
+    : `Bạn có chắc muốn gỡ nhãn "${labelText}" khỏi "${realItem.name}"?`
+
+  const ancestor = findLabeledAncestor(realItem)
+  if (ancestor) {
+    const ancestorLabel = formatCustomerLabel(ancestor, ' - ')
+    message += ` Lưu ý: thư mục cha "${ancestor.name}" vẫn đang gắn nhãn "${ancestorLabel}", nên mục này vẫn hiện khi lọc theo nhãn đó.`
+  }
+
+  if (!(await showConfirm(message, 'Gỡ nhãn khách hàng', 'Gỡ nhãn'))) return
+
+  if (closeModal) {
+    showLabelModal.value = false
+  }
+  await applyLabelToItems([realItem], { ma_kh: '', ten_kh: '', ma_ct: '', ten_ct: '' })
+}
+
+const handleRemoveLabel = (targetItem = null) => confirmAndRemoveLabel(targetItem)
+
+const handleRemoveLabelFromModal = () => confirmAndRemoveLabel(labelTarget.value, { closeModal: true })
+
+const handleBulkRemoveLabel = async () => {
+  const targets = selectedLabeledItems.value
+  if (targets.length === 0) return
+
+  const targetIds = new Set(targets.map(t => t.id))
+  const descIds = new Set()
+  for (const t of targets) {
+    if (t.type === 'folder') {
+      for (const d of getAllDescendants(t.id)) {
+        if (!targetIds.has(d.id) && hasCustomerLabel(d)) {
+          descIds.add(d.id)
         }
-        desc.Ma_khach_hang = ma_kh
-        desc.Ten_khach_hang = ten_kh
-        desc.Ma_cong_ty = ma_ct
-        desc.Ten_cong_ty = ten_ct
-        itemsToEdit.push({ ...desc })
       }
-      await bulkEdit(itemsToEdit)
     }
+  }
+
+  let message = descIds.size > 0
+    ? `Bạn có chắc muốn gỡ nhãn khách hàng khỏi ${targets.length} mục đã chọn và ${descIds.size} mục con bên trong?`
+    : `Bạn có chắc muốn gỡ nhãn khách hàng khỏi ${targets.length} mục đã chọn?`
+
+  const excludedIds = new Set([...targetIds, ...descIds])
+  if (targets.some(t => Boolean(findLabeledAncestor(t, excludedIds)))) {
+    message += ' Lưu ý: các mục nằm trong thư mục cha vẫn còn gắn nhãn sẽ vẫn hiện khi lọc theo nhãn của thư mục cha.'
+  }
+
+  if (!(await showConfirm(message, 'Gỡ nhãn hàng loạt', 'Gỡ nhãn'))) return
+
+  const ok = await applyLabelToItems(targets, { ma_kh: '', ten_kh: '', ma_ct: '', ten_ct: '' })
+  if (ok) {
+    cancelSelectionMode()
   }
 }
 
@@ -2937,28 +3110,30 @@ const handleDrop = (event) => {
 }
 
 const handleGlobalPaste = (event) => {
-  if (!showUploadModal.value) return
-  const items = event.clipboardData?.items
-  if (!items) return
-
-  const files = []
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].kind === 'file') {
-      files.push(items[i].getAsFile())
+  if (customDialog.value.show) return
+  const inUploadModal = showUploadModal.value
+  if (!inUploadModal) {
+    if (isAnyModalOpen.value) return
+    if (
+      (clipboard.value.items && clipboard.value.items.length > 0) ||
+      Date.now() - lastInternalPasteAt < 400
+    ) {
+      return
     }
   }
-  if (files.length > 0) {
-    uploadFiles(files)
+
+  const files = extractClipboardFiles(event)
+  if (files.length === 0) return
+
+  event.preventDefault()
+  if (!inUploadModal) {
+    uploadTargetFolderId.value = currentFolderId.value || ''
   }
+  const normalized = normalizePastedFiles(files, 'KhoLuuTru_paste')
+  uploadFiles(normalized)
 }
 
-watch(showUploadModal, (val) => {
-  if (val) {
-    window.addEventListener('paste', handleGlobalPaste)
-  } else {
-    window.removeEventListener('paste', handleGlobalPaste)
-  }
-})
+useWindowPaste(handleGlobalPaste)
 </script>
 
 <style scoped>
@@ -3224,6 +3399,11 @@ watch(showUploadModal, (val) => {
   background: var(--klt-rose-cta);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(239, 68, 68, 0.26);
+}
+.klt-btn-rose-soft {
+  background: var(--klt-rose-bg);
+  border-color: var(--klt-rose-border);
+  color: var(--klt-rose);
 }
 .klt-btn-neutral {
   background: var(--klt-neutral-bg);
@@ -3778,6 +3958,40 @@ watch(showUploadModal, (val) => {
   font-size: 12px;
   padding: 4px 12px;
 }
+.klt-item-customer-tag.is-removable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+}
+.klt-tag-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.klt-tag-remove-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(16, 185, 129, 0.22);
+  color: var(--klt-emerald);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.klt-tag-remove-btn:hover {
+  background: var(--klt-rose-cta);
+  color: #ffffff;
+}
 .item-meta {
   color: var(--klt-ink-muted);
   font-size: 11px;
@@ -4109,6 +4323,13 @@ watch(showUploadModal, (val) => {
   background: var(--klt-sky-bg);
   color: var(--klt-sky);
 }
+.menu-item.warning {
+  color: var(--klt-amber);
+}
+.menu-item.warning:hover {
+  background: var(--klt-amber-bg);
+  color: var(--klt-amber);
+}
 .menu-item.danger {
   color: var(--klt-rose);
 }
@@ -4349,6 +4570,12 @@ watch(showUploadModal, (val) => {
   background: var(--klt-well);
   border-top: 1px solid var(--klt-border);
   flex-shrink: 0;
+}
+.klt-modal-foot.has-leading-action {
+  flex-wrap: wrap;
+}
+.klt-modal-foot-leading {
+  margin-right: auto;
 }
 
 /* Search Customer List */

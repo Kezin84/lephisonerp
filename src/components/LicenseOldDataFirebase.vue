@@ -2134,7 +2134,7 @@
                     class="lic-scan-replace-btn"
                     :disabled="scanningEditFile || saving || deleting"
                     @click="triggerEditModalFileScan"
-                    title="Chọn file PDF hoặc Ảnh License mới để quét thông số & thay thế chứng từ"
+                    title="Chọn file PDF hoặc Ảnh License mới để quét thông số & thay thế chứng từ (hoặc nhấn Ctrl + V để dán)"
                   >
                     <span v-if="scanningEditFile" class="spinner-small"></span>
                     <svg v-else width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -2143,6 +2143,19 @@
                       <line x1="12" y1="3" x2="12" y2="15"/>
                     </svg>
                     <span>{{ scanningEditFile ? 'Đang quét file...' : (selectedCard.LINK_FILE ? 'Quét / Đổi file' : 'Quét tải file') }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="lic-scan-replace-btn is-paste-btn"
+                    :disabled="scanningEditFile || saving || deleting"
+                    @click="pasteFileToEditModal"
+                    title="Dán file PDF hoặc Ảnh từ Clipboard (Ctrl + V)"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                    </svg>
+                    <span>Dán</span>
                   </button>
                   <a
                     v-if="getActiveDocForItem(selectedCard)?.url"
@@ -2171,21 +2184,37 @@
                 <div v-else class="lic-preview-empty">
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                   <strong>Chưa có File Chứng Từ</strong>
-                  <span>Liên kết với PO đã có chứng từ hoặc tải lên file License để xem trước</span>
-                  <button
-                    type="button"
-                    class="lic-scan-replace-btn is-empty-cta"
-                    :disabled="scanningEditFile || saving || deleting"
-                    @click="triggerEditModalFileScan"
-                  >
-                    <span v-if="scanningEditFile" class="spinner-small"></span>
-                    <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                      <polyline points="17 8 12 3 7 8"/>
-                      <line x1="12" y1="3" x2="12" y2="15"/>
-                    </svg>
-                    <span>{{ scanningEditFile ? 'Đang quét & tải file...' : 'Quét / Đổi file License' }}</span>
-                  </button>
+                  <span>Liên kết với PO đã có chứng từ, tải lên hoặc nhấn <kbd>Ctrl + V</kbd> để dán file License</span>
+                  <div class="lic-empty-cta-row">
+                    <button
+                      type="button"
+                      class="lic-scan-replace-btn is-empty-cta"
+                      :disabled="scanningEditFile || saving || deleting"
+                      @click="triggerEditModalFileScan"
+                      title="Chọn file PDF hoặc Ảnh License (hoặc nhấn Ctrl + V để dán)"
+                    >
+                      <span v-if="scanningEditFile" class="spinner-small"></span>
+                      <svg v-else width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17 8 12 3 7 8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                      </svg>
+                      <span>{{ scanningEditFile ? 'Đang quét & tải file...' : 'Quét / Đổi file License' }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="lic-scan-replace-btn is-empty-cta is-paste-btn"
+                      :disabled="scanningEditFile || saving || deleting"
+                      @click="pasteFileToEditModal"
+                      title="Dán file PDF hoặc Ảnh từ Clipboard (Ctrl + V)"
+                    >
+                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                      </svg>
+                      <span>Dán (Ctrl+V)</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3165,6 +3194,14 @@ import LicenseVendorPickerModal from './LicenseVendorPickerModal.vue'
 import LicenseDatePickerInput from './LicenseDatePickerInput.vue'
 import { callDeepSeek } from '../services/deepseek'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
+import {
+  extractClipboardFiles,
+  filterFilesByAccept,
+  normalizePastedFiles,
+  createSyntheticFileChangeEvent,
+  readFilesFromClipboardApi,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 // === THEME SYNC (Synced globally across all pages via useAppTheme) ===
 const { uiTheme, setUiTheme } = useBinaryAppTheme()
@@ -3910,6 +3947,63 @@ const onEditModalFileSelected = async (e) => {
     scanningEditFile.value = false
     if (e.target) e.target.value = ''
   }
+}
+
+const showEditPasteNotice = (msg, title = 'Không thể dán chứng từ') => {
+  editErrorMsg.value = msg
+  asyncModal.value = { show: true, type: 'error', title, msg }
+}
+
+const handleEditModalPaste = async (e) => {
+  if (
+    !selectedCard.value ||
+    showImportModal.value ||
+    showPdfModal.value ||
+    showVendorPickerModal.value ||
+    asyncModal.value?.show ||
+    showAIChat.value ||
+    scanningEditFile.value ||
+    saving.value ||
+    deleting.value
+  ) {
+    return
+  }
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  const { matched } = filterFilesByAccept(files, '.pdf,image/*')
+  e.preventDefault()
+  if (matched.length === 0) {
+    showEditPasteNotice('Chỉ hỗ trợ dán file PDF hoặc Ảnh (.png, .jpg, .webp) cho chứng từ License.')
+    return
+  }
+
+  const normalized = normalizePastedFiles([matched[0]], 'License_paste')
+  await onEditModalFileSelected(createSyntheticFileChangeEvent(normalized))
+}
+useWindowPaste(handleEditModalPaste)
+
+const pasteFileToEditModal = async () => {
+  if (!selectedCard.value || scanningEditFile.value || saving.value || deleting.value) return
+  editErrorMsg.value = ''
+  const res = await readFilesFromClipboardApi({ accept: '.pdf,image/*', prefix: 'License_paste' })
+  if (!res.supported) {
+    showEditPasteNotice('Trình duyệt không hỗ trợ đọc trực tiếp Clipboard. Vui lòng nhấn Ctrl + V để dán file.')
+    return
+  }
+  if (res.denied) {
+    showEditPasteNotice('Không thể truy cập Clipboard (bị từ chối quyền). Vui lòng nhấn Ctrl + V để dán file.')
+    return
+  }
+  if (res.files.length === 0) {
+    showEditPasteNotice(
+      res.rejected.length > 0
+        ? 'Chỉ hỗ trợ dán file PDF hoặc Ảnh (.png, .jpg, .webp) cho chứng từ License.'
+        : 'Clipboard hiện không có ảnh hoặc file PDF (nếu vừa copy file từ máy tính, hãy nhấn Ctrl + V).'
+    )
+    return
+  }
+  await onEditModalFileSelected(createSyntheticFileChangeEvent([res.files[0]]))
 }
 
 const detectDocKind = (url, name) => {
@@ -8324,6 +8418,43 @@ onUnmounted(() => {
   box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.45);
 }
 
+.lic-scan-replace-btn.is-paste-btn {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.3) 100%);
+  color: #fde68a;
+  box-shadow: none;
+}
+
+.lic-scan-replace-btn.is-paste-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fbbf24;
+  color: #ffffff;
+}
+
+.lic-empty-cta-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.lic-empty-cta-row .lic-scan-replace-btn.is-empty-cta {
+  margin-top: 0;
+}
+
+.lic-preview-empty kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(148, 163, 184, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+}
+
 .lic-modal-overlay.theme-light-blue .lic-scan-replace-btn {
   background: #ecfdf5;
   border-color: #34d399;
@@ -8334,6 +8465,19 @@ onUnmounted(() => {
 .lic-modal-overlay.theme-light-blue .lic-scan-replace-btn.is-empty-cta {
   background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
   border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.lic-modal-overlay.theme-light-blue .lic-scan-replace-btn.is-paste-btn {
+  background: #fffbeb;
+  border-color: #fbbf24;
+  color: #b45309;
+  box-shadow: none;
+}
+
+.lic-modal-overlay.theme-light-blue .lic-scan-replace-btn.is-paste-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #f59e0b;
   color: #ffffff;
 }
 

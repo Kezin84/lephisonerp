@@ -217,7 +217,7 @@
 
               <!-- Đổi ảnh nền tùy chọn -->
               <div class="bg-ct-wallpaper-section">
-                <div class="bg-ct-sec-label">Ảnh nền (Wallpaper)</div>
+                <div class="bg-ct-sec-label">Ảnh nền (Wallpaper) · Ctrl+V dán ảnh</div>
                 <div class="bg-ct-wp-actions">
                   <button
                     type="button"
@@ -230,6 +230,7 @@
                   <button
                     type="button"
                     class="bg-ct-wp-btn"
+                    title="Chọn ảnh từ máy hoặc nhấn Ctrl+V dán ảnh nền"
                     @click="triggerCustomWallpaperUpload"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
@@ -3279,7 +3280,6 @@
         :class="{ 'is-drag-over': isStudioDragOver }"
         role="dialog"
         aria-modal="true"
-        @paste="handlePasteImage"
         @dragenter.prevent="onStudioDragEnter"
         @dragover.prevent="onStudioDragOver"
         @dragleave="onStudioDragLeave"
@@ -3314,7 +3314,7 @@
               </div>
               <p class="bg-modal-sub">
                 <span v-if="isEditing && formData.created_time" class="bg-tabular">Tạo lúc: {{ formData.created_time }}</span>
-                <span v-else>Bàn soạn thảo 3 cột · Chọn khách hàng nhanh, kéo-thả tệp thông minh &amp; Ctrl+V dán ảnh</span>
+                <span v-else>Bàn soạn thảo 3 cột · Chọn khách hàng nhanh, kéo-thả tệp thông minh &amp; Ctrl+V dán ảnh / tệp</span>
               </p>
             </div>
           </div>
@@ -4019,7 +4019,9 @@
                       :class="{ 'has-items': formImgCount > 0 }"
                       :disabled="!!isUploadingFiles"
                       @click="triggerUploadInput('img')"
-                      title="Tải ảnh minh hoạ lên từ máy"
+                      @mouseenter="hoveredStudioUploadKind = 'img'"
+                      @mouseleave="hoveredStudioUploadKind = hoveredStudioUploadKind === 'img' ? null : hoveredStudioUploadKind"
+                      title="Tải ảnh minh hoạ lên từ máy (hoặc Ctrl+V dán ảnh)"
                     >
                       <span class="bg-studio-up-ic" aria-hidden="true">
                         <span v-if="isUploadingFiles === 'img'" class="bg-spin-dot"></span>
@@ -4036,7 +4038,9 @@
                         :class="{ 'has-items': formBgCount > 0 }"
                         :disabled="!!isUploadingFiles"
                         @click="triggerUploadInput('bg')"
-                        title="Tải file Báo Giá lên (tự động quét Khách hàng)"
+                        @mouseenter="hoveredStudioUploadKind = 'bg'"
+                        @mouseleave="hoveredStudioUploadKind = hoveredStudioUploadKind === 'bg' ? null : hoveredStudioUploadKind"
+                        title="Tải file Báo Giá lên — tự động quét KH (hoặc di chuột & nhấn Ctrl+V)"
                       >
                         <span class="bg-studio-up-ic" aria-hidden="true">
                           <span v-if="isUploadingFiles === 'bg'" class="bg-spin-dot"></span>
@@ -4052,7 +4056,9 @@
                         :class="{ 'has-items': formMhCount > 0 }"
                         :disabled="!!isUploadingFiles"
                         @click="triggerUploadInput('mh')"
-                        title="Tải file DXMH / Khác lên (tự động quét Khách hàng)"
+                        @mouseenter="hoveredStudioUploadKind = 'mh'"
+                        @mouseleave="hoveredStudioUploadKind = hoveredStudioUploadKind === 'mh' ? null : hoveredStudioUploadKind"
+                        title="Tải file DXMH / Khác lên — tự động quét KH (hoặc di chuột & nhấn Ctrl+V)"
                       >
                         <span class="bg-studio-up-ic" aria-hidden="true">
                           <span v-if="isUploadingFiles === 'mh'" class="bg-spin-dot"></span>
@@ -4070,7 +4076,7 @@
                       <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
                     </div>
                     <div class="bg-studio-empty-title">Chưa có ảnh hoặc file đính kèm</div>
-                    <div class="bg-studio-empty-sub">Bấm các nút tải lên ở trên, kéo-thả Ảnh / Báo giá / DXMH vào đây hoặc nhấn <strong>Ctrl+V</strong> dán ảnh</div>
+                    <div class="bg-studio-empty-sub">Bấm các nút tải lên ở trên, kéo-thả Ảnh / Báo giá / DXMH vào đây hoặc nhấn <strong>Ctrl+V</strong> dán ảnh / tệp</div>
                   </div>
 
                   <div v-else class="bg-studio-files-vault">
@@ -5631,7 +5637,7 @@
                 readonly
                 class="bg-input"
                 placeholder="Chạm giữ vào đây rồi chọn Dán (Paste)..."
-                @paste="onCusSmartImportPaste"
+                @paste.stop="onCusSmartImportPaste"
               />
             </div>
           </div>
@@ -7181,7 +7187,7 @@
 </template>
 <script setup>
 defineOptions({ name: 'Report' })
-import { ref, computed, watch, onMounted, onUnmounted, onActivated, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as XLSX from 'xlsx-js-style'
 import { downloadCardFilesAsZip } from '../../utils/cardZipHelper'
@@ -7197,6 +7203,14 @@ import {
   parseTaxStandardFromFile,
   analyzeCustomerOrTaxFileWithAI
 } from '../../utils/universalDocumentReader'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  isImageFile,
+  useWindowPaste
+} from '../../utils/clipboardFileHelper'
 
 import CustomSelect from '../CustomSelect.vue'
 import ReportGuideTutorial from './ReportGuideTutorial.vue'
@@ -11138,6 +11152,7 @@ const inlineFileQuery = ref('');
 
 const isStudioDragOver = ref(false);
 let studioDragDepth = 0;
+const hoveredStudioUploadKind = ref(null);
 
 const REPORT_ADD_DRAFT_KEY = 'sonai_report_add_draft_v7';
 const REPORT_RECENT_CUS_KEY = 'sonai_report_recent_cus_v7';
@@ -11496,6 +11511,7 @@ watch(isModalOpen, (open) => {
     inlineFileQuery.value = '';
     isStudioDragOver.value = false;
     studioDragDepth = 0;
+    hoveredStudioUploadKind.value = null;
   } else {
     isStudioNoteModalOpen.value = false;
     isStudioReminderModalOpen.value = false;
@@ -11509,6 +11525,7 @@ watch(isModalOpen, (open) => {
     inlineFileQuery.value = '';
     isStudioDragOver.value = false;
     studioDragDepth = 0;
+    hoveredStudioUploadKind.value = null;
     isNotePanelOpen.value = Boolean(formData.value.ghi_chu && String(formData.value.ghi_chu).trim());
     isReminderPanelOpen.value = Boolean(
       formData.value.reminder_time ||
@@ -12637,11 +12654,9 @@ const onStudioDragLeave = () => {
   }
 };
 
-const onStudioSmartDrop = async (e) => {
-  studioDragDepth = 0;
-  isStudioDragOver.value = false;
-  const droppedFiles = Array.from(e.dataTransfer?.files || []);
-  if (droppedFiles.length === 0) return;
+const uploadStudioFiles = async (rawFiles, forcedKind = null, source = 'drop') => {
+  const fileList = Array.from(rawFiles || []).filter(Boolean);
+  if (fileList.length === 0) return;
 
   if (isUploadingFiles.value) {
     showToast('Đang tải tệp trước đó, vui lòng đợi giây lát...', 'warning');
@@ -12652,9 +12667,12 @@ const onStudioSmartDrop = async (e) => {
   const bgFiles = [];
   const mhFiles = [];
 
-  droppedFiles.forEach((file) => {
-    const ext = extractCleanExt(file.name || '');
-    if ((file.type && file.type.startsWith('image/')) || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) {
+  fileList.forEach((file) => {
+    if (forcedKind === 'bg') {
+      bgFiles.push(file);
+    } else if (forcedKind === 'mh') {
+      mhFiles.push(file);
+    } else if (isImageFile(file)) {
       imgFiles.push(file);
     } else {
       const targetField = classifyDroppedExcelField(file.name);
@@ -12733,18 +12751,34 @@ const onStudioSmartDrop = async (e) => {
     if (okMh) summary.push(`${okMh} DXMH/Khác`);
     if (summary.length > 0) {
       if (!scannedCusSummary) {
-        showToast(`Đã tải & tự phân loại: ${summary.join(' · ')}`, 'success', 3200);
+        const prefixText = source === 'paste' ? 'Đã dán & tải lên' : 'Đã tải & tự phân loại';
+        showToast(`${prefixText}: ${summary.join(' · ')}`, 'success', 3200);
       }
       openUploadFileNamePrompt(newlyUploadedForPrompt, scannedCusSummary);
     } else {
-      showToast('Không thể tải tệp kéo-thả lên, vui lòng kiểm tra định dạng tệp', 'warning');
+      showToast(
+        source === 'paste'
+          ? 'Không thể tải tệp dán lên, vui lòng kiểm tra định dạng tệp'
+          : 'Không thể tải tệp kéo-thả lên, vui lòng kiểm tra định dạng tệp',
+        'warning'
+      );
     }
   } catch (err) {
-    console.error('Smart Drop Upload Error:', err);
-    showToast('Lỗi mạng khi tải tệp kéo-thả lên', 'error');
+    console.error(source === 'paste' ? 'Studio Paste Upload Error:' : 'Smart Drop Upload Error:', err);
+    showToast(
+      source === 'paste' ? 'Lỗi mạng khi tải tệp dán lên' : 'Lỗi mạng khi tải tệp kéo-thả lên',
+      'error'
+    );
   } finally {
     isUploadingFiles.value = false;
   }
+};
+
+const onStudioSmartDrop = async (e) => {
+  studioDragDepth = 0;
+  isStudioDragOver.value = false;
+  const droppedFiles = Array.from(e.dataTransfer?.files || []);
+  await uploadStudioFiles(droppedFiles, null, 'drop');
 };
 
 const swapExcelAttachmentCategory = async (fromField, index) => {
@@ -14137,20 +14171,7 @@ const onCusSmartImportPaste = (e) => {
   if (targetEl && targetEl.classList?.contains('cus-smart-name-input')) {
     return
   }
-  const items = e.clipboardData?.items
-  const pastedFiles = []
-  if (items) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file') {
-        const blob = it.getAsFile()
-        if (blob) pastedFiles.push(blob)
-      }
-    }
-  }
-  if (!pastedFiles.length && e.clipboardData?.files?.length) {
-    pastedFiles.push(...Array.from(e.clipboardData.files))
-  }
+  const pastedFiles = extractClipboardFiles(e)
   if (!pastedFiles.length) return
   e.preventDefault()
   cusSmartImportModal.value.showMobPasteBox = false
@@ -14664,56 +14685,75 @@ const getCustomerBadgeInfo = (report) => {
   };
 };
 
-const handlePasteImage = async (e) => {
+const handleStudioPaste = async (e) => {
+  if (!isModalOpen.value) return;
   if (
     cusSmartImportModal.value.show ||
     isCusTaxModalOpen.value ||
     cusAiFallbackModal.value.show ||
-    isCustomerModalOpen.value
+    cusImportScanning.value.active ||
+    isCustomerModalOpen.value ||
+    isCustomerSelectModalOpen.value ||
+    isFileSelectModalOpen.value ||
+    isTagModalOpen.value ||
+    isPipelineModalOpen.value ||
+    isUploadFileNameModalOpen.value ||
+    isStudioNoteModalOpen.value ||
+    isStudioReminderModalOpen.value ||
+    isVoiceModalOpen.value ||
+    showStorageModal.value ||
+    Boolean(selectedImage.value) ||
+    baogiaDialog.value.open ||
+    showReportGuideModal.value ||
+    Boolean(plFilterModalKey.value)
   ) {
     return;
   }
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  const files = [];
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].type.indexOf('image') !== -1) {
-      files.push(items[i].getAsFile());
-    }
-  }
-  if (files.length === 0) return;
-  
+
+  const rawFiles = extractClipboardFiles(e);
+  if (rawFiles.length === 0) return;
+
   e.preventDefault();
-  
-  isUploadingFiles.value = 'img';
-  try {
-    for (const file of files) {
-      if (!file) continue;
-      const fd = new FormData();
-      fd.append('key', 'b202a4bdc79bf1dc72f6f6ded6b74501');
-      fd.append('image', file);
-      const res = await firebaseFetch('https://api.imgbb.com/1/upload', { method: 'POST', body: fd }).then(r => r.json());
-      
-      if (res.success) {
-        const nowP = new Date();
-        const padP = (n) => String(n).padStart(2, '0');
-        const pastedName = file.name && file.name !== 'image.png'
-          ? file.name
-          : `Screenshot_${padP(nowP.getHours())}${padP(nowP.getMinutes())}${padP(nowP.getSeconds())}.png`;
-        formData.value.img_save = formData.value.img_save ? formData.value.img_save + '\n' + res.data.url : res.data.url;
-        formData.value.ten_file_img = formData.value.ten_file_img ? formData.value.ten_file_img + '\n' + pastedName : pastedName;
-        showToast('Đã tải ảnh dán lên thành công', 'success');
-      } else {
-        alert('Lỗi tải ảnh: ' + (res.error?.message || 'Không rõ'));
-      }
-    }
-  } catch (err) {
-    console.error(err);
-    alert('Lỗi khi tải ảnh dán!');
-  } finally {
-    isUploadingFiles.value = false;
+  if (isUploadingFiles.value) {
+    showToast('Đang tải tệp trước đó, vui lòng đợi giây lát...', 'warning');
+    return;
   }
-}
+
+  const hasOnlyImages = rawFiles.every((f) => isImageFile(f));
+  const normalized = normalizePastedFiles(rawFiles, hasOnlyImages ? 'Screenshot' : 'BaoCao_paste');
+  const forcedKind = hoveredStudioUploadKind.value;
+  hoveredStudioUploadKind.value = null;
+  await uploadStudioFiles(normalized, forcedKind, 'paste');
+};
+
+const handleWallpaperPaste = (e) => {
+  if (
+    uiTheme.value !== 'custom' ||
+    !showCustomGlassTuner.value ||
+    isModalOpen.value ||
+    cusSmartImportModal.value.show ||
+    isCusTaxModalOpen.value ||
+    cusAiFallbackModal.value.show ||
+    cusImportScanning.value.active ||
+    isCustomerModalOpen.value ||
+    isCustomerSelectModalOpen.value ||
+    baogiaDialog.value.open ||
+    Boolean(selectedImage.value) ||
+    showReportGuideModal.value
+  ) {
+    return;
+  }
+
+  const rawFiles = extractClipboardFiles(e);
+  if (rawFiles.length === 0) return;
+
+  const { matched } = filterFilesByAccept(rawFiles, 'image/*');
+  if (matched.length === 0) return;
+
+  e.preventDefault();
+  const [file] = normalizePastedFiles([matched[0]], 'Wallpaper');
+  onCustomWallpaperFileChange(createSyntheticFileChangeEvent([file]));
+};
 
 const handleImgUpload = async (e) => {
   const files = e.target.files
@@ -17446,6 +17486,14 @@ watch(
   }
 )
 
+useWindowPaste(onCusSmartImportPaste)
+useWindowPaste(handleStudioPaste)
+useWindowPaste(handleWallpaperPaste)
+
+onDeactivated(() => {
+  hoveredStudioUploadKind.value = null
+})
+
 onMounted(() => {
   listenCustomersRealtime();
   listenQuanLyFileRealtime();
@@ -17455,7 +17503,6 @@ onMounted(() => {
   fetchReports()
   window.addEventListener('resize', onResize)
   window.addEventListener('keydown', onBaogiaGlobalKeydown)
-  window.addEventListener('paste', onCusSmartImportPaste)
   window.addEventListener('dragend', onGlobalKanbanDragCleanup)
   window.addEventListener('drop', onGlobalKanbanDragCleanup)
   document.addEventListener('mousedown', onBaogiaDocPointerDown)
@@ -17494,7 +17541,6 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('resize', onResize)
   window.removeEventListener('keydown', onBaogiaGlobalKeydown)
-  window.removeEventListener('paste', onCusSmartImportPaste)
   window.removeEventListener('dragend', onGlobalKanbanDragCleanup)
   window.removeEventListener('drop', onGlobalKanbanDragCleanup)
   document.removeEventListener('mousedown', onBaogiaDocPointerDown)

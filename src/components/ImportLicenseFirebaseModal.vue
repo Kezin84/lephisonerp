@@ -104,6 +104,20 @@
                 </button>
 
                 <button
+                  type="button"
+                  class="lic-scan-replace-btn is-paste-btn"
+                  :disabled="scanning || saving || activeCard?._aiProcessing"
+                  @click="pasteFilesFromClipboard"
+                  title="Dán ảnh hoặc file PDF từ Clipboard (Ctrl + V)"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1"/>
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                  </svg>
+                  <span>Dán ảnh/PDF</span>
+                </button>
+
+                <button
                   v-if="activeCard?._file || activeCard?._rawText"
                   type="button"
                   class="lic-scan-replace-btn is-ai-btn"
@@ -605,6 +619,14 @@ import {
   applyRenewalUpdateToExistingLicense,
   normalizeLicenseIdKey
 } from '../utils/licensePoSync'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  readFilesFromClipboardApi,
+  isImageFile,
+  isPdfFile,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const props = defineProps({
   theme: {
@@ -880,19 +902,48 @@ const handleDropFiles = async (e) => {
 }
 
 const handlePaste = async (e) => {
-  const tag = String(e.target?.tagName || '').toLowerCase()
-  if ((tag === 'input' || tag === 'textarea') && (!e.clipboardData?.files || e.clipboardData.files.length === 0)) {
+  if (
+    scanning.value ||
+    saving.value ||
+    activeCard.value?._aiProcessing ||
+    asyncModal.value?.show ||
+    showVendorPickerModal.value ||
+    showImageModal.value
+  ) {
     return
   }
-  if (e.clipboardData?.files && e.clipboardData.files.length > 0) {
-    e.preventDefault()
-    await processUploadedFiles(Array.from(e.clipboardData.files))
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+  e.preventDefault()
+  const normalized = normalizePastedFiles(files, 'License_paste')
+  await processUploadedFiles(normalized)
+}
+useWindowPaste(handlePaste, { capture: true })
+
+const pasteFilesFromClipboard = async () => {
+  if (scanning.value || saving.value || activeCard.value?._aiProcessing) return
+  errorMsg.value = ''
+  const res = await readFilesFromClipboardApi({ accept: '.pdf,image/*', prefix: 'License_paste' })
+  if (!res.supported) {
+    errorMsg.value = 'Trình duyệt không hỗ trợ đọc trực tiếp Clipboard. Vui lòng nhấn Ctrl + V để dán ảnh hoặc PDF.'
+    return
   }
+  if (res.denied) {
+    errorMsg.value = 'Không thể truy cập Clipboard (bị từ chối quyền). Vui lòng nhấn Ctrl + V để dán.'
+    return
+  }
+  if (res.files.length === 0) {
+    errorMsg.value = res.rejected.length > 0
+      ? 'Vui lòng chọn file Hình ảnh (.png, .jpg, .webp) hoặc file PDF (.pdf).'
+      : 'Clipboard hiện không có ảnh hoặc file PDF (nếu vừa copy file từ máy tính, hãy nhấn Ctrl + V).'
+    return
+  }
+  await processUploadedFiles(res.files)
 }
 
 const processUploadedFiles = async (filesList) => {
-  const validFiles = filesList.filter(
-    f => f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '') || f.type.startsWith('image/'))
+  const validFiles = Array.from(filesList || []).filter(
+    f => isPdfFile(f) || isImageFile(f)
   )
   if (validFiles.length === 0) {
     errorMsg.value = 'Vui lòng chọn file Hình ảnh (.png, .jpg, .webp) hoặc file PDF (.pdf).'
@@ -1215,7 +1266,6 @@ const saveData = async () => {
 }
 
 onMounted(async () => {
-  window.addEventListener('paste', handlePaste)
   const [catalog, existingLics] = await Promise.all([
     loadCustomerAndPoCatalog(database),
     loadExistingLicensesCatalog(database)
@@ -1226,7 +1276,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('paste', handlePaste)
   formDatas.value.forEach(c => {
     if (c._previewUrl && c._previewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(c._previewUrl)
@@ -1507,6 +1556,12 @@ onUnmounted(() => {
   color: #c4b5fd;
 }
 
+.lic-scan-replace-btn.is-paste-btn {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.3) 100%);
+  color: #fde68a;
+}
+
 .lic-scan-replace-btn:hover:not(:disabled) {
   background: linear-gradient(135deg, #10b981 0%, #059669 100%);
   border-color: #34d399;
@@ -1516,6 +1571,12 @@ onUnmounted(() => {
 .lic-scan-replace-btn.is-pdf-btn:hover:not(:disabled) {
   background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
   border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.lic-scan-replace-btn.is-paste-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fbbf24;
   color: #ffffff;
 }
 
@@ -2231,6 +2292,18 @@ onUnmounted(() => {
   background: #f3e8ff;
   border-color: #c084fc;
   color: #6b21a8;
+}
+
+.lic-modal-overlay.theme-light-blue .lic-scan-replace-btn.is-paste-btn {
+  background: #fffbeb;
+  border-color: #fbbf24;
+  color: #b45309;
+}
+
+.lic-modal-overlay.theme-light-blue .lic-scan-replace-btn.is-paste-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #f59e0b;
+  color: #ffffff;
 }
 
 .lic-modal-overlay.theme-light-blue .lic-modal-preview-stage {

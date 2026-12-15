@@ -1326,19 +1326,41 @@
                       ]"
                       :key="'dm-slot-' + slotCfg.key"
                       class="dm-file-slot"
+                      :class="{ 'is-paste-target': activeDetailPasteSlot === slotCfg.key }"
+                      @mouseenter="activeDetailPasteSlot = slotCfg.key"
+                      @mouseleave="activeDetailPasteSlot = null"
+                      @focusin="activeDetailPasteSlot = slotCfg.key"
                     >
                       <div class="slot-head" :class="slotCfg.key === 'khach' ? 'is-khach' : slotCfg.key === 'other' ? 'is-other' : 'is-hd'">
                         <span class="slot-label">{{ slotCfg.title }} ({{ slotCfg.files.length }})</span>
-                        <button
-                          type="button"
-                          class="slot-upload-btn"
-                          :disabled="uploadingFileSlot !== null"
-                          @click="triggerSlotUpload(slotCfg.key)"
-                        >
-                          {{ uploadingFileSlot === slotCfg.key ? 'Đang tải...' : '+ Đính kèm' }}
-                        </button>
+                        <div class="slot-head-actions">
+                          <button
+                            type="button"
+                            class="slot-upload-btn is-paste"
+                            :disabled="uploadingFileSlot !== null"
+                            :title="`Dán ảnh/file từ Clipboard vào ${slotCfg.title} (Ctrl + V)`"
+                            @click="pasteFromClipboardToSlot(slotCfg.key)"
+                          >
+                            Dán
+                          </button>
+                          <button
+                            type="button"
+                            class="slot-upload-btn"
+                            :disabled="uploadingFileSlot !== null"
+                            :title="`Chọn file từ máy cho ${slotCfg.title} (hoặc di chuột vào mục này và nhấn Ctrl + V)`"
+                            @click="triggerSlotUpload(slotCfg.key)"
+                          >
+                            {{ uploadingFileSlot === slotCfg.key ? 'Đang tải...' : '+ Đính kèm' }}
+                          </button>
+                        </div>
                       </div>
-                      <div v-if="slotCfg.files.length === 0" class="slot-empty">{{ slotCfg.emptyText }}</div>
+                      <div
+                        v-if="slotCfg.files.length === 0"
+                        class="slot-empty"
+                        :title="`Di chuột vào mục này và nhấn Ctrl + V để dán file vào ${slotCfg.title}`"
+                      >
+                        {{ slotCfg.emptyText }} <span v-if="!isMobileModalView" class="slot-paste-hint">(Ctrl + V để dán)</span>
+                      </div>
                       <div v-else class="slot-file-list">
                         <div
                           v-for="(f, idx) in slotCfg.files"
@@ -2217,6 +2239,13 @@ import { buildQuoteFileName } from '../utils/printTemplateEngine'
 import { uploadBlobToCloudinary } from '../utils/vendorRefCloudinary'
 import QuoteCompareModal, { type CompareQuoteRow } from './QuoteCompareModal.vue'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  createSyntheticFileChangeEvent,
+  readFilesFromClipboardApi,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const firebaseConfig = {
   apiKey: 'AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8',
@@ -4571,6 +4600,11 @@ const contractFileInputHd = ref<HTMLInputElement | null>(null)
 const contractFileInputKhach = ref<HTMLInputElement | null>(null)
 const contractFileInputOther = ref<HTMLInputElement | null>(null)
 const uploadingFileSlot = ref<'hd' | 'khach' | 'other' | null>(null)
+const activeDetailPasteSlot = ref<'hd' | 'khach' | 'other' | null>(null)
+
+watch(showDetailModal, open => {
+  if (!open) activeDetailPasteSlot.value = null
+})
 
 function triggerSlotUpload(slot: 'hd' | 'khach' | 'other') {
   if (slot === 'hd') contractFileInputHd.value?.click()
@@ -4864,7 +4898,7 @@ async function persistContractSlotFiles(
   }
 }
 
-async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other') {
+async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other', customSuccessMsg?: string) {
   const input = e.target as HTMLInputElement
   const files = input.files
   if (!files || !files.length || !selectedContract.value) return
@@ -4889,7 +4923,7 @@ async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other') {
         }
       }
       await persistContractOtherFiles(selectedContract.value, curList)
-      triggerToast('Đã tải lên và đồng bộ File khác sang Sale Report', 'success')
+      triggerToast(customSuccessMsg || 'Đã tải lên và đồng bộ File khác sang Sale Report', 'success')
       return
     }
 
@@ -4908,7 +4942,7 @@ async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other') {
       curPairs.map(p => p.name),
       curPairs.map(p => p.link)
     )
-    triggerToast('Đã tải lên và đồng bộ file báo giá', 'success')
+    triggerToast(customSuccessMsg || 'Đã tải lên và đồng bộ file báo giá', 'success')
   } catch (err: any) {
     console.error('Lỗi upload file:', err)
     triggerToast('Lỗi tải file lên: ' + String(err?.message || err), 'error')
@@ -4917,6 +4951,74 @@ async function handleSlotFileUpload(e: Event, slot: 'hd' | 'khach' | 'other') {
     input.value = ''
   }
 }
+
+function getDetailSlotPasteMeta(slot: 'hd' | 'khach' | 'other'): { label: string; prefix: string } {
+  if (slot === 'hd') return { label: 'mục [HĐ]', prefix: 'BaoGia_HD' }
+  if (slot === 'khach') return { label: 'mục [Khách]', prefix: 'BaoGia_Khach' }
+  return { label: 'File khác', prefix: 'TaiLieu_Khac' }
+}
+
+async function handleDetailModalPaste(e: ClipboardEvent) {
+  if (
+    !showDetailModal.value ||
+    !selectedContract.value ||
+    uploadingFileSlot.value !== null ||
+    confirmDialog.visible ||
+    asyncResultModal.value.show ||
+    showCustomerInfoModal.value ||
+    showCustomerModal.value ||
+    showDateModal.value ||
+    showCompareModal.value
+  ) {
+    return
+  }
+  const files = extractClipboardFiles(e)
+  if (!files.length) return
+
+  const isFilesPanelVisible = isMobileModalView.value
+    ? activeMobileSubTab.value === 'tongket'
+    : showCompareFinancePanel.value && activeDetailDockTab.value === 'files'
+  const slot: 'hd' | 'khach' | 'other' =
+    isFilesPanelVisible && activeDetailPasteSlot.value ? activeDetailPasteSlot.value : 'other'
+  const { label, prefix } = getDetailSlotPasteMeta(slot)
+  const normalized = normalizePastedFiles(files, prefix)
+  if (!normalized.length) return
+
+  e.preventDefault()
+  triggerToast(`Đang tải ${normalized.length} file đã dán vào ${label}...`, 'info')
+  await handleSlotFileUpload(
+    createSyntheticFileChangeEvent(normalized),
+    slot,
+    `Đã dán ${normalized.length} file vào ${label}`
+  )
+}
+
+async function pasteFromClipboardToSlot(slot: 'hd' | 'khach' | 'other') {
+  if (!showDetailModal.value || !selectedContract.value || uploadingFileSlot.value !== null) return
+  const { label, prefix } = getDetailSlotPasteMeta(slot)
+  const res = await readFilesFromClipboardApi({ prefix })
+  if (!res.supported) {
+    triggerToast('Trình duyệt không hỗ trợ nút Dán trực tiếp. Hãy nhấn Ctrl + V để dán file/ảnh', 'info')
+    return
+  }
+  if (res.denied) {
+    triggerToast('Chưa được cấp quyền đọc Clipboard. Hãy cấp quyền hoặc nhấn Ctrl + V để dán', 'info')
+    return
+  }
+  if (!res.files.length) {
+    triggerToast('Clipboard hiện không có ảnh hoặc file để dán (thử Ctrl + V nếu copy file từ máy)', 'info')
+    return
+  }
+  if (!showDetailModal.value || !selectedContract.value || uploadingFileSlot.value !== null) return
+  triggerToast(`Đang tải ${res.files.length} file đã dán vào ${label}...`, 'info')
+  await handleSlotFileUpload(
+    createSyntheticFileChangeEvent(res.files),
+    slot,
+    `Đã dán ${res.files.length} file vào ${label}`
+  )
+}
+
+useWindowPaste(handleDetailModalPaste)
 
 async function removeSlotFile(slot: 'hd' | 'khach' | 'other', idx: number) {
   if (!selectedContract.value) return
@@ -10058,13 +10160,24 @@ onUnmounted(() => {
   border-top: none;
   padding-top: 2px;
 }
+.dm-file-slot.is-paste-target {
+  background: rgba(148, 163, 184, 0.06);
+  border-radius: 6px;
+}
 .slot-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   padding: 4px 8px;
   border-radius: 6px;
+}
+.slot-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 .slot-head.is-hd {
   background: var(--sky-bg);
@@ -10082,6 +10195,8 @@ onUnmounted(() => {
   font-size: 11.5px;
   font-weight: 800;
   color: var(--ink-secondary);
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .slot-head.is-hd .slot-label {
   color: var(--sky-text);
@@ -10109,6 +10224,13 @@ onUnmounted(() => {
   background: #0284c7;
   color: #ffffff;
 }
+.slot-upload-btn.is-paste {
+  padding: 3px 7px;
+}
+.slot-upload-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .slot-head.is-khach .slot-upload-btn {
   border-color: var(--emerald-border);
   color: var(--emerald-text);
@@ -10129,6 +10251,11 @@ onUnmounted(() => {
   font-size: 11.5px;
   color: var(--ink-faint);
   font-style: italic;
+}
+.slot-paste-hint {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: 0.78;
 }
 .slot-file-list {
   display: flex;
@@ -12321,6 +12448,9 @@ onUnmounted(() => {
   .slot-upload-btn {
     min-height: 28px;
     padding: 4px 10px;
+  }
+  .slot-upload-btn.is-paste {
+    padding: 4px 9px;
   }
   .slot-file-actions .qc-file-act-btn {
     min-height: 28px;

@@ -20,6 +20,14 @@ import anhMauThueUrl from '../assets/anh_mau_thue.png'
 import * as pdfjsLib from 'pdfjs-dist/build/pdf.js'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.js?url'
 import { initializeApp, getApps, getApp } from "firebase/app";
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  readFilesFromClipboardApi,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 const _pdfGlobalWorker = (pdfjsLib as any)?.GlobalWorkerOptions || (pdfjsLib as any)?.default?.GlobalWorkerOptions
 if (_pdfGlobalWorker && !_pdfGlobalWorker.workerSrc) {
@@ -4643,21 +4651,8 @@ function onProductUploadDrop(e: DragEvent) {
 }
 
 function onProductUploadModalPaste(e: ClipboardEvent) {
-  if (!productFileUploadModal.show) return
-  const items = e.clipboardData?.items
-  const pastedFiles: File[] = []
-  if (items) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file') {
-        const blob = it.getAsFile()
-        if (blob) pastedFiles.push(blob)
-      }
-    }
-  }
-  if (!pastedFiles.length && e.clipboardData?.files?.length) {
-    pastedFiles.push(...Array.from(e.clipboardData.files))
-  }
+  if (!productFileUploadModal.show || smartImportModal.show) return
+  const pastedFiles = extractClipboardFiles(e)
   if (!pastedFiles.length) return
   e.preventDefault()
   productFileUploadModal.showMobPasteBox = false
@@ -4708,13 +4703,7 @@ async function pasteFromMobileClipboard() {
   triggerToast('Chạm giữ vào ô bên dưới rồi chọn "Dán" để dán ảnh')
 }
 
-onMounted(() => {
-  window.addEventListener('paste', onProductUploadModalPaste)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('paste', onProductUploadModalPaste)
-})
+useWindowPaste(onProductUploadModalPaste)
 
 async function submitAttachOnlyFromUploadModal() {
   if (!productFileUploadModal.files.length) return
@@ -9356,6 +9345,15 @@ const saveQuoteFileConfigModal = reactive<{
 const hdCustomFileInputRef = ref<HTMLInputElement | null>(null)
 const khachCustomFileInputRef = ref<HTMLInputElement | null>(null)
 const otherCustomFilesInputRef = ref<HTMLInputElement | null>(null)
+const SAVE_QUOTE_CUSTOM_FILE_ACCEPT = '.xlsx,.xls,.pdf,.doc,.docx,.png,.jpg,.jpeg,.webp'
+const activeSaveQuotePasteSlot = ref<'hd' | 'khach' | 'other' | null>(null)
+
+watch(
+  () => saveQuoteFileConfigModal.visible,
+  visible => {
+    if (!visible) activeSaveQuotePasteSlot.value = null
+  }
+)
 
 async function openSaveQuoteFileConfigModal(saveMode: 'temp' | 'official', fromSaveModal = false) {
   if (!printTemplates.value.length) {
@@ -9612,6 +9610,100 @@ function onCustomQuoteFilePicked(slot: 'hd' | 'khach', e: Event) {
   }
   if (input) input.value = ''
 }
+
+function applyPastedFilesToSaveQuoteSlot(slot: 'hd' | 'khach' | 'other', files: File[]): boolean {
+  if (slot === 'hd' || slot === 'khach') {
+    const slotLabel = slot === 'hd' ? '[HĐ]' : '[Khách]'
+    const { matched } = filterFilesByAccept(files, SAVE_QUOTE_CUSTOM_FILE_ACCEPT)
+    if (!matched.length) {
+      triggerToast(`Định dạng không hỗ trợ cho ${slotLabel}. Chỉ nhận: Excel, PDF, Word, PNG/JPG/WEBP`, 'warning')
+      return false
+    }
+    const normalized = normalizePastedFiles([matched[0]], slot === 'hd' ? 'BaoGia_HD' : 'BaoGia_Khach')
+    onCustomQuoteFilePicked(slot, createSyntheticFileChangeEvent(normalized))
+    triggerToast(`Đã dán file vào ${slotLabel}: ${normalized[0].name}`, 'success')
+    return true
+  }
+  const normalized = normalizePastedFiles(files, 'TaiLieu_Khac')
+  onOtherQuoteFilesPicked(createSyntheticFileChangeEvent(normalized))
+  triggerToast(`Đã dán ${normalized.length} file vào File Khác`, 'success')
+  return true
+}
+
+function onSaveQuoteFileConfigPaste(e: ClipboardEvent) {
+  if (
+    !saveQuoteFileConfigModal.visible ||
+    saveQuoteFileConfigModal.strategyModalVisible ||
+    saveQuoteFileConfigModal.inheritPromptVisible ||
+    smartImportModal.show ||
+    productFileUploadModal.show ||
+    showExportExcelModal.value ||
+    showPrintPreviewZoomModal.value ||
+    showTaxModal.value ||
+    paymentModal.value.show ||
+    aiImportFallbackModal.show ||
+    splitItemModal.value.show ||
+    mergeSyncModal.value.show ||
+    baogiaDialog.show ||
+    asyncResultModal.value.show
+  ) {
+    return
+  }
+  const files = extractClipboardFiles(e)
+  if (!files.length) return
+
+  let targetSlot: 'hd' | 'khach' | 'other'
+  if (activeSaveQuotePasteSlot.value === 'hd' && saveQuoteFileConfigModal.hdMode === 'upload') {
+    targetSlot = 'hd'
+  } else if (activeSaveQuotePasteSlot.value === 'khach' && saveQuoteFileConfigModal.khachMode === 'upload') {
+    targetSlot = 'khach'
+  } else if (activeSaveQuotePasteSlot.value === 'other') {
+    targetSlot = 'other'
+  } else {
+    const hdUpload = saveQuoteFileConfigModal.hdMode === 'upload'
+    const khachUpload = saveQuoteFileConfigModal.khachMode === 'upload'
+    if (hdUpload && !khachUpload && !saveQuoteFileConfigModal.hdCustomFile) {
+      targetSlot = 'hd'
+    } else if (khachUpload && !hdUpload && !saveQuoteFileConfigModal.khachCustomFile) {
+      targetSlot = 'khach'
+    } else {
+      targetSlot = 'other'
+    }
+  }
+
+  e.preventDefault()
+  applyPastedFilesToSaveQuoteSlot(targetSlot, files)
+}
+
+async function pasteToSaveQuoteSlot(slot: 'hd' | 'khach' | 'other') {
+  const isCustom = slot === 'hd' || slot === 'khach'
+  const slotLabel = slot === 'hd' ? '[HĐ]' : slot === 'khach' ? '[Khách]' : 'File Khác'
+  const prefix = slot === 'hd' ? 'BaoGia_HD' : slot === 'khach' ? 'BaoGia_Khach' : 'TaiLieu_Khac'
+  const res = await readFilesFromClipboardApi({
+    accept: isCustom ? SAVE_QUOTE_CUSTOM_FILE_ACCEPT : undefined,
+    prefix
+  })
+  if (!saveQuoteFileConfigModal.visible) return
+  if (!res.supported) {
+    triggerToast('Trình duyệt không hỗ trợ nút Dán trực tiếp. Hãy nhấn Ctrl + V để dán file/ảnh', 'info')
+    return
+  }
+  if (res.denied) {
+    triggerToast('Chưa được cấp quyền đọc Clipboard. Hãy cấp quyền hoặc nhấn Ctrl + V để dán', 'warning')
+    return
+  }
+  if (!res.files.length) {
+    if (res.rejected.length > 0 && isCustom) {
+      triggerToast(`Định dạng không hỗ trợ cho ${slotLabel}. Chỉ nhận: Excel, PDF, Word, PNG/JPG/WEBP`, 'warning')
+    } else {
+      triggerToast('Chưa có ảnh hoặc file trong Clipboard (hãy thử Ctrl + V nếu copy file từ máy)', 'info')
+    }
+    return
+  }
+  applyPastedFilesToSaveQuoteSlot(slot, res.files)
+}
+
+useWindowPaste(onSaveQuoteFileConfigPaste)
 
 function cancelSaveQuoteFileConfigModal() {
   const reopenSaveModal = saveQuoteFileConfigModal.fromSaveModal
@@ -24436,20 +24528,7 @@ function onSmartImportModalPaste(e: ClipboardEvent) {
   ) {
     return
   }
-  const items = e.clipboardData?.items
-  const pastedFiles: File[] = []
-  if (items) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file') {
-        const blob = it.getAsFile()
-        if (blob) pastedFiles.push(blob)
-      }
-    }
-  }
-  if (!pastedFiles.length && e.clipboardData?.files?.length) {
-    pastedFiles.push(...Array.from(e.clipboardData.files))
-  }
+  const pastedFiles = extractClipboardFiles(e)
   if (!pastedFiles.length) return
   e.preventDefault()
   smartImportModal.showMobPasteBox = false
@@ -24498,13 +24577,7 @@ async function pasteFromMobileClipboardToSmartImport() {
   triggerToast('Chạm giữ vào ô bên dưới rồi chọn "Dán" để dán ảnh')
 }
 
-onMounted(() => {
-  window.addEventListener('paste', onSmartImportModalPaste)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('paste', onSmartImportModalPaste)
-})
+useWindowPaste(onSmartImportModalPaste)
 
 async function submitSmartImportStandardScan() {
   const activeItem = smartImportModal.files[smartImportModal.activeIdx] || smartImportModal.files[0]
@@ -34079,7 +34152,7 @@ onUnmounted(() => {
                 type="text"
                 readonly
                 placeholder="Chạm giữ vào đây rồi bấm Dán (Paste)..."
-                @paste="onSmartImportModalPaste"
+                @paste.stop="onSmartImportModalPaste"
               />
             </div>
           </div>
@@ -37821,7 +37894,7 @@ onUnmounted(() => {
                 type="text"
                 readonly
                 placeholder="Chạm giữ vào đây rồi bấm Dán (Paste)..."
-                @paste="onProductUploadModalPaste"
+                @paste.stop="onProductUploadModalPaste"
               />
             </div>
           </div>
@@ -41971,7 +42044,13 @@ onUnmounted(() => {
 
           <div class="sqfc-grid">
             <!-- KHUNG 1: FILE BÁO GIÁ HỢP ĐỒNG [HĐ] -->
-            <div class="sqfc-slot-card is-hd">
+            <div
+              class="sqfc-slot-card is-hd"
+              :class="{ 'is-paste-target': activeSaveQuotePasteSlot === 'hd' && saveQuoteFileConfigModal.hdMode === 'upload' }"
+              @mouseenter="activeSaveQuotePasteSlot = 'hd'"
+              @mouseleave="activeSaveQuotePasteSlot = null"
+              @focusin="activeSaveQuotePasteSlot = 'hd'"
+            >
               <div class="sqfc-slot-head">
                 <div class="sqfc-slot-title-wrap">
                   <span class="sqfc-mode-pill is-hd">HĐ</span>
@@ -42057,11 +42136,21 @@ onUnmounted(() => {
                     <span class="sqfc-upload-name">
                       {{ saveQuoteFileConfigModal.hdCustomFile ? saveQuoteFileConfigModal.hdCustomFile.name : 'Chưa chọn file từ máy tính...' }}
                     </span>
-                    <span class="sqfc-upload-hint">Hỗ trợ Excel, PDF, Word, Hình ảnh</span>
+                    <span class="sqfc-upload-hint">Hỗ trợ Excel, PDF, Word, Hình ảnh · Hỗ trợ Ctrl + V</span>
                   </div>
-                  <button type="button" class="sqfc-pick-btn" @click.stop="triggerPickCustomQuoteFile('hd')">
-                    {{ saveQuoteFileConfigModal.hdCustomFile ? 'Đổi file' : 'Chọn file' }}
-                  </button>
+                  <div class="sqfc-upload-actions">
+                    <button
+                      type="button"
+                      class="sqfc-pick-btn is-paste"
+                      title="Dán ảnh/file từ Clipboard vào [HĐ] (Ctrl + V)"
+                      @click.stop="pasteToSaveQuoteSlot('hd')"
+                    >
+                      Dán
+                    </button>
+                    <button type="button" class="sqfc-pick-btn" @click.stop="triggerPickCustomQuoteFile('hd')">
+                      {{ saveQuoteFileConfigModal.hdCustomFile ? 'Đổi file' : 'Chọn file' }}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -42071,7 +42160,13 @@ onUnmounted(() => {
             </div>
 
             <!-- KHUNG 2: FILE BÁO GIÁ KHÁCH HÀNG [KHÁCH] -->
-            <div class="sqfc-slot-card is-khach">
+            <div
+              class="sqfc-slot-card is-khach"
+              :class="{ 'is-paste-target': activeSaveQuotePasteSlot === 'khach' && saveQuoteFileConfigModal.khachMode === 'upload' }"
+              @mouseenter="activeSaveQuotePasteSlot = 'khach'"
+              @mouseleave="activeSaveQuotePasteSlot = null"
+              @focusin="activeSaveQuotePasteSlot = 'khach'"
+            >
               <div class="sqfc-slot-head">
                 <div class="sqfc-slot-title-wrap">
                   <span class="sqfc-mode-pill is-khach">Khách</span>
@@ -42157,11 +42252,21 @@ onUnmounted(() => {
                     <span class="sqfc-upload-name">
                       {{ saveQuoteFileConfigModal.khachCustomFile ? saveQuoteFileConfigModal.khachCustomFile.name : 'Chưa chọn file từ máy tính...' }}
                     </span>
-                    <span class="sqfc-upload-hint">Hỗ trợ Excel, PDF, Word, Hình ảnh</span>
+                    <span class="sqfc-upload-hint">Hỗ trợ Excel, PDF, Word, Hình ảnh · Hỗ trợ Ctrl + V</span>
                   </div>
-                  <button type="button" class="sqfc-pick-btn" @click.stop="triggerPickCustomQuoteFile('khach')">
-                    {{ saveQuoteFileConfigModal.khachCustomFile ? 'Đổi file' : 'Chọn file' }}
-                  </button>
+                  <div class="sqfc-upload-actions">
+                    <button
+                      type="button"
+                      class="sqfc-pick-btn is-paste"
+                      title="Dán ảnh/file từ Clipboard vào [Khách] (Ctrl + V)"
+                      @click.stop="pasteToSaveQuoteSlot('khach')"
+                    >
+                      Dán
+                    </button>
+                    <button type="button" class="sqfc-pick-btn" @click.stop="triggerPickCustomQuoteFile('khach')">
+                      {{ saveQuoteFileConfigModal.khachCustomFile ? 'Đổi file' : 'Chọn file' }}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -42172,7 +42277,13 @@ onUnmounted(() => {
           </div>
 
           <!-- KHUNG 3: FILE KHÁC (ĐÍNH KÈM BỔ SUNG — ĐỒNG BỘ QUẢN LÝ BÁO GIÁ & SALE REPORT) -->
-          <div class="sqfc-slot-card is-other">
+          <div
+            class="sqfc-slot-card is-other"
+            :class="{ 'is-paste-target': activeSaveQuotePasteSlot === 'other' }"
+            @mouseenter="activeSaveQuotePasteSlot = 'other'"
+            @mouseleave="activeSaveQuotePasteSlot = null"
+            @focusin="activeSaveQuotePasteSlot = 'other'"
+          >
             <div class="sqfc-slot-head">
               <div class="sqfc-slot-title-wrap">
                 <span class="sqfc-mode-pill is-other">Khác</span>
@@ -42189,9 +42300,19 @@ onUnmounted(() => {
                   <div class="sqfc-slot-sub">Tự tải nhiều file từ máy (DealReg, PO khách, báo giá hãng, ảnh, PDF...) — tự động đồng bộ sang Quản Lý Báo Giá &amp; Sale Report</div>
                 </div>
               </div>
-              <button type="button" class="sqfc-pick-btn is-other" @click="triggerPickOtherQuoteFiles">
-                + Chọn file từ máy
-              </button>
+              <div class="sqfc-upload-actions">
+                <button
+                  type="button"
+                  class="sqfc-pick-btn is-other is-paste"
+                  title="Dán ảnh/file từ Clipboard vào File Khác (Ctrl + V)"
+                  @click="pasteToSaveQuoteSlot('other')"
+                >
+                  Dán
+                </button>
+                <button type="button" class="sqfc-pick-btn is-other" @click="triggerPickOtherQuoteFiles">
+                  + Chọn file từ máy
+                </button>
+              </div>
             </div>
 
             <div
@@ -42199,7 +42320,7 @@ onUnmounted(() => {
               class="sqfc-other-empty"
               @click="triggerPickOtherQuoteFiles"
             >
-              <span>Chưa đính kèm file khác (không bắt buộc). Bấm <b>+ Chọn file từ máy</b> để tải lên nhiều file bất kỳ định dạng.</span>
+              <span>Chưa đính kèm file khác (không bắt buộc). Bấm <b>+ Chọn file từ máy</b>, bấm <b>Dán</b> hoặc nhấn <b>Ctrl + V</b> để tải lên nhiều file bất kỳ định dạng.</span>
             </div>
 
             <div v-else class="sqfc-other-list">
@@ -75261,6 +75382,18 @@ button.export-quick-fmt-pill.fmt-html:hover {
   border-top: 3px solid #10b981;
 }
 
+.sqfc-slot-card.is-paste-target {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55);
+}
+
+.sqfc-slot-card.is-khach.is-paste-target {
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.6);
+}
+
+.sqfc-slot-card.is-other.is-paste-target {
+  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.65);
+}
+
 .sqfc-slot-head {
   display: flex;
   align-items: flex-start;
@@ -75564,6 +75697,25 @@ button.export-quick-fmt-pill.fmt-html:hover {
   font-weight: 700 !important;
   white-space: nowrap !important;
   flex-shrink: 0;
+}
+
+.sqfc-upload-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#app .page .modal-card button.sqfc-pick-btn.is-paste {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border: 1px solid rgba(56, 189, 248, 0.45) !important;
+  color: #7dd3fc !important;
+  padding: 0 10px !important;
+}
+
+#app .page .modal-card button.sqfc-pick-btn.is-paste:hover {
+  background: rgba(56, 189, 248, 0.28) !important;
+  color: #ffffff !important;
 }
 
 .sqfc-panel-skip {
@@ -75912,6 +76064,13 @@ button.export-quick-fmt-pill.fmt-html:hover {
   border-color: #7c3aed !important;
   color: #ffffff !important;
 }
+#app .page .modal-card button.sqfc-pick-btn.is-other.is-paste {
+  padding: 0 10px !important;
+  background: rgba(139, 92, 246, 0.1) !important;
+}
+#app .page .modal-card button.sqfc-pick-btn.is-other.is-paste:hover {
+  background: #7c3aed !important;
+}
 .sqfc-other-empty {
   padding: 12px 14px;
   border-radius: 9px;
@@ -76085,6 +76244,16 @@ button.export-quick-fmt-pill.fmt-html:hover {
   background: #f5f3ff !important;
   border-color: #a78bfa !important;
   color: #6d28d9 !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-pick-btn.is-paste:not(.is-other) {
+  background: #f0f9ff !important;
+  border-color: #7dd3fc !important;
+  color: #0369a1 !important;
+}
+#app .page.theme-light-blue .modal-card button.sqfc-pick-btn.is-paste:not(.is-other):hover {
+  background: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #ffffff !important;
 }
 #app .page.theme-light-blue .modal-card button.sqfc-pick-btn.is-other:hover {
   background: #7c3aed !important;

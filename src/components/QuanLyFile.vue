@@ -1449,10 +1449,10 @@
           <!-- Cột 3: Đính kèm -->
           <div class="pc-col pc-col-3">
             
-            <div class="elite-form-group">
+            <div class="elite-form-group" @mouseenter="hoveredCardUpload = 'file'" @mouseleave="hoveredCardUpload = null">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="margin-bottom: 0;">File đính kèm</label>
-                <label style="background: #eff6ff; color: #3b82f6; border: 1px solid #bfdbfe; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; transition: background 0.2s;" onmouseover="this.style.background='#dbeafe'" onmouseout="this.style.background='#eff6ff'">
+                <label style="margin-bottom: 0;">File đính kèm <span style="font-size: 11px; color: #64748b; font-weight: 500;">(Ctrl+V)</span></label>
+                <label title="Chọn file đính kèm (hoặc nhấn Ctrl + V để dán)" style="background: #eff6ff; color: #3b82f6; border: 1px solid #bfdbfe; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; transition: background 0.2s;" onmouseover="this.style.background='#dbeafe'" onmouseout="this.style.background='#eff6ff'">
                   + Chọn File
                   <input type="file" multiple @change="handleFileUpload" style="display: none;" />
                 </label>
@@ -1473,10 +1473,10 @@
               </div>
             </div>
 
-            <div class="elite-form-group">
+            <div class="elite-form-group" @mouseenter="hoveredCardUpload = 'img'" @mouseleave="hoveredCardUpload = null">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <label style="margin-bottom: 0;">Ảnh đính kèm</label>
-                <label style="background: #fdf4ff; color: #d946ef; border: 1px solid #fbcfe8; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; transition: background 0.2s;" onmouseover="this.style.background='#fae8ff'" onmouseout="this.style.background='#fdf4ff'">
+                <label style="margin-bottom: 0;">Ảnh đính kèm <span style="font-size: 11px; color: #64748b; font-weight: 500;">(Ctrl+V)</span></label>
+                <label title="Chọn ảnh đính kèm (hoặc nhấn Ctrl + V để dán ảnh)" style="background: #fdf4ff; color: #d946ef; border: 1px solid #fbcfe8; padding: 0.3rem 0.6rem; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.8rem; transition: background 0.2s;" onmouseover="this.style.background='#fae8ff'" onmouseout="this.style.background='#fdf4ff'">
                   + Chọn Ảnh
                   <input type="file" multiple accept="image/*" @change="handleImageUpload" style="display: none;" />
                 </label>
@@ -2242,17 +2242,17 @@
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
                       <span style="font-size: 13px; font-weight: 600; color: #f1f5f9; letter-spacing: 0.2px;">Hồ sơ đính kèm &amp; Chứng từ</span>
                     </div>
-                    <span style="font-size: 10.5px; font-weight: 600; color: #64748b; letter-spacing: 0.8px; text-transform: uppercase;">PO Documents</span>
+                    <span style="font-size: 10.5px; font-weight: 600; color: #64748b; letter-spacing: 0.8px; text-transform: uppercase;" title="Hỗ trợ nhấn Ctrl + V để dán ảnh chứng từ hoặc file Báo giá / Mua hàng">PO Documents · Ctrl+V</span>
                   </div>
 
                   <!-- Content Scroll Area -->
                   <div style="padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0;">
 
                     <!-- 1. Card Ảnh chứng từ -->
-                    <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
+                    <div @mouseenter="hoveredCraftSlot = 'scan'" @mouseleave="hoveredCraftSlot = null" style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
                       <div style="display: flex; align-items: center; gap: 12px;">
                         <!-- Thumbnail box -->
-                        <div @click="craftScanInput?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: #172033; border: 1px solid #233044; display: flex; align-items: center; justify-content: center; overflow: hidden; transition: border-color 0.2s;" :title="craftModal.item?.base64Img ? 'Bấm để đổi ảnh khác' : 'Chọn ảnh chứng từ'">
+                        <div @click="craftScanInput?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: #172033; border: 1px solid #233044; display: flex; align-items: center; justify-content: center; overflow: hidden; transition: border-color 0.2s;" :title="craftModal.item?.base64Img ? 'Bấm để đổi ảnh khác (hoặc Ctrl + V)' : 'Chọn ảnh chứng từ (hoặc Ctrl + V)'">
                           <img v-if="craftModal.item?.base64Img" :src="'data:image/jpeg;base64,' + craftModal.item.base64Img" style="width: 100%; height: 100%; object-fit: cover;" />
                           <img v-else-if="craftModal.item?.existingImgUrl" :src="craftModal.item.existingImgUrl" style="width: 100%; height: 100%; object-fit: cover;" />
                           <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
@@ -2280,7 +2280,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                             Chọn sẵn có ({{ (formData.linkImgSave || []).length }})
                           </button>
-                          <button type="button" @click="craftScanInput?.click()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
+                          <button type="button" @click="craftScanInput?.click()" title="Chọn ảnh chứng từ từ máy (hoặc nhấn Ctrl + V để dán)" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                             {{ (craftModal.item?.base64Img || craftModal.item?.existingImgUrl) ? 'Đổi ảnh' : 'Tải từ máy' }}
                           </button>
@@ -2311,10 +2311,10 @@
                     </div>
 
                     <!-- 2. Card File Báo Giá -->
-                    <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
+                    <div @mouseenter="hoveredCraftSlot = 'bao_gia'" @mouseleave="hoveredCraftSlot = null" style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
                       <div style="display: flex; align-items: center; gap: 12px;">
                         <!-- Icon box -->
-                        <div @click="craftFileInputBG?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.2); display: flex; align-items: center; justify-content: center; transition: border-color 0.2s;" title="Chọn file Báo giá">
+                        <div @click="craftFileInputBG?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.2); display: flex; align-items: center; justify-content: center; transition: border-color 0.2s;" title="Chọn file Báo giá (hoặc Ctrl + V)">
                           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
                         </div>
 
@@ -2339,7 +2339,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                             Chọn sẵn có ({{ (formData.linkFileBaoGia || []).length }})
                           </button>
-                          <button type="button" @click="craftFileInputBG?.click()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
+                          <button type="button" @click="craftFileInputBG?.click()" title="Chọn file Báo giá từ máy (hoặc nhấn Ctrl + V để dán)" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                             {{ craftModal.item?.tenFileBG ? 'Đổi file' : 'Tải từ máy' }}
                           </button>
@@ -2377,10 +2377,10 @@
                     </div>
 
                     <!-- 3. Card File Mua Hàng -->
-                    <div style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
+                    <div @mouseenter="hoveredCraftSlot = 'mua_hang'" @mouseleave="hoveredCraftSlot = null" style="background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.2s;" onmouseover="this.style.borderColor='#334155'" onmouseout="this.style.borderColor='#1e293b'">
                       <div style="display: flex; align-items: center; gap: 12px;">
                         <!-- Icon box -->
-                        <div @click="craftFileInputMH?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.2); display: flex; align-items: center; justify-content: center; transition: border-color 0.2s;" title="Chọn file Mua hàng">
+                        <div @click="craftFileInputMH?.click()" style="cursor: pointer; flex-shrink: 0; width: 42px; height: 42px; border-radius: 6px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.2); display: flex; align-items: center; justify-content: center; transition: border-color 0.2s;" title="Chọn file Mua hàng (hoặc Ctrl + V)">
                           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
                         </div>
 
@@ -2405,7 +2405,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                             Chọn sẵn có ({{ (formData.linkFileBaoGia || []).length }})
                           </button>
-                          <button type="button" @click="craftFileInputMH?.click()" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
+                          <button type="button" @click="craftFileInputMH?.click()" title="Chọn file Mua hàng từ máy (hoặc nhấn Ctrl + V để dán)" style="background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.15s;" onmouseover="this.style.background='#2563eb'; this.style.borderColor='#3b82f6'; this.style.color='#fff'" onmouseout="this.style.background='#1e293b'; this.style.borderColor='#334155'; this.style.color='#e2e8f0'">
                             <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                             {{ craftModal.item?.tenFileMH ? 'Đổi file' : 'Tải từ máy' }}
                           </button>
@@ -3653,6 +3653,14 @@ import { ref, onMounted, computed, watch, toRaw, markRaw, nextTick } from 'vue'
 import FileTimelineNode from './FileTimelineNode.vue';
 import FileCompareNode from './FileCompareNode.vue';
 import { downloadCardFilesAsZip, exportBatchCardsAsZip } from '../utils/cardZipHelper';
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  isImageFile,
+  useWindowPaste
+} from '../utils/clipboardFileHelper';
 
 const downloadingZipMap = ref({});
 const zipProgressTextMap = ref({});
@@ -5213,6 +5221,109 @@ const handleImageUpload = async (event) => {
   event.target.value = ''
 }
 
+const hoveredCardUpload = ref(null) // 'file' | 'img' | null
+const hoveredCraftSlot = ref(null) // 'scan' | 'bao_gia' | 'mua_hang' | null
+
+const resolveCraftDocSlotByFile = (file, assignedSlots) => {
+  const name = String(file?.name || '').toLowerCase()
+  const looksLikeMH = /(^|[\s._-])(po|mh|mua[\s._-]?hang|purchase|order|dat[\s._-]?hang)($|[\s._-])/i.test(name) || /mua[\s._-]?hang|muahang|purchase/i.test(name)
+  const looksLikeBG = /(^|[\s._-])(bg|bao[\s._-]?gia|quote|quotation)($|[\s._-])/i.test(name) || /bao[\s._-]?gia|baogia|quot/i.test(name)
+  if (looksLikeMH && !looksLikeBG && !assignedSlots.has('mua_hang')) return 'mua_hang'
+  if (looksLikeBG && !looksLikeMH && !assignedSlots.has('bao_gia')) return 'bao_gia'
+  const item = craftModal.value.item
+  if ((assignedSlots.has('bao_gia') || item?.tenFileBG) && !assignedSlots.has('mua_hang') && !item?.tenFileMH) {
+    return 'mua_hang'
+  }
+  return assignedSlots.has('bao_gia') && !assignedSlots.has('mua_hang') ? 'mua_hang' : 'bao_gia'
+}
+
+const handleQuanLyFilePaste = (e) => {
+  if (appDialog.value?.isOpen || craftScanConfirmModal.value?.show) return
+  const inCraft = Boolean(craftModal.value?.show && craftModal.value?.item)
+  const inCardModal = Boolean(isModalOpen.value)
+  if (!inCraft && !inCardModal) return
+
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  if (inCraft) {
+    e.preventDefault()
+    const slot = hoveredCraftSlot.value
+    const pickerSlot = craftExistingPicker.value
+    const { matched: imageFiles } = filterFilesByAccept(files, 'image/*')
+    const { matched: docFiles } = filterFilesByAccept(files, '.xlsx,.xls,.pdf')
+
+    if (slot === 'scan') {
+      if (imageFiles.length === 0) {
+        showAlert('Mục Ảnh chứng từ chỉ hỗ trợ dán tệp hình ảnh (PNG, JPG, WebP...).', 'Định dạng không hỗ trợ')
+        return
+      }
+      if (craftModal.value.item?.scanning) return
+      const normalized = normalizePastedFiles([imageFiles[0]], 'ChungTu_scan')
+      onCraftScanSelected(createSyntheticFileChangeEvent(normalized))
+      return
+    }
+
+    if (slot === 'bao_gia' || slot === 'mua_hang') {
+      if (docFiles.length === 0) {
+        showAlert('Mục này chỉ hỗ trợ dán file Excel hoặc PDF (.xlsx, .xls, .pdf).', 'Định dạng không hỗ trợ')
+        return
+      }
+      const normalized = normalizePastedFiles([docFiles[0]], slot === 'mua_hang' ? 'MuaHang_paste' : 'BaoGia_paste')
+      onCraftFileSelected(createSyntheticFileChangeEvent(normalized), slot)
+      return
+    }
+
+    if (imageFiles.length > 0 && !craftModal.value.item?.scanning) {
+      const normalized = normalizePastedFiles([imageFiles[0]], 'ChungTu_scan')
+      onCraftScanSelected(createSyntheticFileChangeEvent(normalized))
+    }
+    if (docFiles.length > 0) {
+      const assignedSlots = new Set()
+      for (const doc of docFiles) {
+        const targetSlot = (pickerSlot === 'bao_gia' || pickerSlot === 'mua_hang') && !assignedSlots.has(pickerSlot)
+          ? pickerSlot
+          : resolveCraftDocSlotByFile(doc, assignedSlots)
+        if (assignedSlots.has(targetSlot)) continue
+        assignedSlots.add(targetSlot)
+        const normalized = normalizePastedFiles([doc], targetSlot === 'mua_hang' ? 'MuaHang_paste' : 'BaoGia_paste')
+        onCraftFileSelected(createSyntheticFileChangeEvent(normalized), targetSlot)
+      }
+    }
+    if (imageFiles.length === 0 && docFiles.length === 0) {
+      showAlert('Chỉ hỗ trợ dán ảnh chứng từ hoặc file Báo giá / Mua hàng (.xlsx, .xls, .pdf).', 'Định dạng không hỗ trợ')
+    }
+    return
+  }
+
+  e.preventDefault()
+  if (hoveredCardUpload.value === 'file') {
+    handleFileUpload(createSyntheticFileChangeEvent(normalizePastedFiles(files, 'File_dinh_kem')))
+    return
+  }
+
+  const imgFiles = []
+  const otherFiles = []
+  for (const f of files) {
+    if (isImageFile(f)) imgFiles.push(f)
+    else otherFiles.push(f)
+  }
+
+  if (hoveredCardUpload.value === 'img' && imgFiles.length === 0) {
+    showAlert('Mục Ảnh đính kèm chỉ hỗ trợ dán tệp hình ảnh.', 'Định dạng không hỗ trợ')
+    return
+  }
+
+  if (imgFiles.length > 0) {
+    handleImageUpload(createSyntheticFileChangeEvent(normalizePastedFiles(imgFiles, 'Anh_dinh_kem')))
+  }
+  if (otherFiles.length > 0) {
+    handleFileUpload(createSyntheticFileChangeEvent(normalizePastedFiles(otherFiles, 'File_dinh_kem')))
+  }
+}
+
+useWindowPaste(handleQuanLyFilePaste)
+
 const removeFile = (idx) => {
   formData.value.linkFileBaoGia.splice(idx, 1)
 }
@@ -5320,6 +5431,8 @@ const editFile = (file) => {
 
 const closeModal = () => {
   isModalOpen.value = false
+  hoveredCardUpload.value = null
+  hoveredCraftSlot.value = null
   craftModal.value = { show: false, item: null, items: [], activeIndex: 0 }
 }
 
@@ -9051,6 +9164,7 @@ function openCraftModal() {
 }
 function closeCraftModal() {
   craftModal.value.show = false
+  hoveredCraftSlot.value = null
   craftExistingPicker.value = null
   craftCustomerPickerOpen.value = false
   if (!isModalOpen.value) {

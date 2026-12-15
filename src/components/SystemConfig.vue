@@ -306,7 +306,7 @@
             </div>
 
             <!-- MOCK FILE ACTIONS -->
-            <div class="cfg-action-bar">
+            <div class="cfg-action-bar" @mouseenter="hoveredJsonUpload = 'mock'" @mouseleave="hoveredJsonUpload = null">
               <input
                 ref="mockJsonInputRef"
                 type="file"
@@ -317,6 +317,7 @@
               <button
                 type="button"
                 class="cfg-btn cfg-btn-sky"
+                title="Nạp file Mock DB .json mới (hoặc nhấn Ctrl + V để dán)"
                 :disabled="busyMockAction"
                 @click="triggerPickBaseMockJson"
               >
@@ -1016,7 +1017,7 @@
               />
             </label>
 
-            <div class="cfg-action-bar">
+            <div class="cfg-action-bar" @mouseenter="hoveredJsonUpload = 'config'" @mouseleave="hoveredJsonUpload = null">
               <input
                 ref="configFileInputRef"
                 type="file"
@@ -1035,6 +1036,7 @@
               <button
                 type="button"
                 class="cfg-btn cfg-btn-sky"
+                title="Nhập file Cấu hình hệ thống .json (hoặc nhấn Ctrl + V để dán)"
                 @click="triggerImportConfigFile"
               >
                 ⬆ Nhập file Cấu hình (.json)
@@ -1168,6 +1170,12 @@ import {
   parseFirebaseConfigSnippet,
   type SystemConfig
 } from '../services/systemConfig'
+import {
+  extractClipboardFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 interface MockTableStat {
   name: string
@@ -2111,6 +2119,107 @@ async function handleImportConfigFile(ev: Event): Promise<void> {
     showToast(`File cấu hình không hợp lệ: ${err?.message || String(err)}`, 'error')
   }
 }
+
+const hoveredJsonUpload = ref<'mock' | 'config' | null>(null)
+
+watch(activeTab, () => {
+  hoveredJsonUpload.value = null
+})
+
+function looksLikeSystemConfigJson(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
+  const obj = parsed as Record<string, unknown>
+  const configKeys = ['firebase', 'storage', 'ai', 'zaloBot', 'ui', 'dola', 'dbMode']
+  const metaKeys = new Set(['version', 'exportedAt', 'updatedAt'])
+  const objKeys = Object.keys(obj)
+  if (objKeys.length === 0) return false
+  const matched = configKeys.filter((k) => {
+    if (!(k in obj)) return false
+    if (k === 'dbMode') return obj.dbMode === 'mock' || obj.dbMode === 'live'
+    return Boolean(obj[k]) && typeof obj[k] === 'object' && !Array.isArray(obj[k])
+  })
+  const unknownKeys = objKeys.filter((k) => !configKeys.includes(k) && !metaKeys.has(k))
+  return matched.length >= 2 && unknownKeys.length === 0
+}
+
+async function handleSystemConfigPaste(e: ClipboardEvent): Promise<void> {
+  if (confirmDialog.show) return
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  e.preventDefault()
+  const { matched } = filterFilesByAccept(files, '.json,application/json')
+  if (matched.length === 0) {
+    showToast('Chỉ hỗ trợ dán file .json (Mock DB hoặc Cấu hình).', 'warning')
+    return
+  }
+
+  const file = matched[0]
+  let target: 'mock' | 'config' | null = hoveredJsonUpload.value
+  if (target === 'mock' && !isLocalHost) target = null
+
+  if (!target) {
+    if (/config|cau[\s_-]?hinh/i.test(file.name)) {
+      target = 'config'
+    } else if (isLocalHost && /mock|db|firebase|export/i.test(file.name)) {
+      target = 'mock'
+    }
+  }
+
+  if (!target) {
+    if (file.size <= 2 * 1024 * 1024) {
+      try {
+        const parsed: unknown = JSON.parse(await file.text())
+        if (looksLikeSystemConfigJson(parsed)) {
+          target = 'config'
+        } else if (
+          isLocalHost &&
+          activeTab.value === 'db' &&
+          parsed &&
+          typeof parsed === 'object' &&
+          !Array.isArray(parsed) &&
+          Object.keys(parsed as Record<string, unknown>).length > 0
+        ) {
+          target = 'mock'
+        }
+      } catch {
+        showToast('File .json không đúng định dạng JSON hợp lệ.', 'error')
+        return
+      }
+    } else if (isLocalHost) {
+      target = 'mock'
+    }
+  }
+
+  if (target === 'mock') {
+    if (!isLocalHost) {
+      showToast('Chỉ hỗ trợ nạp Mock DB trên môi trường localhost.', 'warning')
+      return
+    }
+    if (busyMockAction.value) {
+      showToast('Đang xử lý thao tác Mock DB, vui lòng chờ...', 'info')
+      return
+    }
+    await handleImportNewBaseMock(createSyntheticFileChangeEvent([file]))
+    return
+  }
+
+  if (target === 'config') {
+    await handleImportConfigFile(createSyntheticFileChangeEvent([file]))
+    return
+  }
+
+  showToast(
+    isLocalHost
+      ? 'Chưa rõ loại file .json. Hãy di chuột vào nút "Nạp file .JSON Export mới" hoặc "Nhập file Cấu hình (.json)" rồi nhấn Ctrl+V.'
+      : 'Chưa rõ file cấu hình .json. Hãy di chuột vào nút "Nhập file Cấu hình (.json)" rồi nhấn Ctrl+V.',
+    'warning'
+  )
+}
+
+useWindowPaste((e) => {
+  void handleSystemConfigPaste(e)
+})
 
 async function handleRestoreDefaultKeys(): Promise<void> {
   const ok = await askConfirm({

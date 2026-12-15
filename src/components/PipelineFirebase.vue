@@ -5448,8 +5448,10 @@
                       <button
                         type="button"
                         class="pl-btn pl-btn-sky-soft pl-volume-scan-btn"
-                        title="Quét tự động số tiền trước thuế từ PDF / Excel báo giá"
+                        title="Quét tự động số tiền trước thuế từ PDF / Excel báo giá (hoặc di chuột & nhấn Ctrl+V)"
                         @click="triggerScanVolumeFile"
+                        @mouseenter="hoveredPipelinePasteTarget = 'volume'"
+                        @mouseleave="hoveredPipelinePasteTarget = hoveredPipelinePasteTarget === 'volume' ? null : hoveredPipelinePasteTarget"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line></svg>
                         <span>Quét File</span>
@@ -5709,6 +5711,8 @@
                     @dragover.prevent="isDraggingUpload = true"
                     @dragleave.prevent="isDraggingUpload = false"
                     @drop.prevent="handleStudioFileDrop"
+                    @mouseenter="hoveredPipelinePasteTarget = 'files'"
+                    @mouseleave="hoveredPipelinePasteTarget = hoveredPipelinePasteTarget === 'files' ? null : hoveredPipelinePasteTarget"
                   >
                     <span class="pl-studio-up-ic" aria-hidden="true">
                       <span v-if="uploadingFiles" class="pl-spinner-xs"></span>
@@ -5716,7 +5720,7 @@
                     </span>
                     <div class="pl-studio-up-txt">
                       <span class="pl-studio-up-main">
-                        {{ uploadingFiles ? 'Đang tải tệp lên hệ thống...' : 'Tải tệp chứng từ / Kéo thả vào đây' }}
+                        {{ uploadingFiles ? 'Đang tải tệp lên hệ thống...' : 'Tải tệp chứng từ / Kéo thả / Ctrl+V vào đây' }}
                       </span>
                       <span class="pl-studio-up-sub">Hỗ trợ PDF, Excel, Word, Hình ảnh...</span>
                     </div>
@@ -6375,7 +6379,7 @@
                   readonly
                   class="bg-input"
                   placeholder="Chạm giữ vào đây rồi chọn Dán (Paste)..."
-                  @paste="onCusSmartImportPaste"
+                  @paste.stop="onCusSmartImportPaste"
                 />
               </div>
             </div>
@@ -7889,6 +7893,13 @@ import {
   parseTaxStandardFromFile,
   analyzeCustomerOrTaxFileWithAI
 } from '../utils/universalDocumentReader'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 
 if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
@@ -14765,20 +14776,7 @@ const onCusSmartImportPaste = (e) => {
   if (targetEl && targetEl.classList?.contains('cus-smart-name-input')) {
     return
   }
-  const items = e.clipboardData?.items
-  const pastedFiles = []
-  if (items) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i]
-      if (it.kind === 'file') {
-        const blob = it.getAsFile()
-        if (blob) pastedFiles.push(blob)
-      }
-    }
-  }
-  if (!pastedFiles.length && e.clipboardData?.files?.length) {
-    pastedFiles.push(...Array.from(e.clipboardData.files))
-  }
+  const pastedFiles = extractClipboardFiles(e)
   if (!pastedFiles.length) return
   e.preventDefault()
   cusSmartImportModal.value.showMobPasteBox = false
@@ -16343,6 +16341,11 @@ const uploadCloudinary = async (file) => {
 
 const studioFileInputRef = ref(null)
 const isDraggingUpload = ref(false)
+const hoveredPipelinePasteTarget = ref(null)
+
+watch(showModal, (open) => {
+  if (!open) hoveredPipelinePasteTarget.value = null
+})
 
 const triggerStudioFileUpload = () => {
   if (uploadingFiles.value) return
@@ -16412,6 +16415,60 @@ const handleStudioFileDrop = async (event) => {
   const dropped = event?.dataTransfer?.files
   if (!dropped || dropped.length === 0) return
   await uploadPipelineFilesBatch(dropped)
+}
+
+const handlePipelineModalPaste = async (e) => {
+  if (!showModal.value) return
+  if (
+    baogiaDialog.value?.open ||
+    workflowDesignerRef.value?.isAnyModalOpen?.() ||
+    Boolean(previewQuanLyFileImage.value) ||
+    cusImportScanning.value.active ||
+    cusAiFallbackModal.value.show ||
+    isCusTaxModalOpen.value ||
+    cusSmartImportModal.value.show ||
+    isTagModalOpen.value ||
+    showPipelineFilesVaultModal.value ||
+    showScanConfirmModal.value ||
+    showAddCustomerModal.value ||
+    showCustomerModal.value ||
+    showTypePickerModal.value ||
+    showReportDropdown.value ||
+    showReportContentModal.value ||
+    showAttachWfToProjectModal.value ||
+    showManageProjectWfDrawer.value ||
+    showAttachPipelineDrawer.value ||
+    showProjectFormModal.value ||
+    showExportModal.value
+  ) {
+    return
+  }
+
+  const rawFiles = extractClipboardFiles(e)
+  if (rawFiles.length === 0) return
+
+  if (uploadingFiles.value) {
+    e.preventDefault()
+    showToast('Đang tải tệp trước đó, vui lòng đợi giây lát...', 'warning')
+    return
+  }
+
+  if (hoveredPipelinePasteTarget.value === 'volume') {
+    const { matched, rejected } = filterFilesByAccept(rawFiles, '.pdf,.xls,.xlsx')
+    if (matched.length > 0) {
+      e.preventDefault()
+      const normalized = normalizePastedFiles([matched[0]], 'Volume_scan')
+      await onScanVolumeFileChange(createSyntheticFileChangeEvent(normalized))
+    } else if (rejected.length > 0) {
+      e.preventDefault()
+      showToast('Quét Volume chỉ hỗ trợ tệp PDF hoặc Excel (.pdf, .xls, .xlsx)', 'warning')
+    }
+    return
+  }
+
+  e.preventDefault()
+  const normalized = normalizePastedFiles(rawFiles, 'Pipeline_paste')
+  await handleFileUpload(createSyntheticFileChangeEvent(normalized))
 }
 
 const getFileExtBadge = (nameOrUrl) => {
@@ -17533,6 +17590,9 @@ onBeforeRouteLeave(async () => {
   return true
 })
 
+useWindowPaste(onCusSmartImportPaste)
+useWindowPaste(handlePipelineModalPaste)
+
 onMounted(() => {
   checkMobile()
   window.addEventListener('resize', checkMobile)
@@ -17540,7 +17600,6 @@ onMounted(() => {
   window.addEventListener('scroll', onWorkspaceAnyScroll, { passive: true, capture: true })
   window.addEventListener('keydown', onGlobalDialogKeydown)
   window.addEventListener('keydown', onStudioModalKeydown)
-  window.addEventListener('paste', onCusSmartImportPaste)
   window.addEventListener('beforeunload', handleBeforeUnload)
   syncCustomGlassVarsToDocumentRoot()
   fetchData()
@@ -17561,6 +17620,7 @@ onActivated(() => {
 })
 
 onDeactivated(() => {
+  hoveredPipelinePasteTarget.value = null
   if (typeof document !== 'undefined') {
     const rootStyle = document.documentElement.style
     for (const k of Object.keys(customGlassStyleVars.value || {})) rootStyle.removeProperty(k)
@@ -17577,7 +17637,6 @@ onUnmounted(() => {
   }
   window.removeEventListener('keydown', onGlobalDialogKeydown)
   window.removeEventListener('keydown', onStudioModalKeydown)
-  window.removeEventListener('paste', onCusSmartImportPaste)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   if (highlightedCardTimer) {
     clearTimeout(highlightedCardTimer)

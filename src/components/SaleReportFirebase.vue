@@ -174,7 +174,13 @@
               </span>
             </button>
 
-            <button type="button" class="sr-choice-card is-blue" @click="handleChoiceImportBaoGia()">
+            <button
+              type="button"
+              class="sr-choice-card is-blue"
+              @mouseenter="hoveredAddChoice = 'bg'"
+              @mouseleave="hoveredAddChoice = hoveredAddChoice === 'bg' ? null : hoveredAddChoice"
+              @click="handleChoiceImportBaoGia()"
+            >
               <span class="sr-choice-icon is-blue">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
               </span>
@@ -190,7 +196,13 @@
               </span>
             </button>
 
-            <button type="button" class="sr-choice-card is-amber" @click="handleChoiceImportDxmh()">
+            <button
+              type="button"
+              class="sr-choice-card is-amber"
+              @mouseenter="hoveredAddChoice = 'dxmh'"
+              @mouseleave="hoveredAddChoice = hoveredAddChoice === 'dxmh' ? null : hoveredAddChoice"
+              @click="handleChoiceImportDxmh()"
+            >
               <span class="sr-choice-icon is-amber">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
               </span>
@@ -206,7 +218,13 @@
               </span>
             </button>
 
-            <button type="button" class="sr-choice-card is-purple" @click="handleChoiceImportReport()">
+            <button
+              type="button"
+              class="sr-choice-card is-purple"
+              @mouseenter="hoveredAddChoice = 'report'"
+              @mouseleave="hoveredAddChoice = hoveredAddChoice === 'report' ? null : hoveredAddChoice"
+              @click="handleChoiceImportReport()"
+            >
               <span class="sr-choice-icon is-purple">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               </span>
@@ -224,7 +242,7 @@
           </div>
 
           <div class="sr-add-choice-footer">
-            <span class="sr-add-choice-hint">Mẹo: Bạn có thể đính kèm thêm Báo giá, Mua hàng, DXMH và Ảnh chứng từ ngay bên trong form PO.</span>
+            <span class="sr-add-choice-hint">Mẹo: Bạn có thể đính kèm thêm Báo giá, Mua hàng, DXMH và Ảnh chứng từ ngay bên trong form PO, hoặc nhấn Ctrl + V để dán file trực tiếp (di chuột vào ô mong muốn trước khi dán).</span>
             <button type="button" class="sr-add-choice-cancel" @click="showAddChoiceModal = false">Đóng</button>
           </div>
         </div>
@@ -2802,6 +2820,10 @@
 
                     <!-- ACTIVE DOCUMENT TOOLBAR + UNIFIED PREVIEW STAGE -->
                     <div class="sr-po-left-pane-body">
+                      <div v-if="poModalPasteFallbackHint" class="sr-po-paste-fallback-hint" role="alert">
+                        <span>{{ poModalPasteFallbackHint }}</span>
+                        <button type="button" class="sr-po-paste-fallback-close" @click="poModalPasteFallbackHint = ''" aria-label="Ẩn thông báo">✕</button>
+                      </div>
                       <!-- 1. TAB BÁO GIÁ -->
                       <template v-if="getActivePreviewTab(item) === 'bg'">
                         <div class="sr-po-doc-toolbar is-emerald">
@@ -2830,6 +2852,10 @@
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
                               <span>Mở rộng</span>
                             </a>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
+                            </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerImport(item, 'update_item_bao_gia')" title="Chọn file hoặc nhấn Ctrl + V để dán trực tiếp">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                               <span>{{ (getItemActiveBgDisplayName(item) || getItemActiveBgSavedLink(item)) ? 'Đổi file' : 'Chọn file' }}</span>
@@ -2892,6 +2918,10 @@
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
                               <span>Mở rộng</span>
                             </a>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
+                            </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerImport(item, 'update_item_mua_hang')" title="Chọn file hoặc nhấn Ctrl + V để dán trực tiếp">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                               <span>{{ (item.rawFileMuaHang?.name || item.row?.ten_file_mua_hang) ? 'Đổi file' : 'Chọn file' }}</span>
@@ -2954,6 +2984,10 @@
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
                               <span>Mở rộng</span>
                             </a>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
+                            </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerDxmhImport(item)" title="Chọn file hoặc nhấn Ctrl + V để dán trực tiếp">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                               <span>{{ (item.rawFileDxmh?.name || item.tenFileDxmh || item.row?.ten_file_dxmh) ? 'Đổi file' : 'Chọn file' }}</span>
@@ -3015,6 +3049,10 @@
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
                               <span>Mở rộng</span>
                             </a>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
+                            </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerScan(item)" title="Chọn file hoặc nhấn Ctrl + V để dán trực tiếp">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
                               <span>{{ hasItemImgPreview(item) ? 'Đổi file / Quét lại' : 'Tải & Quét COM' }}</span>
@@ -3091,6 +3129,10 @@
                             >
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                               <span>Xóa</span>
+                            </button>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
                             </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerOtherFilesUpload(item)" title="Chọn file hoặc nhấn Ctrl + V để dán trực tiếp">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -3248,6 +3290,10 @@
                             >
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                               <span>Kho License ({{ getAvailableCustomerLicensesForPo(item).length }})</span>
+                            </button>
+                            <button type="button" class="sr-po-doc-btn is-paste" @click="pasteFromClipboardToPoModal()" title="Dán ảnh hoặc file từ clipboard vào tab hiện tại (Ctrl + V)">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                              <span>Dán</span>
                             </button>
                             <button type="button" class="sr-po-doc-btn is-upload" @click="triggerLicenseFilesUpload(item)" title="Chọn nhiều file License (PDF / Ảnh) hoặc nhấn Ctrl + V để dán">
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -13023,6 +13069,18 @@
       @spotlight-change="onSaleGuideSpotlightChange"
     />
 
+    <Teleport to="body">
+      <div
+        v-if="srPasteToast.show"
+        class="sr-paste-toast"
+        :class="[`is-${srPasteToast.variant}`, { 'is-light': uiTheme === 'light' }]"
+        role="status"
+        aria-live="polite"
+      >
+        <span>{{ srPasteToast.message }}</span>
+      </div>
+    </Teleport>
+
   </div>
 </template>
 
@@ -13060,6 +13118,14 @@ import ExcelJS from 'exceljs'
 import * as XLSX from 'xlsx-js-style'
 import JSZip from 'jszip'
 import { triggerZipDownload } from '../utils/cardZipHelper'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  readFilesFromClipboardApi,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 import {
   extractLicenseRecordsFromFile,
   extractSmartLicenseWithAI,
@@ -15477,19 +15543,19 @@ onMounted(() => {
   if (typeof document !== 'undefined') {
     document.addEventListener('click', handleOutsideSalePickerClick)
   }
-  if (typeof window !== 'undefined') {
-    window.addEventListener('paste', handlePoModalClipboardPaste)
-  }
 })
 
 onUnmounted(() => {
   if (typeof document !== 'undefined') {
     document.removeEventListener('click', handleOutsideSalePickerClick)
   }
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('paste', handlePoModalClipboardPaste)
+  if (srPasteToastTimer) {
+    clearTimeout(srPasteToastTimer)
+    srPasteToastTimer = null
   }
 })
+
+useWindowPaste(handleGlobalSaleReportPaste)
 
 const uniqueAMs = computed(() => {
   const set = new Set<string>()
@@ -20912,6 +20978,11 @@ function addAnotherBlankPOInModal() {
 
 const isModalDirty = ref(false)
 const showAddChoiceModal = ref(false)
+const hoveredAddChoice = ref<'bg' | 'dxmh' | 'report' | null>(null)
+
+watch(showAddChoiceModal, (open) => {
+  if (!open) hoveredAddChoice.value = null
+})
 
 function openAddChoiceModal() {
   showAddChoiceModal.value = true
@@ -31056,85 +31127,130 @@ function onFileSelected(e: Event) {
   }
 }
 
-function handlePoModalClipboardPaste(e: ClipboardEvent) {
-  if (!multiEditModal.value.show || isMobileShell.value) return
-  if (
+const srPasteToast = ref<{ show: boolean; message: string; variant: 'info' | 'warning' }>({
+  show: false,
+  message: '',
+  variant: 'info'
+})
+let srPasteToastTimer: ReturnType<typeof setTimeout> | null = null
+const poModalPasteFallbackHint = ref('')
+
+function showSrPasteToast(message: string, variant: 'info' | 'warning' = 'info', duration = 3200) {
+  if (srPasteToastTimer) {
+    clearTimeout(srPasteToastTimer)
+  }
+  srPasteToast.value = { show: true, message, variant }
+  srPasteToastTimer = setTimeout(() => {
+    srPasteToast.value.show = false
+    srPasteToastTimer = null
+  }, duration)
+}
+
+watch(
+  () => [
+    multiEditModal.value.show,
+    activeModalItem.value ? getActivePreviewTab(activeModalItem.value) : ''
+  ],
+  () => {
+    if (poModalPasteFallbackHint.value) {
+      poModalPasteFallbackHint.value = ''
+    }
+  }
+)
+
+const PO_MODAL_PASTE_PREFIX_BY_TAB: Record<string, string> = {
+  bg: 'Bao_gia_paste',
+  mh: 'Mua_hang_paste',
+  dxmh: 'DXMH_paste',
+  img: 'Chung_tu_COM',
+  other: 'Tai_lieu_khac',
+  license: 'License_paste'
+}
+
+const PO_MODAL_PASTE_LABEL_BY_TAB: Record<string, string> = {
+  bg: 'Báo giá',
+  mh: 'Mua hàng',
+  dxmh: 'DXMH',
+  img: 'Chứng từ COM',
+  other: 'File khác',
+  license: 'License'
+}
+
+function isPoModalPasteBlocked(): boolean {
+  return Boolean(
     srDialog.show ||
     uploadModeChoiceModal.value.show ||
     importCustConflictModal.value.show ||
     scanConfirmModal.value.show ||
+    aiScanningModal.value.show ||
+    aiScanConfirmModal.value.show ||
     showUnsavedPoCloseModal.value ||
+    showExistingLicensePicker.value ||
+    showPoLicenseVendorPicker.value ||
+    poGoodsDbSyncModal.value.show ||
+    goodsDbLoadingModal.value.show ||
+    recipientPickerModal.value.show ||
+    industryPickerModal.value.show ||
+    customerGroupPickerModal.value?.show ||
+    dbCustomerDetailModal.value.show ||
     loading.value
-  ) {
-    return
+  )
+}
+
+function isMainPagePasteBlocked(): boolean {
+  return Boolean(
+    isPoModalPasteBlocked() ||
+    showYearModal.value ||
+    showFilterCustomerModal.value ||
+    showFilterNccModal.value ||
+    showExportModal.value ||
+    paymentModal.value.show ||
+    chartModal.value.show ||
+    editModal.value.show ||
+    showCraftCompareModal.value ||
+    reviewMindmapModal.value.show ||
+    craftVersionPickerModal.show ||
+    showSaleGuideModal.value ||
+    isSaleGuideSpotlightOpen.value
+  )
+}
+
+function stripVietnameseAccentsLower(raw: string): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .toLowerCase()
+}
+
+function resolveMainPagePasteChoice(files: File[]): 'bg' | 'dxmh' | 'report' {
+  if (hoveredAddChoice.value) return hoveredAddChoice.value
+  const normalizedNames = files.map((f) => stripVietnameseAccentsLower(f.name))
+  if (normalizedNames.some((n) => /(sale[\s_-]?report|tong[\s_-]?hop|report[\s_-]?import)/i.test(n))) {
+    return 'report'
   }
-
-  const cb = e.clipboardData
-  if (!cb) return
-
-  const collectedFiles: File[] = []
-  const seenSigs = new Set<string>()
-  const pushUniqueFile = (f: File | null | undefined) => {
-    if (!f) return
-    const sig = `${f.name}|${f.size}|${f.type}|${f.lastModified}`
-    if (seenSigs.has(sig)) return
-    seenSigs.add(sig)
-    collectedFiles.push(f)
+  if (normalizedNames.some((n) => /(dxmh|de[\s_-]?xuat|mua[\s_-]?hang)/i.test(n))) {
+    return 'dxmh'
   }
+  return 'bg'
+}
 
-  if (cb.files && cb.files.length > 0) {
-    Array.from(cb.files).forEach(pushUniqueFile)
-  }
-  if (cb.items && cb.items.length > 0) {
-    for (let i = 0; i < cb.items.length; i++) {
-      const it = cb.items[i]
-      if (it && it.kind === 'file') {
-        pushUniqueFile(it.getAsFile())
-      }
-    }
-  }
-
-  // Nếu Clipboard chỉ chứa text (không có file hay hình ảnh) thì để trình duyệt dán text vào input như bình thường
-  if (collectedFiles.length === 0) return
-
+function processPoModalPastedFiles(collectedFiles: File[]): boolean {
+  if (!collectedFiles || collectedFiles.length === 0) return false
   const activeItem =
     multiEditModal.value.items[activeItemIdx.value] || multiEditModal.value.items[0] || null
-  if (!activeItem) return
+  if (!activeItem) return false
 
-  e.preventDefault()
-  e.stopPropagation()
-
+  poModalPasteFallbackHint.value = ''
   isPoLeftPaneCollapsed.value = false
-  const activeTab = getActivePreviewTab(activeItem)
-
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  const stamp = `${p(d.getDate())}${p(d.getMonth() + 1)}${d.getFullYear()}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
-  const prefixByTab: Record<string, string> = {
-    bg: 'Bao_gia_paste',
-    mh: 'Mua_hang_paste',
-    dxmh: 'DXMH_paste',
-    img: 'Chung_tu_COM',
-    other: 'Tai_lieu_khac',
-    license: 'License_paste'
+  if (isMobileShell.value) {
+    mobilePoPane.value = 'docs'
   }
-  const tabPrefix = prefixByTab[activeTab] || 'Tai_lieu_paste'
-
-  const normalizedFiles = collectedFiles.map((f, idx) => {
-    const rawName = String(f.name || '').trim()
-    const isGenericClipName = !rawName || /^(image|clipboard|blob|untitled)(\.[a-z0-9]+)?$/i.test(rawName)
-    if (!isGenericClipName) return f
-
-    const extFromName = rawName.includes('.') ? rawName.split('.').pop() : ''
-    const extFromMime = f.type && f.type.includes('/') ? f.type.split('/')[1].split('+')[0] : ''
-    const ext = (extFromName || extFromMime || 'png').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png'
-    const suffix = collectedFiles.length > 1 ? `_${idx + 1}` : ''
-    const finalName = `${tabPrefix}_${stamp}${suffix}.${ext}`
-    return new File([f], finalName, {
-      type: f.type || 'image/png',
-      lastModified: f.lastModified || Date.now()
-    })
-  })
+  const activeTab = getActivePreviewTab(activeItem)
+  const tabPrefix = PO_MODAL_PASTE_PREFIX_BY_TAB[activeTab] || 'Tai_lieu_paste'
+  const tabLabel = PO_MODAL_PASTE_LABEL_BY_TAB[activeTab] || 'chứng từ'
+  const normalizedFiles = normalizePastedFiles(collectedFiles, tabPrefix)
+  if (normalizedFiles.length === 0) return false
 
   if (activeTab === 'bg') {
     const tgt = { row: activeItem, type: 'update_item_bao_gia' as const }
@@ -31148,6 +31264,7 @@ function handlePoModalClipboardPaste(e: ClipboardEvent) {
       scanTargetItem: null,
       importTargetVal: { ...tgt }
     }
+    showSrPasteToast(`Đã dán 1 file vào tab ${tabLabel}.`)
   } else if (activeTab === 'mh') {
     const tgt = { row: activeItem, type: 'update_item_mua_hang' as const }
     importTarget.value = tgt
@@ -31160,9 +31277,11 @@ function handlePoModalClipboardPaste(e: ClipboardEvent) {
       scanTargetItem: null,
       importTargetVal: { ...tgt }
     }
+    showSrPasteToast(`Đã dán 1 file vào tab ${tabLabel}.`)
   } else if (activeTab === 'dxmh') {
     dxmhTargetItem.value = activeItem
     void handleDxmhFilesUpload([normalizedFiles[0]], activeItem)
+    showSrPasteToast(`Đã dán 1 file vào tab ${tabLabel}.`)
   } else if (activeTab === 'img') {
     scanTarget.value = activeItem
     uploadModeChoiceModal.value = {
@@ -31174,13 +31293,130 @@ function handlePoModalClipboardPaste(e: ClipboardEvent) {
       scanTargetItem: activeItem,
       importTargetVal: null
     }
+    showSrPasteToast(`Đã dán 1 file vào tab ${tabLabel}.`)
   } else if (activeTab === 'license') {
     licenseFilesTargetItem.value = activeItem
     void handleLicenseFilesUpload(normalizedFiles, activeItem)
+    showSrPasteToast(`Đã dán ${normalizedFiles.length} file vào tab ${tabLabel}.`)
   } else {
     otherFilesTargetItem.value = activeItem
     void handleOtherFilesUpload(normalizedFiles, activeItem)
+    showSrPasteToast(`Đã dán ${normalizedFiles.length} file vào tab ${tabLabel}.`)
   }
+  return true
+}
+
+async function pasteFromClipboardToPoModal() {
+  if (!multiEditModal.value.show || isPoModalPasteBlocked()) return
+  const activeItem =
+    multiEditModal.value.items[activeItemIdx.value] || multiEditModal.value.items[0] || null
+  if (!activeItem) return
+
+  const activeTab = getActivePreviewTab(activeItem)
+  const accept = activeTab === 'license' ? '.pdf,image/*' : UNIVERSAL_IMPORT_ACCEPT
+  const res = await readFilesFromClipboardApi({
+    accept,
+    prefix: PO_MODAL_PASTE_PREFIX_BY_TAB[activeTab] || 'Tai_lieu_paste'
+  })
+
+  if (!res.supported || res.denied) {
+    const hint = 'Trình duyệt chặn đọc clipboard tự động — hãy dùng Ctrl+V hoặc chọn file'
+    poModalPasteFallbackHint.value = hint
+    showSrPasteToast(hint, 'warning', 4200)
+    return
+  }
+
+  if (res.files.length === 0) {
+    if (res.rejected.length > 0) {
+      showSrPasteToast(
+        activeTab === 'license'
+          ? 'File trong clipboard không đúng định dạng tab License (hỗ trợ PDF, ảnh).'
+          : 'File trong clipboard không đúng định dạng được hỗ trợ.',
+        'warning',
+        3600
+      )
+    } else {
+      showSrPasteToast('Clipboard hiện không có hình ảnh hoặc tệp nào để dán.', 'warning', 3200)
+    }
+    return
+  }
+
+  processPoModalPastedFiles(res.files)
+}
+
+function handlePoModalClipboardPaste(e: ClipboardEvent) {
+  if (!multiEditModal.value.show) return
+  if (isPoModalPasteBlocked()) return
+
+  const collectedFiles = extractClipboardFiles(e)
+  // Nếu Clipboard chỉ chứa text (hoặc cell text từ Excel dán vào input) thì để trình duyệt xử lý bình thường
+  if (collectedFiles.length === 0) return
+
+  const activeItem =
+    multiEditModal.value.items[activeItemIdx.value] || multiEditModal.value.items[0] || null
+  if (!activeItem) return
+
+  e.preventDefault()
+  e.stopPropagation()
+  processPoModalPastedFiles(collectedFiles)
+}
+
+function handleGlobalSaleReportPaste(e: ClipboardEvent) {
+  if (multiEditModal.value.show) {
+    handlePoModalClipboardPaste(e)
+    return
+  }
+  if (isMainPagePasteBlocked()) return
+
+  const collectedFiles = extractClipboardFiles(e)
+  if (collectedFiles.length === 0) return
+
+  const targetChoice = resolveMainPagePasteChoice(collectedFiles)
+  const accept = targetChoice === 'report' ? '.xlsx,.xls' : UNIVERSAL_IMPORT_ACCEPT
+  const { matched, rejected } = filterFilesByAccept(collectedFiles, accept)
+  const targetLabel =
+    targetChoice === 'report'
+      ? 'Import Report'
+      : targetChoice === 'dxmh'
+        ? 'Import DXMH'
+        : 'Import Báo giá'
+
+  e.preventDefault()
+
+  if (matched.length === 0) {
+    const expectedLabel =
+      targetChoice === 'report' ? 'Excel (.xlsx, .xls)' : 'Ảnh, PDF, Excel, Word'
+    showSrPasteToast(
+      `File vừa dán không đúng định dạng cho ${targetLabel} (hỗ trợ ${expectedLabel}).`,
+      'warning',
+      4000
+    )
+    return
+  }
+
+  showAddChoiceModal.value = false
+  hoveredAddChoice.value = null
+
+  const prefix =
+    targetChoice === 'report'
+      ? 'Sale_report_paste'
+      : targetChoice === 'dxmh'
+        ? 'DXMH_paste'
+        : 'Bao_gia_paste'
+  const normalized = normalizePastedFiles(matched, prefix)
+  const syntheticEvent = createSyntheticFileChangeEvent(normalized)
+  const skippedNote = rejected.length > 0 ? ` (bỏ qua ${rejected.length} file sai định dạng)` : ''
+
+  if (targetChoice === 'bg') {
+    importTarget.value = { row: null, type: 'bao_gia' }
+    onFileSelected(syntheticEvent)
+  } else if (targetChoice === 'dxmh') {
+    dxmhTargetItem.value = null
+    void onDxmhSelected(syntheticEvent)
+  } else {
+    onReportFilesSelected(syntheticEvent)
+  }
+  showSrPasteToast(`Đã dán ${normalized.length} file vào ${targetLabel}${skippedNote}.`)
 }
 
 interface QuotePdfToken {
@@ -41644,6 +41880,50 @@ const isAnySaleModalOpen = computed(() => Boolean(
   color: #ffffff;
 }
 
+.sr-po-doc-btn.is-paste {
+  padding: 0 8px;
+  background: rgba(168, 85, 247, 0.14);
+  border: 1px solid rgba(192, 132, 252, 0.36);
+  color: #d8b4fe;
+}
+
+.sr-po-doc-btn.is-paste:hover {
+  background: rgba(168, 85, 247, 0.26);
+  color: #ffffff;
+}
+
+.sr-po-paste-fallback-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sr-po-paste-fallback-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  line-height: 1;
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.sr-po-paste-fallback-close:hover {
+  opacity: 1;
+}
+
 .sr-po-doc-stage {
   flex: 1;
   min-height: 0;
@@ -47155,6 +47435,18 @@ const isAnySaleModalOpen = computed(() => Boolean(
   background: #ecfdf5;
   border-color: #6ee7b7;
   color: #059669;
+}
+
+.sr-po-modal.is-light .sr-po-doc-btn.is-paste {
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+  color: #7c3aed;
+}
+
+.sr-po-modal.is-light .sr-po-paste-fallback-hint {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
 }
 
 .sr-po-modal.is-light .sr-modal-finance-grid {
@@ -69511,5 +69803,44 @@ const isAnySaleModalOpen = computed(() => Boolean(
   background: #2563eb;
   border-color: #2563eb;
   color: #ffffff;
+}
+
+.sr-paste-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100200;
+  max-width: min(92vw, 520px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+.sr-paste-toast.is-warning {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.sr-paste-toast.is-light {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: #7dd3fc;
+  color: #0369a1;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.sr-paste-toast.is-light.is-warning {
+  border-color: #fcd34d;
+  color: #92400e;
+  background: #fffbeb;
 }
 </style>
