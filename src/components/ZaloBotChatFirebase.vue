@@ -254,7 +254,7 @@
                 msg.ok === false ? 'is-failed' : ''
               ]"
             >
-              <div class="zchat-bubble">
+              <div class="zchat-bubble" :class="{ 'has-file': hasFileAttachment(msg) }">
                 <div class="zchat-bubble-meta">
                   <span class="zchat-bubble-sender">
                     <template v-if="msg.direction === 'in'">
@@ -819,7 +819,7 @@ const composerPlaceholder = computed(() => {
     return `Nhập chú thích kèm ${imgCount} ảnh & ${fileCount} tệp gửi tới ${name}... (Ctrl + Enter để gửi)`
   }
   if (fileCount > 0) {
-    return `Nhập chú thích kèm ${fileCount} tệp gửi tới ${name}... (Ctrl + Enter để gửi)`
+    return `Nhập tin nhắn gửi kèm ${fileCount} tệp tới ${name} (sẽ tách tin chữ riêng cho Zalo)... (Ctrl + Enter để gửi)`
   }
   if (imgCount > 0) {
     return `Nhập chú thích kèm ${imgCount} ảnh gửi tới ${name}... (Ctrl + Enter để gửi)`
@@ -1768,7 +1768,7 @@ const sendChatMessageNow = async () => {
           direction: 'out',
           chatId: targetChatId,
           senderName: config.value.botName || 'Bot SONAI SI',
-          text: !hasPhotos && idx === 0 && finalText ? finalText : `[Tệp: ${item.name}]`,
+          text: `[Tệp: ${item.name}]`,
           photoUrl: '',
           fileUrl: item.remoteUrl || '',
           fileName: item.name,
@@ -1792,7 +1792,34 @@ const sendChatMessageNow = async () => {
         })
       })
 
-      optimisticMessages.value.push(...photoOptItems, ...fileOptItems)
+      // Zalo sendFile không hiển thị caption -> đẩy bong bóng tin chữ tạm tách riêng phía sau các file
+      let separatedTextOpt = null
+      if (!hasPhotos && hasFiles && finalText) {
+        const textUid = `opt_ftxt_${nowBase}_${Math.random().toString(36).slice(2, 6)}`
+        optUids.push(textUid)
+        separatedTextOpt = reactive({
+          uid: textUid,
+          direction: 'out',
+          chatId: targetChatId,
+          senderName: config.value.botName || 'Bot SONAI SI',
+          text: finalText,
+          photoUrl: '',
+          timestamp: new Date(nowBase + photoQueue.length + fileQueue.length + 1).toISOString(),
+          source: 'agent_chat',
+          ok: true,
+          sending: true,
+          sendingLabel: 'Chờ gửi sau tệp...',
+          isAgentSource: true,
+          isAutoSystem: false,
+          _revokeUrl: ''
+        })
+      }
+
+      optimisticMessages.value.push(
+        ...photoOptItems,
+        ...fileOptItems,
+        ...(separatedTextOpt ? [separatedTextOpt] : [])
+      )
       scrollToBottom()
 
       let photoOkCount = 0
@@ -1800,6 +1827,8 @@ const sendChatMessageNow = async () => {
       let fileArchivedCount = 0
       let fileDirectOnlyNote = ''
       let firstError = ''
+      let separatedTextSent = false
+      let separatedTextError = ''
 
       if (hasPhotos) {
         // Nén & tải lên Cloudinary SONG SONG tất cả ảnh để tối ưu tốc độ tối đa
@@ -1856,7 +1885,7 @@ const sendChatMessageNow = async () => {
           const item = fileQueue[i]
           sendingStatusText.value =
             fileQueue.length > 1 ? `Gửi file ${i + 1}/${fileQueue.length}...` : 'Đang gửi file...'
-          const captionForThis = !captionSent ? finalText : ''
+          // Truyền caption rỗng để tách phần text thành 1 tin sendMessage riêng sau khi gửi xong toàn bộ tệp
           const r = await sendZaloBotFile({
             botToken: config.value.botToken,
             chatId: targetChatId,
@@ -1865,7 +1894,7 @@ const sendChatMessageNow = async () => {
             fileName: item.name,
             fileSize: item.size || 0,
             fileType: item.type || '',
-            caption: captionForThis,
+            caption: '',
             source: 'agent_chat_file',
             archiveToCloudinary: shouldArchiveFiles
           })
@@ -1873,7 +1902,6 @@ const sendChatMessageNow = async () => {
           if (r && r.ok) {
             fileOkCount++
             totalOk++
-            if (captionForThis) captionSent = true
             if (r.fileArchived) {
               fileArchivedCount++
             } else if (!item.remoteUrl && !fileDirectOnlyNote && r.fileArchiveNote) {
@@ -1883,12 +1911,59 @@ const sendChatMessageNow = async () => {
             firstError = r?.description || 'Lỗi gửi tệp'
           }
         }
+
+        // Gửi tin nhắn văn bản tách riêng ngay sau tệp để phía người dùng Zalo nhận đủ cả file lẫn chữ
+        if (finalText && !captionSent && fileOkCount > 0) {
+          if (!separatedTextOpt) {
+            const textUid = `opt_ftxt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+            optUids.push(textUid)
+            separatedTextOpt = reactive({
+              uid: textUid,
+              direction: 'out',
+              chatId: targetChatId,
+              senderName: config.value.botName || 'Bot SONAI SI',
+              text: finalText,
+              photoUrl: '',
+              timestamp: new Date().toISOString(),
+              source: 'agent_chat',
+              ok: true,
+              sending: true,
+              sendingLabel: 'Đang gửi tin chữ...',
+              isAgentSource: true,
+              isAutoSystem: false,
+              _revokeUrl: ''
+            })
+            optimisticMessages.value.push(separatedTextOpt)
+            scrollToBottom()
+          } else {
+            separatedTextOpt.sendingLabel = 'Đang gửi tin chữ...'
+          }
+          sendingStatusText.value = 'Đang gửi tin chữ...'
+          await new Promise((resolve) => setTimeout(resolve, 260))
+          const txtRes = await sendZaloBotMessage({
+            botToken: config.value.botToken,
+            chatId: targetChatId,
+            text: finalText,
+            source: 'agent_chat'
+          })
+          removeOptimisticByUids([separatedTextOpt.uid])
+          if (txtRes && txtRes.ok) {
+            captionSent = true
+            separatedTextSent = true
+          } else {
+            separatedTextError = txtRes?.description || 'Lỗi gửi tin nhắn văn bản'
+            draftText.value = rawDraft
+          }
+        } else if (separatedTextOpt) {
+          removeOptimisticByUids([separatedTextOpt.uid])
+        }
       }
 
       const totalRequested = photoQueue.length + fileQueue.length
       const summaryParts = []
       if (photoOkCount > 0) summaryParts.push(`${photoOkCount} ảnh`)
       if (fileOkCount > 0) summaryParts.push(`${fileOkCount} tệp`)
+      if (separatedTextSent) summaryParts.push('1 tin nhắn chữ')
       const timeLabel = new Date().toLocaleTimeString('vi-VN')
 
       let archiveSuffix = ''
@@ -1903,13 +1978,16 @@ const sendChatMessageNow = async () => {
         }
       }
 
-      if (totalOk === totalRequested) {
+      if (totalOk === totalRequested && !separatedTextError) {
         sendFeedback.ok = true
         sendFeedback.text = `Đã gửi ${summaryParts.join(' & ')} tới ${targetName} lúc ${timeLabel}${archiveSuffix}.`
         scrollToBottom()
       } else if (totalOk > 0) {
+        const errReasons = [firstError, separatedTextError ? `tin chữ: ${separatedTextError}` : '']
+          .filter(Boolean)
+          .join('; ')
         sendFeedback.ok = false
-        sendFeedback.text = `Đã gửi ${summaryParts.join(' & ')}/${totalRequested} mục${archiveSuffix} (có mục lỗi: ${firstError}).`
+        sendFeedback.text = `Đã gửi ${summaryParts.join(' & ')}${archiveSuffix} (có mục lỗi: ${errReasons}).`
         scrollToBottom()
       } else {
         if (hasText && !captionSent) {
@@ -2580,6 +2658,9 @@ onUnmounted(() => {
   gap: 6px;
   border: 1px solid transparent;
 }
+.zchat-bubble.has-file {
+  max-width: min(76%, 480px);
+}
 .zchat-msg-row.is-in .zchat-bubble {
   background: #1e293b;
   border-color: #334155;
@@ -3122,7 +3203,9 @@ onUnmounted(() => {
   background: rgba(2, 6, 23, 0.42);
   border: 1px solid rgba(148, 163, 184, 0.24);
   min-width: min(260px, 100%);
-  max-width: min(440px, 100%);
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .zchat-file-info {
   flex: 1;
@@ -3376,7 +3459,8 @@ onUnmounted(() => {
     align-items: center;
     justify-content: center;
   }
-  .zchat-bubble {
+  .zchat-bubble,
+  .zchat-bubble.has-file {
     max-width: 88%;
   }
   .zchat-chat-head {

@@ -618,10 +618,10 @@ export const sendZaloBotFile = async ({
     String(fileType || (hasLocalFile ? file.type : '') || '').trim() ||
     extractFileExtension(resolvedFileName, cleanFileUrl)
 
+  // Zalo Bot API sendFile không hiển thị trường caption trên phía người dùng Zalo,
+  // nên luôn tách phần văn bản (nếu có) thành một tin nhắn sendMessage riêng sau khi gửi file.
   const fullCaption = String(caption || '').trim()
-  const firstCaption = fullCaption.slice(0, 1950)
-  const overflowText = fullCaption.length > 1950 ? fullCaption.slice(1950).trim() : ''
-  const logText = firstCaption || `[Tệp: ${resolvedFileName}]`
+  const logText = `[Tệp: ${resolvedFileName}]`
 
   let data = null
   let ok = false
@@ -639,7 +639,6 @@ export const sendZaloBotFile = async ({
         fd.append('chat_id', cleanChatId)
         fd.append('file', file, resolvedFileName)
         fd.append('file_name', resolvedFileName)
-        if (firstCaption) fd.append('caption', firstCaption)
         return await callZaloBotApi(botToken, 'sendFile', fd)
       })().catch((err) => ({ ok: false, description: err?.message || 'Lỗi kết nối API Zalo' }))
 
@@ -687,8 +686,7 @@ export const sendZaloBotFile = async ({
         const fallbackRes = await callZaloBotApi(botToken, 'sendFile', {
           chat_id: cleanChatId,
           file_url: cloudinaryUrl,
-          file_name: resolvedFileName,
-          ...(firstCaption ? { caption: firstCaption } : {})
+          file_name: resolvedFileName
         }).catch((err) => ({ ok: false, description: err?.message || directRes?.description }))
         if (fallbackRes && fallbackRes.ok) {
           data = fallbackRes
@@ -700,8 +698,7 @@ export const sendZaloBotFile = async ({
       const payload = {
         chat_id: cleanChatId,
         file_url: cleanFileUrl,
-        file_name: resolvedFileName,
-        ...(firstCaption ? { caption: firstCaption } : {})
+        file_name: resolvedFileName
       }
       data = await callZaloBotApi(botToken, 'sendFile', payload)
       ok = Boolean(data && data.ok)
@@ -737,14 +734,20 @@ export const sendZaloBotFile = async ({
       response: data?.description || (ok ? 'Thành công' : 'Lỗi gửi tệp')
     })
 
-    if (ok && overflowText) {
+    let captionSent = false
+    let captionError = ''
+    if (ok && fullCaption) {
       await sleepMs(260)
-      await sendZaloBotMessage({
+      const capRes = await sendZaloBotMessage({
         botToken,
         chatId: cleanChatId,
-        text: overflowText,
-        source: `${source}_overflow`
+        text: fullCaption,
+        source: source === 'agent_chat_file' ? 'agent_chat' : `${source}_caption`
       })
+      captionSent = Boolean(capRes && capRes.ok)
+      if (!captionSent) {
+        captionError = capRes?.description || 'Lỗi gửi tin nhắn văn bản kèm theo'
+      }
     }
 
     return {
@@ -755,6 +758,8 @@ export const sendZaloBotFile = async ({
       fileArchived,
       fileArchiveNote: fileArchived ? '' : fileArchiveNote,
       fileDelivery: deliveryMode,
+      captionSent,
+      captionError,
       description: data?.description || (ok ? 'Thành công' : 'Lỗi gửi tệp')
     }
   } catch (err) {
