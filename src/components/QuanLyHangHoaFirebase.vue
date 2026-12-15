@@ -1264,13 +1264,36 @@
 
             <div class="qlhh-fm-title-block">
               <div class="qlhh-fm-title-row">
-                <h2>{{ isEditing ? 'Cập Nhật Hàng Hóa' : 'Thêm Hàng Hóa Mới' }}</h2>
+                <h2>{{ isEditing ? 'Cập Nhật Hàng Hóa' : (addModalMode === 'multi' ? 'Thêm Nhiều Hàng Hóa' : 'Thêm Hàng Hóa Mới') }}</h2>
                 <span
-                  v-if="formData.sku_code || formData.Ma_hang"
+                  v-if="(isEditing || addModalMode === 'single') && (formData.sku_code || formData.Ma_hang)"
                   class="qlhh-code-pill is-sku tabular-nums"
                 >
                   {{ formData.sku_code || formData.Ma_hang }}
                 </span>
+
+                <div v-if="!isEditing" class="qlhh-fm-mode-switch" role="tablist" aria-label="Chế độ thêm mới">
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="addModalMode === 'single'"
+                    class="qlhh-fm-mode-btn"
+                    :class="{ active: addModalMode === 'single' }"
+                    @click="addModalMode = 'single'"
+                  >
+                    Thêm 1 hàng hóa
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    :aria-selected="addModalMode === 'multi'"
+                    class="qlhh-fm-mode-btn"
+                    :class="{ active: addModalMode === 'multi' }"
+                    @click="addModalMode = 'multi'"
+                  >
+                    Thêm nhiều hàng hóa
+                  </button>
+                </div>
               </div>
 
               <div v-if="isEditing && (formData.last_updated || (activePriceList && formData._has_pl_entry))" class="qlhh-fm-meta-row">
@@ -1287,7 +1310,7 @@
           </div>
 
           <div class="qlhh-fm-head-right">
-            <div class="qlhh-fm-live-pills hide-sm-head tabular-nums">
+            <div v-if="isEditing || addModalMode === 'single'" class="qlhh-fm-live-pills hide-sm-head tabular-nums">
               <span class="fm-live-pill is-violet">
                 <small>Giá vốn:</small>
                 <strong>{{ formatCurrency(formData.Gia_tieu_chuan || 0, formData.Don_vi_tien_te) }}</strong>
@@ -1303,7 +1326,7 @@
         </header>
 
         <!-- BODY 2 CỘT BENTO RỘNG 100% -->
-        <div class="qlhh-fm-body">
+        <div v-show="isEditing || addModalMode === 'single'" class="qlhh-fm-body">
           <form @submit.prevent="saveItem" class="qlhh-fm-2col">
             <!-- CỘT TRÁI: ĐỊNH DANH & MÔ TẢ KỸ THUẬT -->
             <div class="qlhh-fm-col">
@@ -1701,7 +1724,7 @@
                   <label
                     class="qlhh-ghost-btn is-xs is-sky-tint"
                     style="cursor: pointer;"
-                    title="Tải lên chứng từ, file báo giá hoặc ảnh chụp kèm bộ giá hiện tại"
+                    title="Tải lên chứng từ, file báo giá hoặc ảnh chụp kèm bộ giá hiện tại (hoặc nhấn Ctrl + V để dán trực tiếp)"
                   >
                     <input
                       type="file"
@@ -1719,7 +1742,7 @@
                 </p>
 
                 <div v-if="!getProductFileHistory(formData).length" class="qlhh-files-empty">
-                  Chưa có tệp đính kèm. Khi bạn Import Excel / Mua hàng / Đối chiếu ảnh hoặc bấm <strong>"Đính kèm file / ảnh"</strong>, tệp kèm lịch sử giá sẽ được lưu tại đây.
+                  Chưa có tệp đính kèm. Khi bạn Import Excel / Mua hàng / Đối chiếu ảnh, bấm <strong>"Đính kèm file / ảnh"</strong> hoặc nhấn <strong>Ctrl + V</strong> để dán trực tiếp, tệp kèm lịch sử giá sẽ được lưu tại đây.
                 </div>
 
                 <div v-else class="qlhh-file-list">
@@ -1806,7 +1829,7 @@
         </div>
 
         <!-- STICKY FOOTER -->
-        <footer class="qlhh-fm-foot">
+        <footer v-show="isEditing || addModalMode === 'single'" class="qlhh-fm-foot">
           <div class="qlhh-fm-foot-left">
             <button
               v-if="isEditing"
@@ -1833,6 +1856,467 @@
             </button>
           </div>
         </footer>
+
+        <!-- CHẾ ĐỘ THÊM NHIỀU HÀNG HÓA (MỖI HÀNG HÓA LÀ 1 TAB + TAB XỬ LÝ TRÙNG MÃ) -->
+        <BulkAddHangHoaPanel
+          v-if="!isEditing"
+          v-show="addModalMode === 'multi'"
+          ref="bulkAddPanelRef"
+          :ui-theme="uiTheme"
+          :existing-items="items"
+          :supplier-options="supplierFilterOptions"
+          :category-options="categoryFilterOptions"
+          :default-usd-rate="currentSystemUsdRate > 1 ? currentSystemUsdRate : 26200"
+          :active-price-list="activePriceList"
+          :saving="saving"
+          :build-auto-ma-hang="buildAutoMaHangWithSku"
+          :format-currency="formatCurrency"
+          :format-last-updated="formatLastUpdated"
+          @submit="saveBulkAddItems"
+          @confirm-close="forceCloseModal"
+        >
+          <!-- FORM CỦA TỪNG TAB: CÙNG BỐ CỤC VỚI "THÊM 1 HÀNG HÓA" -->
+          <template #form="{ row, api, state }">
+            <div class="qlhh-fm-2col">
+              <!-- CỘT TRÁI: ĐỊNH DANH & MÔ TẢ KỸ THUẬT -->
+              <div class="qlhh-fm-col">
+                <!-- TAB BENTO 1: ĐỊNH DANH & PHÂN LOẠI -->
+                <section class="qlhh-bento-box">
+                  <div class="qlhh-bento-head is-sky">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                    <span>Định Danh &amp; Phân Loại Sản Phẩm</span>
+                  </div>
+
+                  <div class="qlhh-fm-grid">
+                    <div class="qlhh-field">
+                      <label>Mã hàng <span class="required">*</span></label>
+                      <input
+                        v-model="row.Ma_hang"
+                        type="text"
+                        class="qlhh-fm-input is-mono tabular-nums"
+                        :class="{ 'is-field-error': state.missingCode }"
+                        placeholder="Tự ghép kèm SKU Code (hoặc tự nhập)..."
+                        @input="api.onMaManual(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>SKU Code (Mã SKU hãng)</label>
+                      <input
+                        v-model="row.sku_code"
+                        type="text"
+                        class="qlhh-fm-input is-mono tabular-nums"
+                        placeholder="VD: XS230012ZZNCAA, KL4867RA*FQ..."
+                        @input="api.syncMa(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field col-span-2">
+                      <label>Tên hàng hóa <span class="required">*</span></label>
+                      <input
+                        v-model="row.Ten_hang"
+                        type="text"
+                        data-ba-focus="name"
+                        class="qlhh-fm-input"
+                        :class="{ 'is-field-error': state.missingName }"
+                        placeholder="Nhập tên chính thức của sản phẩm / dịch vụ..."
+                        @input="api.syncMa(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field col-span-2">
+                      <label>Tên hàng hóa khi xuất báo giá</label>
+                      <input
+                        v-model="row.Ten_hang_bao_gia"
+                        type="text"
+                        class="qlhh-fm-input"
+                        placeholder="Tên tùy chỉnh hiển thị trên bảng báo giá khách hàng (tùy chọn)..."
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Nhà cung cấp / Hãng</label>
+                      <input
+                        v-model="row.Ten_nha_cung_cap"
+                        type="text"
+                        list="ba-ncc-list"
+                        class="qlhh-fm-input"
+                        placeholder="VD: SOPHOS, KASPERSKY, ACRONIS..."
+                        @input="api.onSupplierInput(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Danh mục</label>
+                      <input
+                        v-model="row.Danh_muc"
+                        type="text"
+                        list="ba-cat-list"
+                        class="qlhh-fm-input"
+                        placeholder="VD: ENDPOINT PROTECTION, FIREWALL..."
+                        @input="api.syncMa(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Loại hàng (New / Renewal)</label>
+                      <input
+                        v-model="row.Type"
+                        type="text"
+                        list="ba-type-list"
+                        class="qlhh-fm-input"
+                        placeholder="New / Renewal / Hardware..."
+                        @input="api.syncMa(row)"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Đơn vị tính</label>
+                      <input
+                        v-model="row.DVT"
+                        type="text"
+                        class="qlhh-fm-input"
+                        placeholder="VD: License, Thiết bị, Gói, Năm..."
+                      />
+                    </div>
+
+                    <div class="qlhh-fm-grid-3 col-span-2">
+                      <div class="qlhh-field">
+                        <label>Volume (Users / Blocks)</label>
+                        <input
+                          v-model="row.volume"
+                          type="text"
+                          class="qlhh-fm-input tabular-nums"
+                          placeholder="VD: 1-9 users, 10-24 users..."
+                        />
+                      </div>
+
+                      <div class="qlhh-field">
+                        <label>License duration</label>
+                        <input
+                          v-model="row.License_duration"
+                          type="text"
+                          class="qlhh-fm-input tabular-nums"
+                          placeholder="VD: 12 months, 36 months..."
+                        />
+                      </div>
+
+                      <div class="qlhh-field">
+                        <label>Thời hạn bảo hành</label>
+                        <input
+                          v-model="row.thoi_han_bao_hanh"
+                          type="text"
+                          class="qlhh-fm-input tabular-nums"
+                          placeholder="VD: 12 tháng..."
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- TAB BENTO 2: MÔ TẢ & DIỄN GIẢI BÁO GIÁ -->
+                <section class="qlhh-bento-box">
+                  <div class="qlhh-bento-head is-slate">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                    <span>Mô Tả Kỹ Thuật &amp; Diễn Giải Báo Giá</span>
+                  </div>
+
+                  <div class="qlhh-fm-stack">
+                    <div class="qlhh-field">
+                      <label>Description nội bộ</label>
+                      <ExcelEditor
+                        v-model="row.Description"
+                        placeholder="VD: Workspace Protection - 1-9 users - 12 MOS..."
+                        class="features-excel-editor"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Diễn giải kỹ thuật nội bộ</label>
+                      <ExcelEditor
+                        v-model="row.Features"
+                        placeholder="Nhập thông số kỹ thuật / tính năng chi tiết..."
+                        class="features-excel-editor"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Diễn giải hiển thị trên báo giá</label>
+                      <ExcelEditor
+                        v-model="row.Dien_giai_bao_gia"
+                        placeholder="Nhập diễn giải tùy chỉnh khi xuất báo giá cho khách (tùy chọn)..."
+                        class="features-excel-editor"
+                      />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Ghi chú nội bộ</label>
+                      <textarea
+                        v-model="row.Ghi_chu"
+                        rows="2"
+                        class="qlhh-fm-textarea"
+                        placeholder="Ghi chú lưu ý riêng cho sale / mua hàng..."
+                      ></textarea>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <!-- CỘT PHẢI: CẤU TRÚC GIÁ & HỒ SƠ FILE LỊCH SỬ GIÁ -->
+              <div class="qlhh-fm-col">
+                <!-- TAB BENTO 3: CẤU TRÚC GIÁ & QUY ĐỔI TIỀN TỆ -->
+                <section class="qlhh-bento-box">
+                  <div class="qlhh-bento-head is-emerald">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                    <span>Cấu Trúc Giá &amp; Quy Đổi Tiền Tệ</span>
+                  </div>
+
+                  <div class="qlhh-fm-grid">
+                    <div class="qlhh-field" :class="{ 'col-span-2': row.Don_vi_tien_te === 'VND' }">
+                      <label>Đơn vị tiền tệ</label>
+                      <select v-model="row.Don_vi_tien_te" class="qlhh-fm-select" @change="api.onCurrencyChange(row)">
+                        <option value="VND">VND — Việt Nam Đồng</option>
+                        <option value="USD">USD — Đô la Mỹ</option>
+                      </select>
+                    </div>
+
+                    <div v-if="row.Don_vi_tien_te !== 'VND'" class="qlhh-field">
+                      <label>Tỉ giá quy đổi (VND)</label>
+                      <NumberInput v-model="row.Ti_gia" :decimals="0" class="qlhh-fm-input tabular-nums" />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Thuế VAT (%)</label>
+                      <NumberInput v-model="row.Thue_VAT" :decimals="2" class="qlhh-fm-input tabular-nums" />
+                    </div>
+
+                    <div class="qlhh-field">
+                      <label>Giá nhập tham chiếu</label>
+                      <NumberInput
+                        v-model="row.gia_nhap"
+                        :decimals="state.decimals"
+                        class="qlhh-fm-input tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <!-- KHỐI 1: GIÁ VỐN / OFF HÃNG -->
+                  <div class="qlhh-price-calc-card is-violet">
+                    <div class="pcc-top-row">
+                      <label class="pcc-label is-violet">Giá vốn / Off hãng</label>
+                      <span class="pcc-caption">Đơn giá mua sau thuế từ NCC / Hãng</span>
+                    </div>
+
+                    <NumberInput
+                      v-model="row.Gia_tieu_chuan"
+                      :decimals="state.decimals"
+                      class="qlhh-fm-input is-hero-num is-cost-hero tabular-nums"
+                      @update:modelValue="api.onCostChange(row)"
+                    />
+                  </div>
+
+                  <!-- KHỐI CẦU NỐI TÁCH BIỆT: TÍNH TOÁN 2 CHIỀU GIÁ VỐN ↔ GIÁ LIST -->
+                  <div class="qlhh-price-calc-card is-sky is-formula-bridge">
+                    <div class="pcc-top-row">
+                      <label class="pcc-label is-sky">Tính toán Giá vốn ↔ Giá List</label>
+                      <span class="pcc-caption">
+                        {{ row._markup.flow === 'sell_to_cost' ? 'Đang tính ngược từ Giá List → Giá vốn' : 'Đang tính xuôi từ Giá vốn → Giá List' }}
+                      </span>
+                    </div>
+
+                    <div class="qlhh-formula-bar">
+                      <button
+                        type="button"
+                        class="formula-title qlhh-flow-toggle-btn"
+                        :class="{ 'is-reverse': row._markup.flow === 'sell_to_cost' }"
+                        @click.stop="api.toggleFlow(row)"
+                        :title="row._markup.flow === 'sell_to_cost' ? 'Đang tính ngược: giữ Giá List → tính Giá vốn (nhấn để đảo chiều)' : 'Đang tính xuôi: giữ Giá vốn → tính Giá List (nhấn để đảo chiều)'"
+                      >
+                        <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4M7 4L3 8M7 4L11 8M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
+                        <span>{{ row._markup.flow === 'sell_to_cost' ? 'Giá List → Giá vốn' : 'Giá vốn → Giá List' }}</span>
+                      </button>
+
+                      <div class="formula-controls">
+                        <select
+                          v-model="row._markup.direction"
+                          class="qlhh-mini-select"
+                          :class="row._markup.direction === 'decrease' ? 'is-rose' : 'is-emerald'"
+                          @change="api.applyMarkup(row)"
+                        >
+                          <option value="increase">Tăng (+)</option>
+                          <option value="decrease">Giảm (-)</option>
+                        </select>
+
+                        <select
+                          v-model="row._markup.type"
+                          class="qlhh-mini-select"
+                          @change="api.applyMarkup(row)"
+                        >
+                          <option value="percent">Theo %</option>
+                          <option value="amount">Số tiền</option>
+                        </select>
+
+                        <div v-if="row._markup.type === 'percent'" class="qlhh-unit-input-wrap">
+                          <NumberInput
+                            v-model="row._markup.value"
+                            :decimals="2"
+                            class="qlhh-mini-num tabular-nums"
+                            @update:modelValue="api.applyMarkup(row)"
+                          />
+                          <span class="unit-suffix">%</span>
+                        </div>
+                        <div v-else class="qlhh-unit-input-wrap is-amount">
+                          <NumberInput
+                            v-model="row._markup.value"
+                            :decimals="state.decimals"
+                            class="qlhh-mini-num is-wide tabular-nums"
+                            @update:modelValue="api.applyMarkup(row)"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- KHỐI 2: GIÁ LIST / ĐƠN GIÁ BẢNG GIÁ -->
+                  <div class="qlhh-price-calc-card is-emerald">
+                    <div class="pcc-top-row">
+                      <div class="pcc-label-cluster">
+                        <label class="pcc-label is-emerald">Giá List</label>
+                        <span
+                          v-if="toNum(row.Gia_tieu_chuan) > 0 && toNum(row.Don_gia) > 0"
+                          class="pl-card-diff-badge tabular-nums"
+                          :class="toNum(row.Don_gia) > toNum(row.Gia_tieu_chuan) ? 'up' : (toNum(row.Don_gia) < toNum(row.Gia_tieu_chuan) ? 'down' : 'neutral')"
+                        >
+                          {{ api.costDiffBadge(row) }}
+                        </span>
+                      </div>
+                    </div>
+
+                    <NumberInput
+                      v-model="row.Don_gia"
+                      :decimals="state.decimals"
+                      class="qlhh-fm-input is-hero-num is-sell-hero tabular-nums"
+                      @update:modelValue="api.onSellChange(row)"
+                    />
+                  </div>
+                </section>
+
+                <!-- TAB BENTO 4: TỆP ĐÍNH KÈM & LỊCH SỬ BÁO GIÁ (CHUẨN UNIFIED FILE-ACTION PALETTE) -->
+                <section class="qlhh-bento-box is-files-box">
+                  <div class="qlhh-bento-head is-sky is-between">
+                    <div class="bento-head-title">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                      <span>Tệp Đính Kèm &amp; Lịch Sử Giá</span>
+                      <span class="bento-count-pill tabular-nums">{{ getProductFileHistory(row).length }}</span>
+                    </div>
+
+                    <label
+                      class="qlhh-ghost-btn is-xs is-sky-tint"
+                      style="cursor: pointer;"
+                      title="Tải lên chứng từ, file báo giá hoặc ảnh chụp kèm bộ giá hiện tại (hoặc nhấn Ctrl + V để dán trực tiếp)"
+                    >
+                      <input
+                        type="file"
+                        multiple
+                        style="display: none;"
+                        @change="handleAttachFileToFormData($event, row)"
+                      />
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                      <span>Đính kèm file / ảnh</span>
+                    </label>
+                  </div>
+
+                  <p class="qlhh-files-hint">
+                    Mốc thời gian bên dưới lưu độc lập theo lúc tải từng tệp lên, không bị thay đổi khi chỉnh sửa thông tin hàng hóa.
+                  </p>
+
+                  <div v-if="!getProductFileHistory(row).length" class="qlhh-files-empty">
+                    Chưa có tệp đính kèm. Khi bạn Import Excel / Mua hàng / Đối chiếu ảnh, bấm <strong>"Đính kèm file / ảnh"</strong> hoặc nhấn <strong>Ctrl + V</strong> để dán trực tiếp, tệp kèm lịch sử giá sẽ được lưu tại đây.
+                  </div>
+
+                  <div v-else class="qlhh-file-list">
+                    <div
+                      v-for="(fEntry, fIdx) in getProductFileHistory(row)"
+                      :key="fEntry.id || fIdx"
+                      class="qlhh-file-card"
+                    >
+                      <div class="qlhh-file-card-top">
+                        <div class="qlhh-file-name-wrap">
+                          <span class="qlhh-file-rank tabular-nums" :class="{ 'is-latest': fIdx === 0 }">
+                            {{ fIdx === 0 ? 'Mới nhất' : `#${getProductFileHistory(row).length - fIdx}` }}
+                          </span>
+                          <a
+                            v-if="fEntry.file_url"
+                            :href="getAttachedFileViewHref(fEntry)"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="qlhh-file-link"
+                            :title="fEntry.file_name"
+                          >
+                            {{ fEntry.file_name }}
+                          </a>
+                          <strong v-else class="qlhh-file-plain" :title="fEntry.file_name">{{ fEntry.file_name }}</strong>
+                        </div>
+
+                        <div class="qlhh-file-acts">
+                          <button
+                            type="button"
+                            class="qlhh-fbtn-primary"
+                            title="Áp dụng lại mức Giá vốn, Giá bán và Giá nhập từ tệp này vào biểu mẫu"
+                            @click="applyFileHistoryPriceToBulkRow(fEntry, row, api)"
+                          >
+                            Áp giá
+                          </button>
+                          <a
+                            v-if="fEntry.file_url"
+                            :href="getAttachedFileViewHref(fEntry)"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="qlhh-fbtn-neutral"
+                          >
+                            {{ isExcelAttachedFile(fEntry) ? 'ViewOffice' : 'Xem' }}
+                          </a>
+                          <a
+                            v-if="fEntry.file_url"
+                            :href="fEntry.file_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            download
+                            class="qlhh-fbtn-neutral"
+                          >
+                            Tải về
+                          </a>
+                          <button
+                            type="button"
+                            class="qlhh-fbtn-delete"
+                            title="Xóa tệp này khỏi lịch sử sản phẩm"
+                            @click="removeFileEntryFromFormData(fIdx, row)"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="qlhh-file-card-meta tabular-nums">
+                        <span class="file-time-tag">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                          <span>{{ formatLastUpdated(fEntry.file_uploaded_at) }}</span>
+                          <span v-if="fEntry.ghi_chu_file" class="file-note-inline">· {{ fEntry.ghi_chu_file }}</span>
+                        </span>
+
+                        <div class="file-prices-inline">
+                          <span class="fp-violet">Vốn: <strong>{{ formatCurrency(fEntry.gia_von || 0, fEntry.don_vi_tien_te || row.Don_vi_tien_te) }}</strong></span>
+                          <span class="fp-emerald">Bán: <strong>{{ formatCurrency(fEntry.don_gia || 0, fEntry.don_vi_tien_te || row.Don_vi_tien_te) }}</strong></span>
+                          <span v-if="toNum(fEntry.gia_nhap, 0) > 0" class="fp-amber">Nhập: <strong>{{ formatCurrency(fEntry.gia_nhap, fEntry.don_vi_tien_te || row.Don_vi_tien_te) }}</strong></span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </template>
+        </BulkAddHangHoaPanel>
       </div>
     </div>
 
@@ -1871,7 +2355,7 @@
               <span v-if="toNum(productFilesModal.item.gia_nhap, 0) > 0" class="fp-amber">Nhập: <strong>{{ formatCurrency(productFilesModal.item.gia_nhap, productFilesModal.item.Don_vi_tien_te) }}</strong></span>
             </div>
 
-            <label class="qlhh-btn-primary is-sm" style="cursor: pointer;">
+            <label class="qlhh-btn-primary is-sm" style="cursor: pointer;" title="Chọn tệp đính kèm hoặc nhấn Ctrl + V để dán trực tiếp">
               <input
                 type="file"
                 multiple
@@ -1884,7 +2368,7 @@
           </div>
 
           <div v-if="!getProductFileHistory(productFilesModal.item).length" class="qlhh-files-empty">
-            Sản phẩm này chưa có tệp đính kèm nào trong lịch sử. Bấm <strong>"Đính kèm tệp mới"</strong> hoặc thực hiện Import / Đối chiếu để lưu lịch sử giá.
+            Sản phẩm này chưa có tệp đính kèm nào trong lịch sử. Bấm <strong>"Đính kèm tệp mới"</strong>, nhấn <strong>Ctrl + V</strong> để dán trực tiếp hoặc thực hiện Import / Đối chiếu để lưu lịch sử giá.
           </div>
 
           <div v-else class="qlhh-file-list is-tall">
@@ -3529,15 +4013,33 @@
                 <button type="button" class="pl-mini-btn" @click="selectAllNeedSyncRows">
                   ☑️ Chọn các mục lệch/thiếu DB
                 </button>
-                <label class="pl-mini-btn" style="cursor: pointer; border-color: rgba(20, 184, 166, 0.55); color: #5eead4;" title="Upload File Calculator Sophos (calculate_sophos.xlsx) mới lên Cloudinary">
+                <label
+                  class="pl-mini-btn"
+                  style="cursor: pointer; border-color: rgba(20, 184, 166, 0.55); color: #5eead4;"
+                  title="Upload File Calculator Sophos (calculate_sophos.xlsx) mới lên Cloudinary (di chuột vào đây và nhấn Ctrl + V để dán)"
+                  @mouseenter="hoveredPasteSlot = 'sophos-calc'"
+                  @mouseleave="clearHoveredPasteSlot('sophos-calc')"
+                >
                   <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'calc')" />
                   ☁️ Up File Calculator
                 </label>
-                <label class="pl-mini-btn" style="cursor: pointer; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;" title="Upload File Gốc Sophos mới lên Cloudinary">
+                <label
+                  class="pl-mini-btn"
+                  style="cursor: pointer; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;"
+                  title="Upload File Gốc Sophos mới lên Cloudinary (di chuột vào đây và nhấn Ctrl + V để dán)"
+                  @mouseenter="hoveredPasteSlot = 'sophos-goc'"
+                  @mouseleave="clearHoveredPasteSlot('sophos-goc')"
+                >
                   <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'goc')" />
                   ☁️ Up File Gốc Sophos
                 </label>
-                <label class="pl-mini-btn" style="cursor: pointer; border-color: rgba(168, 85, 247, 0.45); color: #c084fc;" title="Upload File Trung Gian Sophos mới lên Cloudinary">
+                <label
+                  class="pl-mini-btn"
+                  style="cursor: pointer; border-color: rgba(168, 85, 247, 0.45); color: #c084fc;"
+                  title="Upload File Trung Gian Sophos mới lên Cloudinary (di chuột vào đây và nhấn Ctrl + V để dán)"
+                  @mouseenter="hoveredPasteSlot = 'sophos-tg'"
+                  @mouseleave="clearHoveredPasteSlot('sophos-tg')"
+                >
                   <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'tg')" />
                   ☁️ Up File Trung Gian Sophos
                 </label>
@@ -4753,11 +5255,23 @@
                 </span>
               </div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <label class="pl-mini-btn" style="cursor: pointer; border-color: rgba(16, 185, 129, 0.45); color: #34d399;" title="Upload File Gốc Kaspersky mới lên Cloudinary">
+                <label
+                  class="pl-mini-btn"
+                  style="cursor: pointer; border-color: rgba(16, 185, 129, 0.45); color: #34d399;"
+                  title="Upload File Gốc Kaspersky mới lên Cloudinary (di chuột vào đây và nhấn Ctrl + V để dán)"
+                  @mouseenter="hoveredPasteSlot = 'kas-goc'"
+                  @mouseleave="clearHoveredPasteSlot('kas-goc')"
+                >
                   <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomKasExcelUpload($event, 'goc')" />
                   ☁️ Up File Gốc Kaspersky
                 </label>
-                <label class="pl-mini-btn" style="cursor: pointer; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;" title="Upload File Trung Gian Kaspersky mới lên Cloudinary">
+                <label
+                  class="pl-mini-btn"
+                  style="cursor: pointer; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8;"
+                  title="Upload File Trung Gian Kaspersky mới lên Cloudinary (di chuột vào đây và nhấn Ctrl + V để dán)"
+                  @mouseenter="hoveredPasteSlot = 'kas-mau'"
+                  @mouseleave="clearHoveredPasteSlot('kas-mau')"
+                >
                   <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomKasExcelUpload($event, 'mau')" />
                   ☁️ Up File Trung Gian Kaspersky
                 </label>
@@ -5517,7 +6031,12 @@
             <section class="qlhh-bento-box qlhh-cmp-files-card">
               <div class="qlhh-cmp-file-grid">
                 <!-- Nguồn Calculator (Sophos) -->
-                <div v-if="cardRefCompareData.vendor === 'sophos'" class="qlhh-cmp-file-row">
+                <div
+                  v-if="cardRefCompareData.vendor === 'sophos'"
+                  class="qlhh-cmp-file-row"
+                  @mouseenter="hoveredPasteSlot = 'card-sophos-calc'"
+                  @mouseleave="clearHoveredPasteSlot('card-sophos-calc')"
+                >
                   <div class="qlhh-cmp-file-text">
                     <span class="qlhh-cmp-file-lbl">Nguồn (Calculator):</span>
                     <a
@@ -5541,7 +6060,7 @@
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
-                    <label class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload file Calculator mới">
+                    <label class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload file Calculator mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none;" @change="handleCustomSophosExcelUpload($event, 'calc')" />
                       <span>Đổi file</span>
                     </label>
@@ -5549,7 +6068,11 @@
                 </div>
 
                 <!-- Nguồn File Gốc (Cả 3 hãng) -->
-                <div class="qlhh-cmp-file-row">
+                <div
+                  class="qlhh-cmp-file-row"
+                  @mouseenter="hoveredPasteSlot = cardRefCompareData.vendor === 'sophos' ? 'card-sophos-goc' : (cardRefCompareData.vendor === 'kaspersky' ? 'card-kas-goc' : (cardRefCompareData.vendor === 'acronis' ? 'card-acronis-both' : null))"
+                  @mouseleave="clearHoveredPasteSlot('card-sophos-goc', 'card-kas-goc', 'card-acronis-both')"
+                >
                   <div class="qlhh-cmp-file-text">
                     <span class="qlhh-cmp-file-lbl">{{ cardRefCompareData.vendor === 'acronis' ? 'Nguồn:' : 'Nguồn (File gốc):' }}</span>
                     <a
@@ -5573,15 +6096,15 @@
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
-                    <label v-if="cardRefCompareData.vendor === 'sophos'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Sophos mới">
+                    <label v-if="cardRefCompareData.vendor === 'sophos'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Sophos mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none;" @change="handleCustomSophosExcelUpload($event, 'goc')" />
                       <span>Đổi file</span>
                     </label>
-                    <label v-else-if="cardRefCompareData.vendor === 'kaspersky'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Kaspersky mới">
+                    <label v-else-if="cardRefCompareData.vendor === 'kaspersky'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Kaspersky mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomKasExcelUpload($event, 'goc')" />
                       <span>Đổi file</span>
                     </label>
-                    <label v-else-if="cardRefCompareData.vendor === 'acronis'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Acronis mới">
+                    <label v-else-if="cardRefCompareData.vendor === 'acronis'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Gốc Acronis mới (hoặc nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomAcronisExcelUpload($event, 'both')" />
                       <span>Đổi file</span>
                     </label>
@@ -5589,7 +6112,12 @@
                 </div>
 
                 <!-- Nguồn File Trung Gian (Sophos & Kaspersky) -->
-                <div v-if="cardRefCompareData.vendor !== 'acronis'" class="qlhh-cmp-file-row">
+                <div
+                  v-if="cardRefCompareData.vendor !== 'acronis'"
+                  class="qlhh-cmp-file-row"
+                  @mouseenter="hoveredPasteSlot = cardRefCompareData.vendor === 'sophos' ? 'card-sophos-tg' : (cardRefCompareData.vendor === 'kaspersky' ? 'card-kas-mau' : null)"
+                  @mouseleave="clearHoveredPasteSlot('card-sophos-tg', 'card-kas-mau')"
+                >
                   <div class="qlhh-cmp-file-text">
                     <span class="qlhh-cmp-file-lbl">Nguồn (File trung gian):</span>
                     <a
@@ -5613,11 +6141,11 @@
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
-                    <label v-if="cardRefCompareData.vendor === 'sophos'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Trung Gian Sophos mới">
+                    <label v-if="cardRefCompareData.vendor === 'sophos'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Trung Gian Sophos mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none;" @change="handleCustomSophosExcelUpload($event, 'tg')" />
                       <span>Đổi file</span>
                     </label>
-                    <label v-else-if="cardRefCompareData.vendor === 'kaspersky'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Mẫu Kaspersky mới">
+                    <label v-else-if="cardRefCompareData.vendor === 'kaspersky'" class="qlhh-ghost-btn is-xs qlhh-cmp-change-btn" title="Upload File Mẫu Kaspersky mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomKasExcelUpload($event, 'mau')" />
                       <span>Đổi file</span>
                     </label>
@@ -6694,7 +7222,7 @@
             <label
               class="btn btn-outline"
               style="padding: 5px 10px; font-size: 12px; border-color: rgba(56,189,248,0.45); color: #38bdf8; cursor: pointer; margin: 0;"
-              title="Upload File Gốc Acronis mới lên Cloudinary để cập nhật đối chiếu"
+              title="Upload File Gốc Acronis mới lên Cloudinary để cập nhật đối chiếu (hoặc nhấn Ctrl + V để dán)"
             >
               <input type="file" accept=".xlsx,.xls" style="display: none;" @change="handleCustomAcronisExcelUpload($event, 'goc')" />
               ☁️ Up File Gốc Acronis mới
@@ -7155,7 +7683,7 @@
           </div>
 
           <div class="qlhh-calc-head-right">
-            <label class="qlhh-calc-head-btn" title="Chọn file calculate_sophos.xlsx khác từ máy">
+            <label class="qlhh-calc-head-btn" title="Chọn file calculate_sophos.xlsx khác từ máy (hoặc nhấn Ctrl + V để dán)">
               <input
                 type="file"
                 accept=".xlsx,.xlsb,.xls"
@@ -8631,7 +9159,7 @@
                   <p>Nạp dữ liệu từ <code>calculate_sophos.xlsx</code>, <code>file_trung_gian_SOPHOS.xlsx</code> hoặc chuẩn hóa theo <code>SKU_List</code></p>
                 </div>
                 <div class="hub-sec-actions">
-                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;">
+                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;" title="Chọn file Excel Sophos (.xlsx, .xlsb, .xls) hoặc nhấn Ctrl + V để dán">
                     <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleFileUpload" />
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Import Sophos</span>
@@ -8729,7 +9257,7 @@
                   <p>Nạp sản phẩm từ file Excel chuẩn Kaspersky vào kho hàng hóa</p>
                 </div>
                 <div class="hub-sec-actions">
-                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;">
+                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;" title="Chọn file Excel Kaspersky (.xlsx, .xls) hoặc nhấn Ctrl + V để dán">
                     <input type="file" accept=".xlsx,.xls" style="display: none" @change="handleKasperskyUpload" />
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Import Kaspersky</span>
@@ -8781,7 +9309,7 @@
                   <p>Nạp sản phẩm từ file Excel mẫu Acronis vào kho hàng hóa</p>
                 </div>
                 <div class="hub-sec-actions">
-                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;">
+                  <label class="qlhh-btn-primary is-sm" style="cursor: pointer;" title="Chọn file Excel Acronis (.xlsx, .xls) hoặc nhấn Ctrl + V để dán">
                     <input type="file" accept=".xlsx,.xls" style="display: none" @change="handleAcronisUpload" />
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Import Acronis</span>
@@ -8827,7 +9355,13 @@
           <!-- IMPORT TAB 4: GIÁ VỐN, MỨC OFF & BẢNG GIÁ -->
           <div v-else class="qlhh-hub-pane">
             <div class="hub-choice-grid">
-              <label class="hub-choice-card is-violet" style="cursor: pointer;">
+              <label
+                class="hub-choice-card is-violet"
+                style="cursor: pointer;"
+                title="Chọn file Mua hàng (PDF, Excel) hoặc di chuột vào đây và nhấn Ctrl + V để dán"
+                @mouseenter="hoveredPasteSlot = 'hub-mua-hang'"
+                @mouseleave="clearHoveredPasteSlot('hub-mua-hang')"
+              >
                 <input type="file" accept=".pdf,.xlsx,.xls" style="display: none" @change="handlePurchaseQuoteUpload" />
                 <div class="hub-choice-ico is-violet">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
@@ -8838,14 +9372,18 @@
                 </div>
               </label>
 
-              <div class="hub-choice-card is-sky">
+              <div
+                class="hub-choice-card is-sky"
+                @mouseenter="hoveredPasteSlot = 'hub-gia-off'"
+                @mouseleave="clearHoveredPasteSlot('hub-gia-off')"
+              >
                 <div class="hub-choice-ico is-sky">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 </div>
                 <div class="hub-choice-text">
                   <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
                     <strong>Import Mức Off Hãng (Ảnh / PDF)</strong>
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Chọn file Mức Off (Ảnh, PDF) hoặc nhấn Ctrl + V để dán">
                       <input type="file" accept="image/*,.pdf" style="display: none" @change="handleGiaOffUpload" />
                       <span>Chọn file Mức Off</span>
                     </label>
@@ -8942,7 +9480,11 @@
 
               <div class="hub-ref-list">
                 <!-- Slot Calculator -->
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-sophos-calc'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-sophos-calc')"
+                >
                   <div class="hub-ref-info">
                     <div class="hub-ref-title-row">
                       <strong>File Calculator (<code>calculate_sophos</code>)</strong>
@@ -8970,7 +9512,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Calculator Sophos mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'calc')" />
                       <span>Up File mới</span>
                     </label>
@@ -9001,7 +9543,11 @@
                 </div>
 
                 <!-- Slot File Gốc -->
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-sophos-goc'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-sophos-goc')"
+                >
                   <div class="hub-ref-info">
                     <strong>File Gốc Sophos (<code>SKU_List</code>)</strong>
                     <div class="hub-ref-meta">
@@ -9021,7 +9567,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Gốc Sophos mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'goc')" />
                       <span>Up File mới</span>
                     </label>
@@ -9037,7 +9583,11 @@
                 </div>
 
                 <!-- Slot File Trung Gian -->
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-sophos-tg'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-sophos-tg')"
+                >
                   <div class="hub-ref-info">
                     <strong>File Trung Gian Sophos</strong>
                     <div class="hub-ref-meta">
@@ -9057,7 +9607,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Trung Gian Sophos mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xlsb,.xls" style="display: none" @change="handleCustomSophosExcelUpload($event, 'tg')" />
                       <span>Up File mới</span>
                     </label>
@@ -9111,7 +9661,11 @@
               </div>
 
               <div class="hub-ref-list">
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-kas-goc'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-kas-goc')"
+                >
                   <div class="hub-ref-info">
                     <strong>File Gốc Kaspersky</strong>
                     <div class="hub-ref-meta">
@@ -9131,7 +9685,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Gốc Kaspersky mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none" @change="handleCustomKasExcelUpload($event, 'goc')" />
                       <span>Up File mới</span>
                     </label>
@@ -9146,7 +9700,11 @@
                   </div>
                 </div>
 
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-kas-mau'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-kas-mau')"
+                >
                   <div class="hub-ref-info">
                     <strong>File Trung Gian Kaspersky</strong>
                     <div class="hub-ref-meta">
@@ -9166,7 +9724,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Trung Gian Kaspersky mới (hoặc di chuột vào đây và nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none" @change="handleCustomKasExcelUpload($event, 'mau')" />
                       <span>Up File mới</span>
                     </label>
@@ -9205,7 +9763,11 @@
               </div>
 
               <div class="hub-ref-list">
-                <div class="hub-ref-item">
+                <div
+                  class="hub-ref-item"
+                  @mouseenter="hoveredPasteSlot = 'cmp-acronis-goc'"
+                  @mouseleave="clearHoveredPasteSlot('cmp-acronis-goc')"
+                >
                   <div class="hub-ref-info">
                     <strong>File Gốc Acronis</strong>
                     <div class="hub-ref-meta">
@@ -9225,7 +9787,7 @@
                     </div>
                   </div>
                   <div class="hub-ref-acts">
-                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;">
+                    <label class="qlhh-ghost-btn is-xs" style="cursor: pointer;" title="Upload File Gốc Acronis mới (hoặc nhấn Ctrl + V để dán)">
                       <input type="file" accept=".xlsx,.xls" style="display: none" @change="handleCustomAcronisExcelUpload($event, 'goc')" />
                       <span>Up File mới</span>
                     </label>
@@ -10299,6 +10861,18 @@
         </div>
       </div>
     </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="qlhhPasteToast.show"
+        class="qlhh-paste-toast"
+        :class="[`is-${qlhhPasteToast.variant}`, { 'theme-light-blue': uiTheme === 'light' }]"
+        role="status"
+        aria-live="polite"
+      >
+        <span>{{ qlhhPasteToast.message }}</span>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -10310,6 +10884,7 @@ import ExcelJS from 'exceljs'
 import NumberInput from './NumberInput.vue'
 import { formatViNumber } from '../utils/smartNumber'
 import ExcelEditor from './ExcelEditor.vue'
+import BulkAddHangHoaPanel from './BulkAddHangHoaPanel.vue'
 import Tesseract from 'tesseract.js'
 import { callDeepSeek } from '../services/deepseek'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
@@ -10352,6 +10927,15 @@ import {
   resolvePartnerUnitCost,
   resolveSheetContextForWorkbook
 } from '../utils/sophosCalculatorEngine'
+import {
+  extractClipboardFiles,
+  normalizePastedFiles,
+  filterFilesByAccept,
+  createSyntheticFileChangeEvent,
+  isImageFile,
+  isExcelFile,
+  useWindowPaste
+} from '../utils/clipboardFileHelper'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, push, update, remove } from 'firebase/database'
 
@@ -10374,6 +10958,8 @@ const saving = ref(false)
 const latestFileGiaOff = ref(null)
 const showModal = ref(false)
 const isEditing = ref(false)
+const addModalMode = ref('single') // 'single' | 'multi'
+const bulkAddPanelRef = ref(null)
 const searchQuery = ref('')
 const userVolumeFilter = ref('')
 const originalItem = ref(null)
@@ -12994,15 +13580,17 @@ const closeProductFilesModal = () => {
   productFilesModal.value.show = false
 }
 
-const handleAttachFileToFormData = async (e) => {
+// bulkRow: hàng hóa của tab đang mở trong chế độ "Thêm nhiều hàng hóa" (bỏ trống = form thêm/sửa 1 hàng hóa)
+const handleAttachFileToFormData = async (e, bulkRow = null) => {
   const files = Array.from((e.target && e.target.files) || [])
   if (!files.length) return
   e.target.value = ''
 
-  let currentHistory = getProductFileHistory(formData.value)
+  let currentHistory = getProductFileHistory(bulkRow || formData.value)
   const uploadedNames = []
 
   for (const file of files) {
+    const target = bulkRow || formData.value
     const fileUploadedAt = new Date().toISOString()
     const entryId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
     showAsyncLoading('☁️ Đang đẩy File lên Cloudinary...', `File: ${file.name}`)
@@ -13024,17 +13612,17 @@ const handleAttachFileToFormData = async (e) => {
         ghi_chu_file: 'Đính kèm trực tiếp trong sản phẩm'
       },
       {
-        gia_von: toNum(formData.value.Gia_tieu_chuan, 0),
-        don_gia: toNum(formData.value.Don_gia, 0),
-        gia_nhap: toNum(formData.value.gia_nhap, 0),
-        don_vi_tien_te: formData.value.Don_vi_tien_te || 'VND'
+        gia_von: toNum(target.Gia_tieu_chuan, 0),
+        don_gia: toNum(target.Don_gia, 0),
+        gia_nhap: toNum(target.gia_nhap, 0),
+        don_vi_tien_te: target.Don_vi_tien_te || 'VND'
       }
     )
-    sessionUploadedFileIds.value.push(entryId)
+    if (!bulkRow) sessionUploadedFileIds.value.push(entryId)
     uploadedNames.push(file.name)
   }
 
-  formData.value.danh_sach_file = currentHistory
+  ;(bulkRow || formData.value).danh_sach_file = currentHistory
 
   // Nếu đang sửa sản phẩm đã có trên Firebase -> lưu ngay danh_sach_file vào Firebase để không bao giờ bị mất
   if (isEditing.value) {
@@ -13056,7 +13644,7 @@ const handleAttachFileToFormData = async (e) => {
 
   showAsyncSuccess(
     'Đã lưu file vào sản phẩm!',
-    `${uploadedNames.join(', ')}${isEditing.value ? ' (Đã đồng bộ lên Firebase)' : ' (Bấm "Lưu lại" để hoàn tất tạo SP)'}`
+    `${uploadedNames.join(', ')}${isEditing.value ? ' (Đã đồng bộ lên Firebase)' : ' (Bấm lưu để hoàn tất tạo SP)'}`
   )
 }
 
@@ -13073,14 +13661,27 @@ const applyFileHistoryPriceToFormData = (fEntry) => {
   syncModalCostMarkupFromPrices(formData.value.Gia_tieu_chuan, formData.value.Don_gia)
 }
 
-const removeFileEntryFromFormData = async (idx) => {
-  const list = getProductFileHistory(formData.value)
+const applyFileHistoryPriceToBulkRow = (fEntry, row, api) => {
+  if (!fEntry || !row) return
+  row.Gia_tieu_chuan = toNum(fEntry.gia_von, 0)
+  row.Don_gia = toNum(fEntry.don_gia, 0)
+  row._sellFollowsCost = false
+  if (toNum(fEntry.gia_nhap, 0) > 0) row.gia_nhap = toNum(fEntry.gia_nhap, 0)
+  if (fEntry.don_vi_tien_te) {
+    row.Don_vi_tien_te = fEntry.don_vi_tien_te
+    api.onCurrencyChange(row)
+  }
+  api.syncMarkupFromPrices(row)
+}
+
+const removeFileEntryFromFormData = async (idx, bulkRow = null) => {
+  const list = getProductFileHistory(bulkRow || formData.value)
   if (idx < 0 || idx >= list.length) return
   const removed = list.splice(idx, 1)[0]
   if (removed?.id) {
     sessionUploadedFileIds.value = sessionUploadedFileIds.value.filter(id => id !== removed.id)
   }
-  formData.value.danh_sach_file = [...list]
+  ;(bulkRow || formData.value).danh_sach_file = [...list]
 
   if (isEditing.value) {
     try {
@@ -15363,6 +15964,7 @@ const openAddModal = () => {
   modalCostMarkup.value = { flow: 'cost_to_sell', direction: 'increase', type: 'percent', value: 0 }
   originalItem.value = null
   isEditing.value = false
+  addModalMode.value = 'single'
   showModal.value = true
 }
 
@@ -15415,6 +16017,7 @@ const openEditModal = (item) => {
     originalItem.value = { ...baseObj, danh_sach_file: normalizedFiles.map(f => ({ ...f })) }
   }
   isEditing.value = true
+  addModalMode.value = 'single'
   showModal.value = true
 }
 
@@ -15456,8 +16059,207 @@ const onModalPriceListPctChange = () => {
   }
 }
 
-const closeModal = () => {
+const forceCloseModal = () => {
   showModal.value = false
+}
+
+const closeModal = () => {
+  if (!isEditing.value && bulkAddPanelRef.value?.hasUnsavedData?.()) {
+    addModalMode.value = 'multi'
+    bulkAddPanelRef.value.requestClose()
+    return
+  }
+  showModal.value = false
+}
+
+const rebuildMultipleCategoryLinksFromSnapshot = async (categories, baseData, batchMap) => {
+  const catSet = new Set(
+    Array.from(categories || [])
+      .map((c) => String(c || '').trim().toUpperCase())
+      .filter(Boolean)
+  )
+  if (catSet.size === 0) return
+
+  const mergedByCat = new Map()
+  const addEntry = (fbKey, row) => {
+    if (!row || typeof row !== 'object') return
+    const cat = String(row.Danh_muc || '').trim().toUpperCase()
+    if (!cat || !catSet.has(cat)) return
+    if (!mergedByCat.has(cat)) mergedByCat.set(cat, [])
+    mergedByCat.get(cat).push({
+      fbKey,
+      Ma_hang: String(row.Ma_hang || '').trim(),
+      Ten_hang: String(row.Ten_hang || '').trim()
+    })
+  }
+
+  Object.entries(baseData || {}).forEach(([fbKey, row]) => {
+    if (!batchMap.has(fbKey)) addEntry(fbKey, row)
+  })
+  batchMap.forEach((row, fbKey) => addEntry(fbKey, row))
+
+  const linkPairs = []
+  mergedByCat.forEach((entries) => {
+    if (entries.length < 2) {
+      if (entries.length === 1) {
+        linkPairs.push([`${entries[0].fbKey}/Ma_hang_lien_ket`, ''])
+        linkPairs.push([`${entries[0].fbKey}/Ten_hang_lien_ket`, ''])
+      }
+      return
+    }
+    entries.forEach((entry, idx) => {
+      const otherMas = []
+      const otherTens = []
+      entries.forEach((other, otherIdx) => {
+        if (otherIdx !== idx) {
+          otherMas.push(other.Ma_hang)
+          otherTens.push(other.Ten_hang)
+        }
+      })
+      linkPairs.push([`${entry.fbKey}/Ma_hang_lien_ket`, otherMas.join('\n')])
+      linkPairs.push([`${entry.fbKey}/Ten_hang_lien_ket`, otherTens.join('\n')])
+    })
+  })
+
+  const CHUNK_SIZE = 400
+  for (let i = 0; i < linkPairs.length; i += CHUNK_SIZE) {
+    const chunkObj = {}
+    linkPairs.slice(i, i + CHUNK_SIZE).forEach(([path, val]) => {
+      chunkObj[path] = val
+    })
+    await update(dbRef(database, 'hang_hoa'), chunkObj)
+  }
+}
+
+const saveBulkAddItems = async ({ entries }) => {
+  if (!Array.isArray(entries) || entries.length === 0 || saving.value) return
+
+  saving.value = true
+  showAsyncLoading('Đang kiểm tra & lưu hàng hóa...', `Đang xử lý ${entries.length} dòng`)
+  try {
+    const snap = await get(dbRef(database, 'hang_hoa'))
+    const existingData = snap.val() || {}
+    const freshByCode = new Map()
+    Object.entries(existingData).forEach(([fbKey, row]) => {
+      if (!row || typeof row !== 'object') return
+      const code = String(row.Ma_hang || '').trim().toUpperCase()
+      if (!code) return
+      if (!freshByCode.has(code)) freshByCode.set(code, [])
+      freshByCode.get(code).push({ fbKey, row })
+    })
+
+    // Kiểm tra xem có mã mới phát sinh trùng trên Firebase trong lúc người dùng đang gõ không
+    const hasUnexpectedDbDup = entries.some(
+      (e) => e.action === 'create_new' && !e.hadDbConflict && e.codeKey && freshByCode.has(e.codeKey)
+    )
+    if (hasUnexpectedDbDup) {
+      asyncResultModal.value.show = false
+      await fetchData()
+      await nextTick()
+      bulkAddPanelRef.value?.openDuplicatesTabWithNotice(
+        'Kho gốc vừa có thay đổi và phát hiện thêm mã hàng bị trùng. Vui lòng chọn Ghi đè, Thêm mới hoặc Bỏ qua.'
+      )
+      return
+    }
+
+    const batchMap = new Map()
+    const draftKeyByUid = new Map()
+    const createdKeys = new Set()
+    const overwrittenKeys = new Set()
+    const affectedCategories = new Set()
+    let skippedCount = 0
+
+    for (const entry of entries) {
+      if (entry.action === 'skip') {
+        skippedCount++
+        continue
+      }
+
+      const payloadObj = buildFirebaseHangHoaPayload(entry.data)
+      payloadObj.Description = cleanRichHtmlOrEmpty(payloadObj.Description)
+      payloadObj.Features = cleanRichHtmlOrEmpty(payloadObj.Features)
+      payloadObj.Dien_giai_bao_gia = cleanRichHtmlOrEmpty(payloadObj.Dien_giai_bao_gia)
+
+      let targetKey = null
+      let isDbOverwrite = false
+
+      if (entry.action === 'overwrite') {
+        const matches = entry.codeKey ? (freshByCode.get(entry.codeKey) || []) : []
+        if (entry.targetFirebaseKey && existingData[entry.targetFirebaseKey]) {
+          targetKey = entry.targetFirebaseKey
+          isDbOverwrite = true
+        } else if (matches.length > 0) {
+          targetKey = matches[0].fbKey
+          isDbOverwrite = true
+        } else if (entry.earlierDraftUid && draftKeyByUid.has(entry.earlierDraftUid)) {
+          targetKey = draftKeyByUid.get(entry.earlierDraftUid)
+        } else {
+          targetKey = push(dbRef(database, 'hang_hoa')).key
+        }
+      } else {
+        targetKey = push(dbRef(database, 'hang_hoa')).key
+      }
+
+      if (isDbOverwrite && existingData[targetKey]) {
+        const oldRow = existingData[targetKey]
+        if (oldRow.Danh_muc) affectedCategories.add(String(oldRow.Danh_muc).trim().toUpperCase())
+        overwrittenKeys.add(targetKey)
+      } else if (!overwrittenKeys.has(targetKey)) {
+        createdKeys.add(targetKey)
+      }
+
+      if (payloadObj.Danh_muc) {
+        affectedCategories.add(payloadObj.Danh_muc)
+      }
+
+      // Ghi đè: giữ lịch sử tệp của bản ghi trước đó, tệp mới đính kèm đứng đầu
+      const previousRow = batchMap.get(targetKey) || existingData[targetKey]
+      payloadObj.danh_sach_file = [
+        ...payloadObj.danh_sach_file,
+        ...normalizeProductFileHistory(previousRow?.danh_sach_file)
+      ]
+
+      batchMap.set(targetKey, payloadObj)
+      draftKeyByUid.set(entry.uid, targetKey)
+    }
+
+    if (batchMap.size === 0) {
+      asyncResultModal.value.show = false
+      bulkAddPanelRef.value?.openDuplicatesTabWithNotice(
+        'Tất cả các dòng đều đang chọn Bỏ qua, không có hàng hóa nào được lưu.'
+      )
+      return
+    }
+
+    const allPairs = Array.from(batchMap.entries())
+    const CHUNK_SIZE = 400
+    for (let i = 0; i < allPairs.length; i += CHUNK_SIZE) {
+      const chunkObj = {}
+      allPairs.slice(i, i + CHUNK_SIZE).forEach(([k, v]) => {
+        chunkObj[k] = v
+      })
+      await update(dbRef(database, 'hang_hoa'), chunkObj)
+    }
+
+    if (affectedCategories.size > 0) {
+      await rebuildMultipleCategoryLinksFromSnapshot(affectedCategories, existingData, batchMap)
+    }
+
+    const parts = []
+    if (createdKeys.size > 0) parts.push(`Thêm mới: ${createdKeys.size}`)
+    if (overwrittenKeys.size > 0) parts.push(`Ghi đè: ${overwrittenKeys.size}`)
+    if (skippedCount > 0) parts.push(`Bỏ qua: ${skippedCount}`)
+
+    forceCloseModal()
+    await fetchData()
+    await syncAutoUpdatePriceListsInFirebase()
+    showAsyncSuccess('Đã lưu hàng hóa thành công!', `${parts.join(' · ')} sản phẩm`)
+  } catch (err) {
+    console.error('Bulk add Firebase error:', err)
+    showAsyncError('Lỗi lưu dữ liệu Firebase', err.message)
+  } finally {
+    saving.value = false
+  }
 }
 
 const requestDelete = (item) => {
@@ -15700,7 +16502,7 @@ const saveItem = async () => {
       showAsyncSuccess('Thêm mới thành công!', `Mã hàng: ${formData.value.Ma_hang}`)
     }
 
-    closeModal()
+    forceCloseModal()
     await fetchData()
     await syncAutoUpdatePriceListsInFirebase()
   } catch (err) {
@@ -15899,43 +16701,349 @@ const handleImageCheckDrop = (e) => {
   }
 }
 
-const handleGlobalPasteForImageCheck = (e) => {
-  const activeTag = document.activeElement ? document.activeElement.tagName.toUpperCase() : ''
-  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return
+const hoveredPasteSlot = ref(null)
+const clearHoveredPasteSlot = (...slots) => {
+  if (!slots.length || slots.includes(hoveredPasteSlot.value)) {
+    hoveredPasteSlot.value = null
+  }
+}
+const qlhhPasteToast = ref({ show: false, message: '', variant: 'info' })
+let qlhhPasteToastTimer = null
 
-  if (showKasImageCheckModal.value && !kasCheckScanning.value) {
-    const itemsClip = e.clipboardData && e.clipboardData.items
-    if (!itemsClip) return
-    for (let i = 0; i < itemsClip.length; i++) {
-      if (itemsClip[i].type && itemsClip[i].type.startsWith('image/')) {
-        const file = itemsClip[i].getAsFile()
-        if (file) {
-          e.preventDefault()
-          processKasCheckFile(file)
-          break
-        }
-      }
-    }
+const showQlhhPasteToast = (message, variant = 'info', duration = 3200) => {
+  if (qlhhPasteToastTimer) clearTimeout(qlhhPasteToastTimer)
+  qlhhPasteToast.value = { show: true, message, variant }
+  qlhhPasteToastTimer = setTimeout(() => {
+    qlhhPasteToast.value.show = false
+    qlhhPasteToastTimer = null
+  }, duration)
+}
+
+const stripPasteFileAccents = (name) =>
+  String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+
+const detectVendorExcelSlot = (vendor, fileName, acronisDefault = 'goc') => {
+  const clean = stripPasteFileAccents(fileName)
+  if (vendor === 'sophos') {
+    if (/calc/i.test(clean)) return 'calc'
+    if (/(?:trung[\s_-]?gian|(?:^|[^a-z])tg(?:[^a-z]|$))/i.test(clean)) return 'tg'
+    return 'goc'
+  }
+  if (vendor === 'kaspersky') {
+    if (/mau|trung[\s_-]?gian|import/i.test(clean)) return 'mau'
+    return 'goc'
+  }
+  if (vendor === 'acronis') return acronisDefault
+  return 'goc'
+}
+
+const getVendorPasteSlotLabel = (vendor, role) => {
+  if (vendor === 'sophos') {
+    if (role === 'calc') return 'File Calculator Sophos'
+    if (role === 'tg') return 'File Trung Gian Sophos'
+    return 'File Gốc Sophos'
+  }
+  if (vendor === 'kaspersky') {
+    return role === 'mau' ? 'File Trung Gian / Mẫu Kaspersky' : 'File Gốc Kaspersky'
+  }
+  if (vendor === 'acronis') return 'File Gốc Acronis'
+  return 'File tham chiếu'
+}
+
+const dispatchVendorRefExcelPaste = (vendor, role, files) => {
+  const accept = vendor === 'sophos' ? '.xlsx,.xlsb,.xls' : '.xlsx,.xls'
+  const { matched } = filterFilesByAccept(files, accept)
+  if (!matched.length) {
+    showQlhhPasteToast(
+      `File vừa dán không đúng định dạng cho ${getVendorPasteSlotLabel(vendor, role)} (hỗ trợ ${accept}).`,
+      'warning',
+      4000
+    )
+    return
+  }
+  const [file] = normalizePastedFiles([matched[0]], `${vendor}_${role}_paste`)
+  const ev = createSyntheticFileChangeEvent([file])
+  if (vendor === 'sophos') {
+    handleCustomSophosExcelUpload(ev, role)
+  } else if (vendor === 'kaspersky') {
+    handleCustomKasExcelUpload(ev, role)
+  } else if (vendor === 'acronis') {
+    handleCustomAcronisExcelUpload(ev, role)
+  }
+  showQlhhPasteToast(`Đã dán ${file.name} vào ${getVendorPasteSlotLabel(vendor, role)}.`)
+}
+
+const handleGlobalPasteForImageCheck = (e) => {
+  const files = extractClipboardFiles(e)
+  if (files.length === 0) return
+
+  // Bỏ qua khi đang có dialog xác nhận / loading / overlay ưu tiên cao hơn (z >= 10400)
+  if (
+    confirmDeleteModal.value?.show ||
+    confirmDeletePriceListModal.value?.show ||
+    aiPurchaseFallbackModal.value?.show ||
+    showBulkDeleteConfirmModal.value ||
+    showBulkEditModal.value ||
+    asyncResultModal.value?.show ||
+    showExcelNavModal.value ||
+    Boolean(importFeaturesEditRow.value)
+  ) {
     return
   }
 
-  if (!showImageCheckModal.value || imageCheckScanning.value) return
-  // Không can thiệp nếu người dùng đang paste text vào ô input/textarea
-  const itemsClipboard = e.clipboardData && e.clipboardData.items
-  if (!itemsClipboard) return
+  // 1. Modal Đối chiếu File Gốc trên từng card (z-index: 10300)
+  if (showCardRefCompareModal.value && cardRefCompareData.value) {
+    const vendor = cardRefCompareData.value.vendor
+    if (vendor !== 'sophos' && vendor !== 'kaspersky' && vendor !== 'acronis') return
+    e.preventDefault()
+    const cardSlotMap = {
+      'card-sophos-calc': { vendor: 'sophos', role: 'calc' },
+      'card-sophos-goc': { vendor: 'sophos', role: 'goc' },
+      'card-sophos-tg': { vendor: 'sophos', role: 'tg' },
+      'card-kas-goc': { vendor: 'kaspersky', role: 'goc' },
+      'card-kas-mau': { vendor: 'kaspersky', role: 'mau' },
+      'card-acronis-both': { vendor: 'acronis', role: 'both' }
+    }
+    const hovered = cardSlotMap[hoveredPasteSlot.value]
+    const accept = vendor === 'sophos' ? '.xlsx,.xlsb,.xls' : '.xlsx,.xls'
+    const { matched } = filterFilesByAccept(files, accept)
+    const sampleName = (matched[0] || files[0]).name
+    const role =
+      hovered && hovered.vendor === vendor
+        ? hovered.role
+        : detectVendorExcelSlot(vendor, sampleName, 'both')
+    dispatchVendorRefExcelPaste(vendor, role, files)
+    return
+  }
 
-  for (let i = 0; i < itemsClipboard.length; i++) {
-    const item = itemsClipboard[i]
-    if (item.type && item.type.startsWith('image/')) {
-      const blob = item.getAsFile()
-      if (blob) {
-        e.preventDefault()
-        processCheckImageFile(blob)
+  // Các modal đồng bộ Sophos (z-index: 10256 / 10255) nằm trên Calc Import & Acronis
+  if (showSophosTgSyncModal.value || showSophosDbSyncModal.value) return
+
+  // 2. Modal Import & Đồng bộ từ File Calculator Sophos (z-index: 10252)
+  if (showSophosCalcImportModal.value) {
+    if (sophosCalcImportLoading.value) return
+    e.preventDefault()
+    const accept = '.xlsx,.xlsb,.xls'
+    const { matched } = filterFilesByAccept(files, accept)
+    if (!matched.length) {
+      showQlhhPasteToast(
+        `File vừa dán không đúng định dạng cho Import Calculator Sophos (hỗ trợ ${accept}).`,
+        'warning',
+        4000
+      )
+      return
+    }
+    const [file] = normalizePastedFiles([matched[0]], 'Sophos_Calc_paste')
+    handleSophosCalcImportFileSelect(createSyntheticFileChangeEvent([file]))
+    showQlhhPasteToast(`Đã dán ${file.name} vào Import Calculator Sophos.`)
+    return
+  }
+
+  // 3. Modal Đối chiếu toàn bộ Bảng giá Gốc Acronis (z-index: 10250)
+  if (showAcronisCompareModal.value) {
+    e.preventDefault()
+    dispatchVendorRefExcelPaste('acronis', 'goc', files)
+    return
+  }
+
+  // Modal phóng to ảnh (z-index: 10150 / 10100) & overlay cùng mức nằm sau trong DOM (z-index: 10065)
+  if (kasCheckZoomModal.value || imageCheckZoomModal.value) return
+  if (showImportModal.value || showUsdRateModal.value) return
+
+  // 4. Modal Lịch sử tệp đính kèm sản phẩm (z-index: 10065)
+  if (productFilesModal.value?.show && productFilesModal.value.item) {
+    e.preventDefault()
+    const normalized = normalizePastedFiles(files, 'Hang_hoa_file')
+    handleAttachFileDirectToProduct(createSyntheticFileChangeEvent(normalized), productFilesModal.value.item)
+    const skuLabel = productFilesModal.value.item.Ma_hang || 'sản phẩm'
+    showQlhhPasteToast(`Đã dán ${normalized.length} tệp để đính kèm vào ${skuLabel}.`)
+    return
+  }
+
+  // 5. Modal Đối chiếu ảnh Sophos (z-index: 10060, sau showPriceListModal trong DOM)
+  if (showImageCheckModal.value) {
+    if (imageCheckScanning.value) return
+    const sophosHoverMap = {
+      'sophos-calc': 'calc',
+      'sophos-goc': 'goc',
+      'sophos-tg': 'tg'
+    }
+    const hoveredRole = sophosHoverMap[hoveredPasteSlot.value]
+    if (hoveredRole && files.some((f) => isExcelFile(f))) {
+      e.preventDefault()
+      dispatchVendorRefExcelPaste('sophos', hoveredRole, files)
+      return
+    }
+    const img = files.find((f) => isImageFile(f))
+    if (img) {
+      e.preventDefault()
+      const [normalizedImg] = normalizePastedFiles([img], 'Sophos_check_img')
+      processCheckImageFile(normalizedImg)
+      showQlhhPasteToast(`Đã dán ảnh ${normalizedImg.name} vào Đối chiếu Sophos.`)
+      return
+    }
+    e.preventDefault()
+    showQlhhPasteToast(
+      hoveredRole
+        ? `Chỉ hỗ trợ file Excel (.xlsx, .xlsb, .xls) cho ${getVendorPasteSlotLabel('sophos', hoveredRole)} hoặc ảnh bảng giá.`
+        : 'Vui lòng dán file hình ảnh (PNG, JPG, WEBP) để quét đối chiếu Sophos, hoặc di chuột vào nút Up File Excel để dán (.xlsx, .xlsb, .xls).',
+      'warning',
+      4200
+    )
+    return
+  }
+
+  if (showPriceListModal.value) return
+
+  // 6. Modal Đối chiếu ảnh Kaspersky (z-index: 10050, sau showModal trong DOM)
+  if (showKasImageCheckModal.value) {
+    if (kasCheckScanning.value) return
+    const kasHoverMap = {
+      'kas-goc': 'goc',
+      'kas-mau': 'mau'
+    }
+    const hoveredRole = kasHoverMap[hoveredPasteSlot.value]
+    if (hoveredRole && files.some((f) => isExcelFile(f))) {
+      e.preventDefault()
+      dispatchVendorRefExcelPaste('kaspersky', hoveredRole, files)
+      return
+    }
+    const img = files.find((f) => isImageFile(f))
+    if (img) {
+      e.preventDefault()
+      const [normalizedImg] = normalizePastedFiles([img], 'Kaspersky_check_img')
+      processKasCheckFile(normalizedImg)
+      showQlhhPasteToast(`Đã dán ảnh ${normalizedImg.name} vào Đối chiếu Kaspersky.`)
+      return
+    }
+    e.preventDefault()
+    showQlhhPasteToast(
+      hoveredRole
+        ? `Chỉ hỗ trợ file Excel (.xlsx, .xls) cho ${getVendorPasteSlotLabel('kaspersky', hoveredRole)} hoặc ảnh bảng giá.`
+        : 'Vui lòng dán file hình ảnh (PNG, JPG, WEBP) để quét đối chiếu Kaspersky, hoặc di chuột vào nút Up File Excel để dán (.xlsx, .xls).',
+      'warning',
+      4200
+    )
+    return
+  }
+
+  // 7. Modal Thêm / Cập nhật Hàng hóa (z-index: 10050)
+  if (showModal.value) {
+    const isMultiAdd = !isEditing.value && addModalMode.value === 'multi'
+    const bulkRow = isMultiAdd ? bulkAddPanelRef.value?.getOpenRow?.() : null
+    if (isMultiAdd && !bulkRow) return
+    e.preventDefault()
+    const normalized = normalizePastedFiles(files, 'Hang_hoa_file')
+    handleAttachFileToFormData(createSyntheticFileChangeEvent(normalized), bulkRow)
+    showQlhhPasteToast(`Đã dán ${normalized.length} tệp vào Tệp đính kèm sản phẩm.`)
+    return
+  }
+
+  // 8. Compare Hub (z-index: 10045, sau Import Hub trong DOM)
+  if (showCompareHubModal.value) {
+    e.preventDefault()
+    const cmpSlotMap = {
+      'cmp-sophos-calc': { vendor: 'sophos', role: 'calc' },
+      'cmp-sophos-goc': { vendor: 'sophos', role: 'goc' },
+      'cmp-sophos-tg': { vendor: 'sophos', role: 'tg' },
+      'cmp-kas-goc': { vendor: 'kaspersky', role: 'goc' },
+      'cmp-kas-mau': { vendor: 'kaspersky', role: 'mau' },
+      'cmp-acronis-goc': { vendor: 'acronis', role: 'goc' }
+    }
+    const hovered = cmpSlotMap[hoveredPasteSlot.value]
+    const tabVendor =
+      activeCompareHubTab.value === 'sophos'
+        ? 'sophos'
+        : activeCompareHubTab.value === 'kaspersky'
+          ? 'kaspersky'
+          : 'acronis'
+    const vendor = hovered ? hovered.vendor : tabVendor
+    const accept = vendor === 'sophos' ? '.xlsx,.xlsb,.xls' : '.xlsx,.xls'
+    const { matched } = filterFilesByAccept(files, accept)
+    const sampleName = (matched[0] || files[0]).name
+    const role = hovered ? hovered.role : detectVendorExcelSlot(vendor, sampleName, 'goc')
+    dispatchVendorRefExcelPaste(vendor, role, files)
+    return
+  }
+
+  // 9. Import Hub (z-index: 10045)
+  if (showImportHubModal.value) {
+    e.preventDefault()
+    const tab = activeImportHubTab.value
+    if (tab === 'sophos') {
+      const accept = '.xlsx,.xlsb,.xls'
+      const { matched } = filterFilesByAccept(files, accept)
+      if (!matched.length) {
+        showQlhhPasteToast(`File vừa dán không đúng định dạng cho Import Sophos (hỗ trợ ${accept}).`, 'warning', 4000)
         return
       }
+      const [file] = normalizePastedFiles([matched[0]], 'Sophos_import_paste')
+      handleFileUpload(createSyntheticFileChangeEvent([file]))
+      showQlhhPasteToast(`Đã dán ${file.name} vào Import Sophos.`)
+      return
     }
+    if (tab === 'kaspersky') {
+      const accept = '.xlsx,.xls'
+      const { matched } = filterFilesByAccept(files, accept)
+      if (!matched.length) {
+        showQlhhPasteToast(`File vừa dán không đúng định dạng cho Import Kaspersky (hỗ trợ ${accept}).`, 'warning', 4000)
+        return
+      }
+      const [file] = normalizePastedFiles([matched[0]], 'Kaspersky_import_paste')
+      handleKasperskyUpload(createSyntheticFileChangeEvent([file]))
+      showQlhhPasteToast(`Đã dán ${file.name} vào Import Kaspersky.`)
+      return
+    }
+    if (tab === 'acronis') {
+      const accept = '.xlsx,.xls'
+      const { matched } = filterFilesByAccept(files, accept)
+      if (!matched.length) {
+        showQlhhPasteToast(`File vừa dán không đúng định dạng cho Import Acronis (hỗ trợ ${accept}).`, 'warning', 4000)
+        return
+      }
+      const [file] = normalizePastedFiles([matched[0]], 'Acronis_import_paste')
+      handleAcronisUpload(createSyntheticFileChangeEvent([file]))
+      showQlhhPasteToast(`Đã dán ${file.name} vào Import Acronis.`)
+      return
+    }
+    // Tab 4: Giá vốn & Mức Off
+    const firstFile = files[0]
+    const isGiaOffTarget =
+      hoveredPasteSlot.value === 'hub-gia-off' ||
+      (hoveredPasteSlot.value !== 'hub-mua-hang' && isImageFile(firstFile))
+    if (isGiaOffTarget) {
+      const accept = '.pdf,image/*'
+      const { matched } = filterFilesByAccept(files, accept)
+      if (!matched.length) {
+        showQlhhPasteToast(
+          'File vừa dán không đúng định dạng cho Import Mức Off Hãng (hỗ trợ .pdf, ảnh).',
+          'warning',
+          4000
+        )
+        return
+      }
+      const [file] = normalizePastedFiles([matched[0]], 'Muc_off_paste')
+      handleGiaOffUpload(createSyntheticFileChangeEvent([file]))
+      showQlhhPasteToast(`Đã dán ${file.name} vào Import Mức Off Hãng.`)
+      return
+    }
+    const accept = '.pdf,.xlsx,.xls'
+    const { matched } = filterFilesByAccept(files, accept)
+    if (!matched.length) {
+      showQlhhPasteToast(
+        'File vừa dán không đúng định dạng cho Import Mua Hàng (hỗ trợ .pdf, .xlsx, .xls).',
+        'warning',
+        4000
+      )
+      return
+    }
+    const [file] = normalizePastedFiles([matched[0]], 'Mua_hang_paste')
+    handlePurchaseQuoteUpload(createSyntheticFileChangeEvent([file]))
+    showQlhhPasteToast(`Đã dán ${file.name} vào Import Mua Hàng (Giá vốn).`)
   }
-  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return
 }
 
 /**
@@ -23519,11 +24627,27 @@ watch(
   { immediate: true }
 )
 
+watch(
+  [
+    showImageCheckModal,
+    showKasImageCheckModal,
+    showCardRefCompareModal,
+    showImportHubModal,
+    showCompareHubModal,
+    activeImportHubTab,
+    activeCompareHubTab
+  ],
+  () => {
+    hoveredPasteSlot.value = null
+  }
+)
+
+useWindowPaste(handleGlobalPasteForImageCheck)
+
 onMounted(async () => {
   updateQlhhViewportFlags()
   restoreQuoteCartFromStorage()
   window.addEventListener('resize', updateQlhhViewportFlags)
-  window.addEventListener('paste', handleGlobalPasteForImageCheck)
   window.addEventListener('click', closeFilterDropdownOnOutsideClick)
   fetchLatestGiaOff()
   fetchVendorRefFilesMeta()
@@ -23533,8 +24657,11 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', updateQlhhViewportFlags)
-  window.removeEventListener('paste', handleGlobalPasteForImageCheck)
   window.removeEventListener('click', closeFilterDropdownOnOutsideClick)
+  if (qlhhPasteToastTimer) {
+    clearTimeout(qlhhPasteToastTimer)
+    qlhhPasteToastTimer = null
+  }
   if (typeof document !== 'undefined') {
     document.body.classList.remove('app-has-open-modal')
     document.body.classList.remove('has-open-modal')
@@ -31845,6 +32972,42 @@ label.hub-choice-card:hover {
   letter-spacing: -0.01em;
 }
 
+.qlhh-fm-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.45);
+  border: 1px solid var(--border-control);
+}
+.qlhh-fm-modal.theme-light-blue .qlhh-fm-mode-switch {
+  background: rgba(255, 255, 255, 0.85);
+}
+.qlhh-fm-mode-btn {
+  width: auto;
+  margin: 0;
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.qlhh-fm-mode-btn:hover {
+  color: var(--ink-strong);
+}
+.qlhh-fm-mode-btn.active {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+  color: var(--emerald-text);
+}
+
 .qlhh-fm-meta-row {
   display: flex;
   align-items: center;
@@ -32034,6 +33197,9 @@ label.hub-choice-card:hover {
   display: flex;
   flex-direction: column;
   gap: 13px;
+}
+.qlhh-fm-modal .qlhh-fm-input.is-field-error {
+  border-color: var(--rose-text) !important;
 }
 
 .qlhh-field {
@@ -34520,6 +35686,18 @@ label.hub-choice-card:hover {
   }
 
   /* Đẩy nút đóng (X) dạng absolute xuống ngang hàng tiêu đề bên dưới vùng Pin */
+  .qlhh-fm-head .qlhh-fm-head-left {
+    padding-right: 42px;
+  }
+  .qlhh-fm-head .qlhh-fm-mode-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .qlhh-fm-head .qlhh-fm-mode-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
   .qlhh-fm-head .qlhh-fm-close,
   .qlhh-calc-head .qlhh-hub-close {
     position: absolute !important;
@@ -35542,5 +36720,44 @@ label.hub-choice-card:hover {
     display: grid;
     grid-template-columns: auto 1fr;
   }
+}
+
+.qlhh-paste-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100200;
+  max-width: min(92vw, 540px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.45);
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+.qlhh-paste-toast.is-warning {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.qlhh-paste-toast.theme-light-blue {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: #7dd3fc;
+  color: #0369a1;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+
+.qlhh-paste-toast.theme-light-blue.is-warning {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
 }
 </style>
