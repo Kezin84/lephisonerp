@@ -13652,6 +13652,7 @@ const applyFileHistoryPriceToFormData = (fEntry) => {
   if (!fEntry) return
   formData.value.Gia_tieu_chuan = toNum(fEntry.gia_von, 0)
   formData.value.Don_gia = toNum(fEntry.don_gia, 0)
+  modalSellFollowsCost.value = false
   if (toNum(fEntry.gia_nhap, 0) > 0) {
     formData.value.gia_nhap = toNum(fEntry.gia_nhap, 0)
   }
@@ -15832,6 +15833,9 @@ const applyModalCostMarkup = () => {
   syncModalPriceListMetaFromDonGia()
 }
 
+// Thêm mới: Giá List bám theo Giá vốn cho tới khi người dùng tự nhập Giá List
+const modalSellFollowsCost = ref(false)
+
 const onModalGiaVonChange = () => {
   if (modalCostMarkup.value?.flow === 'sell_to_cost') {
     syncModalCostMarkupFromPrices(formData.value.Gia_tieu_chuan, formData.value.Don_gia, true)
@@ -15842,8 +15846,9 @@ const onModalGiaVonChange = () => {
   const hasRuleVal = toNum(modalCostMarkup.value.value, 0) > 0
   if (hasRuleVal) {
     applyModalCostMarkup()
-  } else if (!isEditing.value && toNum(formData.value.Don_gia, 0) === 0) {
+  } else if (!isEditing.value && (modalSellFollowsCost.value || toNum(formData.value.Don_gia, 0) === 0)) {
     formData.value.Don_gia = giaVon
+    modalSellFollowsCost.value = true
   }
 }
 
@@ -15958,6 +15963,7 @@ const confirmAiPurchaseFallback = () => {
 }
 
 const openAddModal = () => {
+  modalSellFollowsCost.value = false
   sessionUploadedFileIds.value = []
   isManualMaHangEdited.value = false
   formData.value = { ...defaultForm, danh_sach_file: [] }
@@ -16034,6 +16040,7 @@ const formatModalPriceListBadge = () => {
 }
 
 const onModalDonGiaChange = () => {
+  modalSellFollowsCost.value = false
   syncModalPriceListMetaFromDonGia()
   if (modalCostMarkup.value?.flow === 'sell_to_cost' && toNum(modalCostMarkup.value.value, 0) > 0) {
     applyModalCostMarkup()
