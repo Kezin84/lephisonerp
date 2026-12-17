@@ -51,7 +51,15 @@ import {
   resolveTemplateAudience,
   type TemplateAudience,
   roundVndByMode,
+  createDefaultVndFieldRounding,
+  parseVndFieldRounding,
+  serializeVndFieldRounding,
+  parseItemVndRounding,
+  serializeItemVndRounding,
+  resolveVndRoundingMode,
   type VndRoundingMode,
+  type VndPriceFieldKey,
+  type VndFieldRoundingMap,
   generateExcelBlobFromTemplate,
   exportPdfOrPrintFromTemplate,
   exportMultiPdfOrPrintFromTemplates,
@@ -217,11 +225,11 @@ const vAutoGrow = {
 ====================== */
 function fbHopDongTongQuatToRow(item: any, fbKey = ''): any[] {
   if (Array.isArray(item)) {
-    const r = item.slice(0, 47)
-    while (r.length < 47) r.push('')
+    const r = item.slice(0, 48)
+    while (r.length < 48) r.push('')
     return r
   }
-  if (!item || typeof item !== 'object') return new Array(47).fill('')
+  if (!item || typeof item !== 'object') return new Array(48).fill('')
   const truocHD = toNum(item.Tong_tien_truoc_thueVAT ?? item.tong_truoc_vat ?? item.tong_tien, 0)
   const truocKhach = toNum(item.Tong_gia_thuc_te ?? item.Tong_tien_truoc_thueVAT_khach ?? item.tong_truoc_vat_khach ?? item.tong_gia_thuc_te ?? item.tong_truoc_vat_goc, truocHD)
   return [
@@ -271,13 +279,14 @@ function fbHopDongTongQuatToRow(item: any, fbKey = ''): any[] {
     String(item.ten_file_khach ?? item.ten_file_bao_gia_khach ?? ''),
     String(item.link_file_khach ?? item.link_excel_bao_gia_khach ?? ''),
     toNum(item.Tong_CP_don_hang ?? item.tongCP ?? item.tong_cp ?? item.Tong_thanh_tien_chua_VAT_mua_hang ?? item.giaMua ?? item.gia_mua ?? item.tong_gia_von_mua_hang, 0),
-    Boolean(item.lam_tron_ti_suat ?? item.lamTronTiSuat ?? false)
+    Boolean(item.lam_tron_ti_suat ?? item.lamTronTiSuat ?? false),
+    item.vnd_field_rounding ? serializeVndFieldRounding(item.vnd_field_rounding) : ''
   ]
 }
 
 function rowToFbHopDongTongQuat(r: any[]) {
-  const row = Array.isArray(r) ? r.slice(0, 47) : []
-  while (row.length < 47) row.push('')
+  const row = Array.isArray(r) ? r.slice(0, 48) : []
+  while (row.length < 48) row.push('')
   const isCompletedBool = row[33] === true || String(row[33]).toUpperCase() === 'TRUE'
   const truoc = toNum(row[5], 0)
   const vat = toNum(row[6], 0)
@@ -373,17 +382,18 @@ function rowToFbHopDongTongQuat(r: any[]) {
     structure: String(row[36] ?? ''),
     id_sale_report_craft: String(row[41] ?? ''),
     id_sale_report: String(row[42] ?? ''),
-    lam_tron_ti_suat: Boolean(row[46] === true || String(row[46]).toUpperCase() === 'TRUE')
+    lam_tron_ti_suat: Boolean(row[46] === true || String(row[46]).toUpperCase() === 'TRUE'),
+    vnd_field_rounding: row[47] ? serializeVndFieldRounding(row[47]) : ''
   }
 }
 
 function fbHopDongChiTietToRow(item: any): any[] {
   if (Array.isArray(item)) {
-    const r = item.slice(0, 54)
-    while (r.length < 54) r.push('')
+    const r = item.slice(0, 55)
+    while (r.length < 55) r.push('')
     return r
   }
-  if (!item || typeof item !== 'object') return new Array(54).fill('')
+  if (!item || typeof item !== 'object') return new Array(55).fill('')
   return [
     String(item.ma_hop_dong ?? item.Ma_hop_dong ?? ''),
     String(item.so_hop_dong ?? item.So_hop_dong ?? ''),
@@ -438,13 +448,14 @@ function fbHopDongChiTietToRow(item: any): any[] {
     item.Thanh_tien_sau_thue_khach !== undefined && item.Thanh_tien_sau_thue_khach !== '' ? toNum(item.Thanh_tien_sau_thue_khach, 0) : (item.thanh_tien_sau_thue_khach !== undefined && item.thanh_tien_sau_thue_khach !== '' ? toNum(item.thanh_tien_sau_thue_khach, 0) : ''),
     item.Chenh_lech_truoc_thue !== undefined && item.Chenh_lech_truoc_thue !== '' ? toNum(item.Chenh_lech_truoc_thue, 0) : '',
     String(item.Ten_hang_bao_gia ?? item.ten_hang_bao_gia ?? ''),
-    String(item.Dien_giai_bao_gia ?? item.dien_giai_bao_gia ?? '')
+    String(item.Dien_giai_bao_gia ?? item.dien_giai_bao_gia ?? ''),
+    serializeItemVndRounding(item.vnd_rounding ?? item._vndRounding)
   ]
 }
 
 function rowToFbHopDongChiTiet(r: any[], trangThaiHopDong: string) {
-  const row = Array.isArray(r) ? r.slice(0, 54) : []
-  while (row.length < 54) row.push('')
+  const row = Array.isArray(r) ? r.slice(0, 55) : []
+  while (row.length < 55) row.push('')
   const maHang = String(row[2] ?? '')
   const tenHang = String(row[3] ?? '')
   const mainImg = String(row[4] ?? '')
@@ -550,6 +561,7 @@ function rowToFbHopDongChiTiet(r: any[], trangThaiHopDong: string) {
     Tien_thue_vat_khach: row[49] !== undefined && row[49] !== '' ? toNum(row[49], 0) : 0,
     Thanh_tien_sau_thue_khach: row[50] !== undefined && row[50] !== '' ? toNum(row[50], 0) : 0,
     Chenh_lech_truoc_thue: row[51] !== undefined && row[51] !== '' ? toNum(row[51], 0) : 0,
+    vnd_rounding: serializeItemVndRounding(row[54]),
     ghi_chu: ''
   }
 }
@@ -5347,7 +5359,9 @@ function mapHopDongChiTietRowToItem(row: any[]) {
     License_duration: String(row?.[11] ?? ''),
     DVT: String(row?.[12] ?? ''),
     Gia_tieu_chuan: toNum(row?.[13], 0),
-    Don_gia: row?.[43] !== undefined && row?.[43] !== '' && toNum(row[43], 0) > 0 ? toNum(row[43], 0) : toNum(row?.[14], 0),
+    Don_gia: row?.[14] !== undefined && row?.[14] !== '' && toNum(row[14], 0) > 0
+      ? toNum(row[14], 0)
+      : (row?.[43] !== undefined && row?.[43] !== '' && toNum(row[43], 0) > 0 ? toNum(row[43], 0) : toNum(row?.[14], 0)),
     Trang_thai: 'Hiển thị',
     Don_vi_tien_te: String(row?.[15] ?? 'VND'),
     Ti_gia: toNum(row?.[16], 1),
@@ -5361,21 +5375,28 @@ function mapHopDongChiTietRowToItem(row: any[]) {
     gia_nhap: toNum(row?.[21], 0),
     muc_phan_tram_off: toNum(row?.[22], 0),
     // ✅ snapshot giá gốc thực tế (Báo giá khách) & giá gốc kho (Báo giá gốc)
-    _gia_hardware_goc: row?.[38] !== undefined && row?.[38] !== '' ? toNum(row[38], 0) : (baseProduct ? toNum(baseProduct.gia_hardware, 0) : toNum(row?.[20], 0)),
-    _gia_nhap_goc: row?.[39] !== undefined && row?.[39] !== '' ? toNum(row[39], 0) : (baseProduct ? toNum(baseProduct.gia_nhap, 0) : toNum(row?.[21], 0)),
+    // Giữ tỷ giá / VAT / giá nhập / hardware theo chính dòng báo giá đã lưu (không kéo số mới từ kho đè lên báo giá cũ)
+    _gia_hardware_goc: row?.[38] !== undefined && row?.[38] !== '' ? toNum(row[38], 0) : toNum(row?.[20], 0),
+    _gia_nhap_goc: row?.[39] !== undefined && row?.[39] !== '' ? toNum(row[39], 0) : toNum(row?.[21], 0),
     _muc_phan_tram_off_goc: row?.[37] !== undefined && row?.[37] !== '' ? toNum(row[37], 0) : (baseProduct ? toNum(baseProduct.muc_phan_tram_off, 0) : toNum(row?.[22], 0)),
-    _Don_gia_goc: row?.[47] !== undefined && row?.[47] !== '' && toNum(row[47], 0) > 0 ? toNum(row[47], 0) : (row?.[35] !== undefined && row?.[35] !== '' ? toNum(row[35], 0) : (baseProduct ? toNum(baseProduct.Don_gia, 0) : toNum(row?.[14], 0))),
+    _Don_gia_goc: row?.[35] !== undefined && row?.[35] !== '' && toNum(row[35], 0) > 0
+      ? toNum(row[35], 0)
+      : (row?.[47] !== undefined && row?.[47] !== '' && toNum(row[47], 0) > 0
+          ? toNum(row[47], 0)
+          : (row?.[35] !== undefined && row?.[35] !== ''
+              ? toNum(row[35], 0)
+              : (baseProduct ? toNum(baseProduct.Don_gia, 0) : toNum(row?.[14], 0)))),
     _Gia_tieu_chuan_goc: toNum(row?.[13], 0) > 0 ? toNum(row?.[13], 0) : (baseProduct ? toNum(baseProduct.Gia_tieu_chuan, 0) : 0),
-    _Ti_gia_goc: baseProduct ? toNum(baseProduct.Ti_gia, 1) : toNum(row?.[16], 1),
-    _Thue_VAT_goc: baseProduct ? toNum(baseProduct.Thue_VAT, 0) : toNum(row?.[17], 0),
+    _Ti_gia_goc: toNum(row?.[16], 1),
+    _Thue_VAT_goc: toNum(row?.[17], 0),
     // ✅ snapshot giá kho gốc ban đầu (Báo giá gốc)
-    _gia_hardware_kho: baseProduct ? toNum(baseProduct.gia_hardware, 0) : toNum(row?.[20], 0),
-    _gia_nhap_kho: baseProduct ? toNum(baseProduct.gia_nhap, 0) : toNum(row?.[21], 0),
+    _gia_hardware_kho: row?.[38] !== undefined && row?.[38] !== '' ? toNum(row[38], 0) : toNum(row?.[20], 0),
+    _gia_nhap_kho: row?.[39] !== undefined && row?.[39] !== '' ? toNum(row[39], 0) : toNum(row?.[21], 0),
     _muc_phan_tram_off_kho: row?.[41] !== undefined && row?.[41] !== '' ? toNum(row[41], 0) : (baseProduct ? toNum(baseProduct.muc_phan_tram_off, 0) : toNum(row?.[22], 0)),
     _Don_gia_kho: row?.[40] !== undefined && row?.[40] !== '' && toNum(row[40], 0) > 0 ? toNum(row[40], 0) : (baseProduct ? toNum(baseProduct.Don_gia, 0) : toNum(row?.[14], 0)),
     _Gia_tieu_chuan_kho: toNum(row?.[13], 0) > 0 ? toNum(row?.[13], 0) : (baseProduct ? toNum(baseProduct.Gia_tieu_chuan, 0) : 0),
-    _Ti_gia_kho: baseProduct ? toNum(baseProduct.Ti_gia, 1) : toNum(row?.[16], 1),
-    _Thue_VAT_kho: baseProduct ? toNum(baseProduct.Thue_VAT, 0) : toNum(row?.[17], 0)
+    _Ti_gia_kho: toNum(row?.[16], 1),
+    _Thue_VAT_kho: toNum(row?.[17], 0)
   } as any
 
   // ✅ Preserve start_date / end_date / thoi_han_bao_hanh / volume / Description / sku_code from indices 28-34
@@ -5396,26 +5417,29 @@ function mapHopDongChiTietRowToItem(row: any[]) {
     item.Don_vi_tien_te = 'USD'
     item._Ti_gia_goc = tiGiaUSD
     item._Gia_tieu_chuan_goc = item.Gia_tieu_chuan
-    item._Ti_gia_kho = baseProduct ? toNum(baseProduct.Ti_gia, tiGiaUSD) : tiGiaUSD
+    item._Ti_gia_kho = tiGiaUSD
     item._Gia_tieu_chuan_kho = item.Gia_tieu_chuan > 0 ? item.Gia_tieu_chuan : (baseProduct ? toNum(baseProduct.Gia_tieu_chuan, 0) : 0)
     if (row?.[36] !== undefined && row?.[36] !== '' && toNum(row[36], 0) > 0) {
       item._Don_gia_goc = toNum(row[36], item.Don_gia)
-    } else if (row?.[47] !== undefined && row?.[47] !== '' && toNum(row[47], 0) > 0) {
-      item._Don_gia_goc = toNum(row[47], 0) / tiGiaUSD
     } else if (row?.[35] !== undefined && row?.[35] !== '' && toNum(row[35], 0) > 0) {
       item._Don_gia_goc = toNum(row[35], 0) / tiGiaUSD
+    } else if (row?.[47] !== undefined && row?.[47] !== '' && toNum(row[47], 0) > 0) {
+      item._Don_gia_goc = toNum(row[47], 0) / tiGiaUSD
     } else if (!baseProduct) {
       item._Don_gia_goc = item.Don_gia
     }
     if (row?.[39] === undefined || row?.[39] === '') {
-      item._gia_nhap_goc = baseProduct ? toNum(baseProduct.gia_nhap, item.gia_nhap) : item.gia_nhap
+      item._gia_nhap_goc = item.gia_nhap
     }
+    item._gia_nhap_kho = item._gia_nhap_goc
     if (row?.[40] === undefined || row?.[40] === '' || toNum(row[40], 0) <= 0) {
       item._Don_gia_kho = baseProduct ? toNum(baseProduct.Don_gia, item.Don_gia) : item.Don_gia
     }
-    if (!baseProduct) {
-      item._gia_nhap_kho = item.gia_nhap
-    }
+  }
+
+  const parsedItemRounding = parseItemVndRounding(row?.[54])
+  if (parsedItemRounding) {
+    ;(item as any)._vndRounding = parsedItemRounding
   }
 
   return item
@@ -5652,6 +5676,9 @@ async function loadInvoiceToFE() {
       if (it.Ma_hang) qtyMap[it.Ma_hang] = Math.max(1, toNum(it.So_luong, 1))
     })
 
+    // Khôi phục chế độ làm tròn VND gắn theo báo giá (dữ liệu cũ không có -> 'none' số gốc)
+    applyVndFieldRounding(row?.[47])
+
     restoreCmpSrOverridesFromContractRow(row)
 
     syncFlatRows()
@@ -5750,6 +5777,9 @@ async function cloneInvoiceToFE() {
     selectedItems.value.forEach(it => {
       if (it.Ma_hang) qtyMap[it.Ma_hang] = Math.max(1, toNum(it.So_luong, 1))
     })
+
+    // Khôi phục chế độ làm tròn VND gắn theo báo giá gốc (dữ liệu cũ -> 'none')
+    applyVndFieldRounding(row?.[47])
 
     restoreCmpSrOverridesFromContractRow(row)
 
@@ -6024,6 +6054,9 @@ async function loadPipelineToFE() {
       if (it.Ma_hang) qtyMap[it.Ma_hang] = Math.max(1, toNum(it.So_luong, 1))
     })
 
+    // Khôi phục chế độ làm tròn VND gắn theo báo giá (dữ liệu cũ -> 'none')
+    applyVndFieldRounding(contractRow?.[47])
+
     restoreCmpSrOverridesFromContractRow(contractRow)
 
     loadedPipelineExtraData.value = {
@@ -6053,56 +6086,18 @@ async function loadPipelineToFE() {
 }
 
 const quoteCurrency = ref('VND')
-type VndPriceFieldKey =
-  | 'gia_tieu_chuan'
-  | 'list_price'
-  | 'gia_nhap'
-  | 'don_gia_kh'
-  | 'tt_truoc_thue'
-  | 'vat'
-  | 'tt_sau_thue'
+const vndFieldRounding = reactive<VndFieldRoundingMap>(createDefaultVndFieldRounding())
 
-const defaultVndFieldRounding: Record<VndPriceFieldKey, VndRoundingMode> = {
-  gia_tieu_chuan: 'none',
-  list_price: 'none',
-  gia_nhap: 'none',
-  don_gia_kh: 'round',
-  tt_truoc_thue: 'round',
-  vat: 'round',
-  tt_sau_thue: 'none'
+function applyVndFieldRounding(raw?: any) {
+  Object.assign(vndFieldRounding, parseVndFieldRounding(raw))
 }
 
-function loadInitialVndFieldRounding(): Record<VndPriceFieldKey, VndRoundingMode> {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem('bg_vnd_field_rounding')
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (parsed && typeof parsed === 'object') {
-          return { ...defaultVndFieldRounding, ...parsed }
-        }
-      }
-    }
-  } catch {}
-  return { ...defaultVndFieldRounding }
+function resetVndFieldRounding() {
+  Object.assign(vndFieldRounding, createDefaultVndFieldRounding())
 }
-
-const vndFieldRounding = reactive<Record<VndPriceFieldKey, VndRoundingMode>>(loadInitialVndFieldRounding())
-
-watch(
-  vndFieldRounding,
-  val => {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('bg_vnd_field_rounding', JSON.stringify(val))
-      }
-    } catch {}
-  },
-  { deep: true }
-)
 
 const vndRoundingMode = computed<VndRoundingMode>({
-  get: () => vndFieldRounding.don_gia_kh || 'round',
+  get: () => vndFieldRounding.don_gia_kh || 'none',
   set: (val: VndRoundingMode) => {
     vndFieldRounding.don_gia_kh = val
     vndFieldRounding.tt_truoc_thue = val
@@ -6111,18 +6106,21 @@ const vndRoundingMode = computed<VndRoundingMode>({
 })
 
 function getItemOrFieldRounding(item: any, field: VndPriceFieldKey): VndRoundingMode {
-  const itemMode = item?._vndRounding?.[field] as VndRoundingMode | undefined
-  if (itemMode && (itemMode === 'round' || itemMode === 'ceil' || itemMode === 'floor' || itemMode === 'none')) {
-    return itemMode
-  }
-  return vndFieldRounding[field] || 'none'
+  return resolveVndRoundingMode(vndFieldRounding, item?._vndRounding, field)
 }
 
 function getRoundingBtnLabel(mode: VndRoundingMode, compact = false): string {
-  if (mode === 'ceil') return compact ? '↑.000' : '↑ .000'
-  if (mode === 'floor') return compact ? '↓.000' : '↓ .000'
-  if (mode === 'round') return compact ? '≈.000' : '≈ .000'
-  return compact ? '.000▾' : '.000 ▾'
+  if (mode === 'ceil') return compact ? '↑ Tròn lên .000' : '↑ Làm tròn lên (.000) ▾'
+  if (mode === 'floor') return compact ? '↓ Tròn xuống .000' : '↓ Làm tròn xuống (.000) ▾'
+  if (mode === 'round') return compact ? '≈ Tròn chuẩn .000' : '≈ Làm tròn chuẩn (±500) ▾'
+  return compact ? 'Số gốc ▾' : 'Giữ số gốc ▾'
+}
+
+function getRoundingBtnTitle(mode: VndRoundingMode, fieldLabel: string): string {
+  if (mode === 'ceil') return `${fieldLabel}: Đang làm tròn LÊN hàng nghìn (.000↑) — Nhấn để đổi`
+  if (mode === 'floor') return `${fieldLabel}: Đang làm tròn XUỐNG hàng nghìn (.000↓) — Nhấn để đổi`
+  if (mode === 'round') return `${fieldLabel}: Đang làm tròn CHUẨN hàng nghìn (±500đ) — Nhấn để đổi`
+  return `${fieldLabel}: Đang giữ nguyên số gốc (không làm tròn) — Nhấn để chọn kiểu làm tròn`
 }
 
 const vndRoundingMenu = reactive<{
@@ -8307,6 +8305,8 @@ const applyCalcMsrpToTargetListPrice = (opt: RefCompareOption) => {
     if (cur === 'USD') {
       if (toNum(quoteEdit.value.Ti_gia, 1) <= 1) {
         quoteEdit.value.Ti_gia = 26000
+        ;(quoteEdit.value as any)._Ti_gia_goc = 26000
+        ;(quoteEdit.value as any)._Ti_gia_kho = 26000
       }
       quoteEditDonGiaUsdModel.value = round2(unitMsrp)
     } else {
@@ -8378,13 +8378,6 @@ function standardPrice(i: any) {
   const tg = toNum(i.Ti_gia, 1)
   const raw = round2(gt * tg)
   return quoteCurrency.value === 'VND' ? roundVndByMode(raw, getItemOrFieldRounding(i, 'gia_tieu_chuan')) : raw
-}
-
-function listPriceVnd(i: any, includeGiaNhap = false) {
-  const tg = toNum(i.Ti_gia, 1) || 1
-  const base = donGiaLP(i) + (includeGiaNhap ? toNum(i.gia_nhap, 0) : 0)
-  const raw = round2(base * tg)
-  return quoteCurrency.value === 'VND' ? roundVndByMode(raw, getItemOrFieldRounding(i, 'list_price')) : raw
 }
 
 function giaNhapVnd(i: any) {
@@ -8464,6 +8457,16 @@ function withOriginalPriceFields(item: HangHoa & { So_luong: number }) {
   return item
 }
 
+function syncSharedKhoFields(it: any) {
+  if (!it || typeof it !== 'object') return
+  it._Ti_gia_kho = getGocNumber(it, '_Ti_gia_goc', toNum(it.Ti_gia, 1))
+  it._gia_nhap_kho = getGocNumber(it, '_gia_nhap_goc', toNum(it.gia_nhap, 0))
+  it._Thue_VAT_kho = getGocNumber(it, '_Thue_VAT_goc', toNum(it.Thue_VAT, 0))
+  if (it._gia_hardware_kho == null) {
+    it._gia_hardware_kho = getGocNumber(it, '_gia_hardware_goc', toNum(it.gia_hardware, 0))
+  }
+}
+
 let _quoteItemUidSeq = 0
 function makeUniqueQuoteItemUid(): string {
   _quoteItemUidSeq = (_quoteItemUidSeq + 1) % 1000000
@@ -8515,14 +8518,6 @@ function standardPriceRaw(i: any) {
   const tg = getGocNumber(i, '_Ti_gia_goc', toNum(i.Ti_gia, 1))
   const raw = round2(toNum(i.Gia_tieu_chuan, 0) * tg)
   return quoteCurrency.value === 'VND' ? roundVndByMode(raw, getItemOrFieldRounding(i, 'gia_tieu_chuan')) : raw
-}
-
-function listPriceVndRaw(i: any, includeGiaNhap = false) {
-  const tg = getGocNumber(i, '_Ti_gia_goc', toNum(i.Ti_gia, 1)) || 1
-  const nhap = getGocNumber(i, '_gia_nhap_goc', toNum(i.gia_nhap, 0))
-  const base = donGiaLPGoc(i) + (includeGiaNhap ? nhap : 0)
-  const raw = round2(base * tg)
-  return quoteCurrency.value === 'VND' ? roundVndByMode(raw, getItemOrFieldRounding(i, 'list_price')) : raw
 }
 
 function giaNhapVndRaw(i: any) {
@@ -8723,8 +8718,8 @@ const saveMsg = ref('')
 
 async function postApi(action: string, payload: any) {
   if (action === 'save_contract_temp') {
-    const hdRow = Array.isArray(payload?.hd_tong_quat_row) ? payload.hd_tong_quat_row.slice(0, 47) : []
-    while (hdRow.length < 47) hdRow.push('')
+    const hdRow = Array.isArray(payload?.hd_tong_quat_row) ? payload.hd_tong_quat_row.slice(0, 48) : []
+    while (hdRow.length < 48) hdRow.push('')
     const ctRows = Array.isArray(payload?.hd_chi_tiet_rows) ? payload.hd_chi_tiet_rows : []
     const isOverwriteExisting = Boolean(payload?.overwrite_existing)
     if (!hdRow.length) throw new Error('Thiếu hd_tong_quat_row')
@@ -8794,8 +8789,8 @@ async function postApi(action: string, payload: any) {
   }
 
   if (action === 'save_contract_official') {
-    const hdRow = Array.isArray(payload?.hd_tong_quat_row) ? payload.hd_tong_quat_row.slice(0, 47) : []
-    while (hdRow.length < 47) hdRow.push('')
+    const hdRow = Array.isArray(payload?.hd_tong_quat_row) ? payload.hd_tong_quat_row.slice(0, 48) : []
+    while (hdRow.length < 48) hdRow.push('')
     const ctRows = Array.isArray(payload?.hd_chi_tiet_rows) ? payload.hd_chi_tiet_rows : []
     const maKH = String(payload?.ma_khach_hang || hdRow[2] || '').trim()
     const tongSau = toNum(payload?.tong_sau_thue ?? hdRow[7], 0)
@@ -8982,17 +8977,11 @@ function buildQuoteSaleReportGoodsAndTotals(existingCraft?: any) {
 
   // Ưu tiên Giá mua & Tổng CP đơn hàng từ Box "Chỉ số tài chính & COM" (nếu người dùng có chỉnh sửa),
   // mặc định lấy từ Giá vốn (Gia_tieu_chuan * Ti_gia * So_luong) của bảng hàng hóa.
-  const rawOverrideGiaMua =
-    cmpSrOverridesMap[cmpSrPriceSource.value].giaMua ??
-    cmpSrOverridesMap.contract.giaMua ??
-    cmpSrOverridesMap.customer.giaMua
+  const rawOverrideGiaMua = cmpSrOverridesMap.contract.giaMua
   const overrideGiaMuaVnd = cmpSrValToVnd(rawOverrideGiaMua)
   const tongMuaChuaVat = overrideGiaMuaVnd !== null ? overrideGiaMuaVnd : baseGiaMuaVnd
 
-  const rawOverrideTongCP =
-    cmpSrOverridesMap[cmpSrPriceSource.value].tongCP ??
-    cmpSrOverridesMap.contract.tongCP ??
-    cmpSrOverridesMap.customer.tongCP
+  const rawOverrideTongCP = cmpSrOverridesMap.contract.tongCP
   const overrideTongCpVnd = cmpSrValToVnd(rawOverrideTongCP)
 
   let tongCpDonHang = tongMuaChuaVat
@@ -9026,17 +9015,17 @@ function buildQuoteSaleReportGoodsAndTotals(existingCraft?: any) {
     const pctOffKho = getGocNumber(it, '_muc_phan_tram_off_kho', pctOffKhach)
     const listPriceVnd = round2(donGiaKho * tgGoc)
 
-    // Giá Hợp Đồng (VND)
-    const donGiaHopDongVnd = round2(toNum(it.Don_gia, 0) * tg)
-    const ttTruocHopDong = round2(donGiaHopDongVnd * sl)
-    const tienVatHopDong = round2(ttTruocHopDong * (vatPct / 100))
-    const ttSauHopDong = round2(ttTruocHopDong + tienVatHopDong)
+    // Giá Hợp Đồng (VND) — khớp đúng đơn giá/thành tiền/VAT hiển thị (đã áp chế độ làm tròn nếu bật)
+    const donGiaHopDongVnd = unitPrice(it)
+    const ttTruocHopDong = lineTruocThue(it)
+    const tienVatHopDong = lineVAT(it)
+    const ttSauHopDong = lineSauThue(it)
 
     // Giá Khách / Thực tế (VND)
-    const donGiaKhachVnd = round2(donGiaKhachUSD * tgGoc)
-    const ttTruocKhach = round2(donGiaKhachVnd * sl)
-    const tienVatKhach = round2(ttTruocKhach * (vatPctGoc / 100))
-    const ttSauKhach = round2(ttTruocKhach + tienVatKhach)
+    const donGiaKhachVnd = unitPriceRaw(it)
+    const ttTruocKhach = lineTruocThueRaw(it)
+    const tienVatKhach = lineVATRaw(it)
+    const ttSauKhach = lineSauThueRaw(it)
 
     // Chênh lệch dòng trước thuế (HĐ - Khách)
     const chenhLechTruocVat = round2(ttTruocHopDong - ttTruocKhach)
@@ -9092,9 +9081,8 @@ function buildQuoteSaleReportGoodsAndTotals(existingCraft?: any) {
   const isSameBasePrice = Math.abs(baseTruocHD - baseTruocKhach) <= 1
 
   const rawDsbHD = cmpSrValToVnd(cmpSrOverridesMap.contract.doanhSoBan)
-  const rawDsbKhach = cmpSrValToVnd(cmpSrOverridesMap.customer.doanhSoBan)
-  const overrideDsbHD = isSameBasePrice ? (rawDsbHD ?? rawDsbKhach) : rawDsbHD
-  const overrideDsbKhach = isSameBasePrice ? (rawDsbKhach ?? rawDsbHD) : rawDsbKhach
+  const overrideDsbHD = rawDsbHD
+  const overrideDsbKhach = isSameBasePrice ? rawDsbHD : null
 
   const truocHD = overrideDsbHD !== null ? overrideDsbHD : baseTruocHD
   const vatHD = round2(t.vat)
@@ -9112,14 +9100,11 @@ function buildQuoteSaleReportGoodsAndTotals(existingCraft?: any) {
   const baseClGia = toNum(chenhLechGia.value, 0)
   const baseGrossCom = baseCkTruocThue || baseClGia
 
-  const activeB = cmpSrOverridesMap[cmpSrPriceSource.value]
-  const otherB = cmpSrOverridesMap[cmpSrPriceSource.value === 'contract' ? 'customer' : 'contract']
+  const activeB = cmpSrOverridesMap.contract
   const comBucket =
     activeB.grossCom !== null || activeB.netCom !== null
       ? activeB
-      : otherB.grossCom !== null || otherB.netCom !== null
-        ? otherB
-        : null
+      : null
 
   let grossComVal = baseGrossCom
   let netComVal = 0
@@ -9151,11 +9136,7 @@ function buildQuoteSaleReportGoodsAndTotals(existingCraft?: any) {
     clGia = baseClGia
   }
 
-  const comPctRefBucket = activeB._comPctActive
-    ? activeB
-    : otherB._comPctActive
-      ? otherB
-      : null
+  const comPctRefBucket = activeB._comPctActive ? activeB : null
   const comPctActive = Boolean(comPctRefBucket && comPctRefBucket.grossComPct !== null && comPctRefBucket.grossComPct !== 0)
   const grossComPctVal = comPctActive
     ? roundCmpSrComPct(Number(comPctRefBucket!.grossComPct) || 0)
@@ -9984,7 +9965,8 @@ function buildHopDongTongQuatRow(
       tenFileBaoGiaKhach,                       // ✅ index 43 - ten_file_khach
       linkBaoGiaKhach,                          // ✅ index 44 - link_file_khach
       tongCpDonHang,                            // ✅ index 45 - Tong_CP_don_hang
-      Boolean(cmpSrIsRatioRounded.value)        // ✅ index 46 - lam_tron_ti_suat
+      Boolean(cmpSrIsRatioRounded.value),       // ✅ index 46 - lam_tron_ti_suat
+      serializeVndFieldRounding(vndFieldRounding) // ✅ index 47 - vnd_field_rounding
   ]
 }
 
@@ -10015,15 +9997,17 @@ function buildHopDongChiTietRows() {
     const donGiaKho = getGocNumber(it, '_Don_gia_kho', donGiaGocUSD)
     const pctOffKho = getGocNumber(it, '_muc_phan_tram_off_kho', pctOffGoc)
 
-    // ✅ Tường minh thành tiền / thuế dòng theo Giá HĐ & Giá Khách (VND)
+    // ✅ Tường minh thành tiền / thuế dòng theo Giá HĐ & Giá Khách (VND — khớp đúng số hiển thị/làm tròn)
     const listPriceVnd = round2(donGiaKho * tgGoc)
-    const ttTruocHopDong = round2(donGiaToSave * sl)
-    const tienVatHopDong = round2(ttTruocHopDong * (vatPct / 100))
-    const ttSauHopDong = round2(ttTruocHopDong + tienVatHopDong)
+    const donGiaHopDongToSave = unitPrice(it)
+    const ttTruocHopDong = lineTruocThue(it)
+    const tienVatHopDong = lineVAT(it)
+    const ttSauHopDong = lineSauThue(it)
 
-    const ttTruocKhach = round2(donGiaGocVND * sl)
-    const tienVatKhach = round2(ttTruocKhach * (vatPctGoc / 100))
-    const ttSauKhach = round2(ttTruocKhach + tienVatKhach)
+    const donGiaKhachToSave = unitPriceRaw(it)
+    const ttTruocKhach = lineTruocThueRaw(it)
+    const tienVatKhach = lineVATRaw(it)
+    const ttSauKhach = lineSauThueRaw(it)
     const chenhLechTruocThue = round2(ttTruocHopDong - ttTruocKhach)
 
     return [
@@ -10075,17 +10059,18 @@ function buildHopDongChiTietRows() {
       pctOffKho,                           // [41] muc_phan_tram_off_kho
       // ✅ 10 CỘT TƯỜNG MINH GIÁ LIST, GIÁ HỢP ĐỒNG, GIÁ KHÁCH & CHÊNH LỆCH (VND)
       listPriceVnd,                        // [42] List_price_vnd
-      donGiaToSave,                        // [43] Don_gia_hop_dong
+      donGiaHopDongToSave,                 // [43] Don_gia_hop_dong
       ttTruocHopDong,                      // [44] Thanh_tien_truoc_thue_hop_dong
       tienVatHopDong,                      // [45] Tien_thue_vat_hop_dong
       ttSauHopDong,                        // [46] Thanh_tien_sau_thue_hop_dong
-      donGiaGocVND,                        // [47] Don_gia_khach
+      donGiaKhachToSave,                   // [47] Don_gia_khach
       ttTruocKhach,                        // [48] Thanh_tien_truoc_thue_khach
       tienVatKhach,                        // [49] Tien_thue_vat_khach
       ttSauKhach,                          // [50] Thanh_tien_sau_thue_khach
       chenhLechTruocThue,                  // [51] Chenh_lech_truoc_thue
-      String((it as any).Ten_hang_bao_gia ?? ''),   // [52] Ten_hang_bao_gia
-      String((it as any).Dien_giai_bao_gia ?? '')   // [53] Dien_giai_bao_gia
+      String((it as any).Ten_hang_bao_gia ?? ''),        // [52] Ten_hang_bao_gia
+      String((it as any).Dien_giai_bao_gia ?? ''),       // [53] Dien_giai_bao_gia
+      serializeItemVndRounding((it as any)._vndRounding) // [54] vnd_rounding
     ]
   })
 }
@@ -11206,6 +11191,7 @@ async function handleExternalRouteAndCloneActions() {
               console.warn('Cannot parse structure JSON from cloned quote', err)
             }
           }
+          applyVndFieldRounding(meta.vndFieldRounding)
           localStorage.removeItem('cloneQuoteMeta')
         }
 
@@ -12958,6 +12944,7 @@ function insertClonedItemRespectingNoMerge(baseItem: any, qty: number, resolvedM
     selectedItems.value[foundIdx].Don_gia = baseItem.Don_gia
     ;(selectedItems.value[foundIdx] as any)._Don_gia_goc = getGocNumber(baseItem, '_Don_gia_goc', toNum(baseItem.Don_gia, 0))
     ;(selectedItems.value[foundIdx] as any)._Don_gia_kho = getGocNumber(baseItem, '_Don_gia_kho', toNum(baseItem.Don_gia, 0))
+    syncSharedKhoFields(selectedItems.value[foundIdx])
     highlightIdx = foundIdx
   } else {
     const cloned = cloneHang(baseItem, cleanQty)
@@ -15852,6 +15839,20 @@ function ensureNumberField(item: any, key: string) {
   item[key] = toNum(item[key], 0)
 }
 
+function onQuoteEditTiGiaChange() {
+  if (!quoteEdit.value) return
+  const tg = Math.max(0, toNum(quoteEdit.value.Ti_gia, 1))
+  ;(quoteEdit.value as any)._Ti_gia_goc = tg
+  ;(quoteEdit.value as any)._Ti_gia_kho = tg
+}
+
+function onQuoteEditGiaNhapChange() {
+  if (!quoteEdit.value) return
+  const gn = toNum(quoteEdit.value.gia_nhap, 0)
+  ;(quoteEdit.value as any)._gia_nhap_goc = gn
+  ;(quoteEdit.value as any)._gia_nhap_kho = gn
+}
+
 function lineTruocThue(i: any) {
   const raw = round2(unitPrice(i) * toNum(i.So_luong, 1))
   return quoteCurrency.value === 'VND' ? roundVndByMode(raw, getItemOrFieldRounding(i, 'tt_truoc_thue')) : raw
@@ -16217,25 +16218,13 @@ const chietKhauTruocThueRaw = computed(() => {
    ✅ 3 KHỐI CHỈ SỐ TÀI CHÍNH & COM (CHẾ ĐỘ ĐỐI CHIẾU 3 GIÁ — TƯƠNG ĐỒNG SALEREPORT)
 ====================== */
 const showCompareFinancePanel = ref(true)
+const isCompareFinanceExpanded = ref(false)
 const isQuoteTableCollapsed = ref(false)
-const cmpSrPriceSource = ref<'contract' | 'customer'>(
-  quotePriceViewMode.value === 'customer' ? 'customer' : 'contract'
-)
 
-watch(
-  quotePriceViewMode,
-  (mode) => {
-    if (mode === 'customer') {
-      cmpSrPriceSource.value = 'customer'
-    } else if (mode === 'contract') {
-      cmpSrPriceSource.value = 'contract'
-    }
-  },
-  { immediate: true }
-)
+type CmpSrComAdjustField = 'grossCom' | 'netCom' | 'netPO' | 'netMargin'
 
 type CmpSrComAdjustHistoryEntry = {
-  field: 'grossCom' | 'netCom'
+  field: CmpSrComAdjustField
   prevGrossOverride: number | null
   prevNetOverride: number | null
   prevGrossPctOverride: number | null
@@ -16243,6 +16232,8 @@ type CmpSrComAdjustHistoryEntry = {
   prevPredictPct: string
   prevDisplayGross: number
   prevDisplayNet: number
+  prevDisplayNetPO?: number
+  prevDisplayNetMargin?: number
   delta: number
 }
 
@@ -16254,13 +16245,16 @@ type CmpSrOverrideBucket = {
   netCom: number | null
   grossComPct: number | null
   _comPctActive: boolean
+  _activeDerivedPctField?: 'netComPct' | 'netPoPct' | 'netMarginPct' | null
+  _activeDerivedPctVal?: number | null
+  _activeDerivedPctSnap?: string | null
   taxPct: number | null
   predictPct: string
   lamTronTiSuat: boolean
   _origGross: number | null
   _origNet: number | null
   _hasOrigSaved: boolean
-  _comAdjustOpenField?: 'grossCom' | 'netCom' | null
+  _comAdjustOpenField?: CmpSrComAdjustField | null
   _comAdjustSign?: 1 | -1
   _comAdjustAmount?: number
   _comAdjustHistory?: CmpSrComAdjustHistoryEntry[]
@@ -16275,6 +16269,9 @@ function createEmptyCmpSrBucket(): CmpSrOverrideBucket {
     netCom: null,
     grossComPct: null,
     _comPctActive: false,
+    _activeDerivedPctField: null,
+    _activeDerivedPctVal: null,
+    _activeDerivedPctSnap: null,
     taxPct: null,
     predictPct: '',
     lamTronTiSuat: false,
@@ -16296,7 +16293,7 @@ const cmpSrOverridesMap = reactive<{
   customer: createEmptyCmpSrBucket()
 })
 
-const cmpSrOverrides = computed(() => cmpSrOverridesMap[cmpSrPriceSource.value])
+const cmpSrOverrides = computed(() => cmpSrOverridesMap.contract)
 
 function cmpSrRound(val: number): number {
   const n = Number(val) || 0
@@ -16304,25 +16301,25 @@ function cmpSrRound(val: number): number {
 }
 
 const cmpSrBaseDoanhSoBan = computed(() => {
-  if (cmpSrPriceSource.value === 'customer') {
-    return quoteCurrency.value === 'USD'
-      ? round2(toNum(totalsContractUSD.value.truoc, 0))
-      : Math.round(toNum(totalsContract.value.truoc, 0))
-  }
   return quoteCurrency.value === 'USD'
     ? round2(toNum(totalsUSD.value.truoc, 0))
     : Math.round(toNum(totals.value.truoc, 0))
 })
 
 const cmpSrBaseTongSauVat = computed(() => {
-  if (cmpSrPriceSource.value === 'customer') {
-    return quoteCurrency.value === 'USD'
-      ? round2(toNum(totalsContractUSD.value.sau, 0))
-      : Math.round(toNum(totalsContract.value.sau, 0))
-  }
   return quoteCurrency.value === 'USD'
     ? round2(toNum(totalsUSD.value.sau, 0))
     : Math.round(toNum(totals.value.sau, 0))
+})
+
+const cmpSrHasPriceDiff = computed(() => {
+  return Math.abs(Math.round(toNum(totals.value.truoc, 0) - toNum(totalsContract.value.truoc, 0))) > 1
+})
+
+const cmpSrKhachTongSauVat = computed(() => {
+  return quoteCurrency.value === 'USD'
+    ? round2(toNum(totalsContractUSD.value.sau, 0))
+    : Math.round(toNum(totalsContract.value.sau, 0))
 })
 
 const cmpSrBaseGiaMua = computed(() => {
@@ -16333,12 +16330,6 @@ const cmpSrBaseGiaMua = computed(() => {
 
 const cmpSrBaseGrossCom = computed(() => {
   const ckPct = toNum(chietKhauTruocThuePct.value, 0)
-  if (cmpSrPriceSource.value === 'customer') {
-    if (ckPct <= 0) return 0
-    return quoteCurrency.value === 'USD'
-      ? round2((toNum(totalsContractUSD.value.truoc, 0) * ckPct) / 100)
-      : Math.round((toNum(totalsContract.value.truoc, 0) * ckPct) / 100)
-  }
   const diffVnd = Math.round(toNum(totals.value.truoc, 0) - toNum(totalsContract.value.truoc, 0))
   if (diffVnd === 0 && ckPct > 0) {
     return quoteCurrency.value === 'USD'
@@ -16407,16 +16398,61 @@ const cmpSrNetMargin = computed(() =>
   cmpSrRound(cmpSrDoanhSoBan.value - cmpSrGrossCom.value - cmpSrTongCP.value)
 )
 
+function getCmpSrDerivedPctSnap(dsb: number, tcp: number, gc: number, nc: number): string {
+  return `${dsb}|${tcp}|${gc}|${nc}`
+}
+
+const cmpSrNetComPct = computed(() => {
+  const b = cmpSrOverrides.value
+  const dsb = cmpSrDoanhSoBan.value
+  if (
+    b._activeDerivedPctField === 'netComPct' &&
+    b._activeDerivedPctVal !== null &&
+    b._activeDerivedPctVal !== undefined &&
+    b._activeDerivedPctSnap === getCmpSrDerivedPctSnap(dsb, cmpSrTongCP.value, cmpSrGrossCom.value, cmpSrNetCom.value)
+  ) {
+    return b._activeDerivedPctVal
+  }
+  if (!dsb) return 0
+  return roundCmpSrComPct((cmpSrNetCom.value / dsb) * 100)
+})
+
+const cmpSrNetPoPct = computed(() => {
+  const b = cmpSrOverrides.value
+  const dsb = cmpSrDoanhSoBan.value
+  if (
+    b._activeDerivedPctField === 'netPoPct' &&
+    b._activeDerivedPctVal !== null &&
+    b._activeDerivedPctVal !== undefined &&
+    b._activeDerivedPctSnap === getCmpSrDerivedPctSnap(dsb, cmpSrTongCP.value, cmpSrGrossCom.value, cmpSrNetCom.value)
+  ) {
+    return b._activeDerivedPctVal
+  }
+  if (!dsb) return 0
+  return roundCmpSrComPct((cmpSrNetPO.value / dsb) * 100)
+})
+
+const cmpSrNetMarginPct = computed(() => {
+  const b = cmpSrOverrides.value
+  const dsb = cmpSrDoanhSoBan.value
+  if (
+    b._activeDerivedPctField === 'netMarginPct' &&
+    b._activeDerivedPctVal !== null &&
+    b._activeDerivedPctVal !== undefined &&
+    b._activeDerivedPctSnap === getCmpSrDerivedPctSnap(dsb, cmpSrTongCP.value, cmpSrGrossCom.value, cmpSrNetCom.value)
+  ) {
+    return b._activeDerivedPctVal
+  }
+  if (!dsb) return 0
+  return roundCmpSrComPct((cmpSrNetMargin.value / dsb) * 100)
+})
+
 const cmpSrTongSauVat = computed(() => {
   if (cmpSrOverrides.value.doanhSoBan !== null) {
     const vatVal =
-      cmpSrPriceSource.value === 'customer'
-        ? quoteCurrency.value === 'USD'
-          ? round2(toNum(totalsContractUSD.value.vat, 0))
-          : Math.round(toNum(totalsContract.value.vat, 0))
-        : quoteCurrency.value === 'USD'
-          ? round2(toNum(totalsUSD.value.vat, 0))
-          : Math.round(toNum(totals.value.vat, 0))
+      quoteCurrency.value === 'USD'
+        ? round2(toNum(totalsUSD.value.vat, 0))
+        : Math.round(toNum(totals.value.vat, 0))
     return cmpSrRound(cmpSrOverrides.value.doanhSoBan + vatVal)
   }
   return cmpSrBaseTongSauVat.value
@@ -16443,7 +16479,7 @@ function fmtCmpSrMoney(val: number): string {
 }
 
 const cmpSrIsRatioRounded = computed(() =>
-  Boolean(cmpSrOverridesMap.contract.lamTronTiSuat || cmpSrOverridesMap.customer.lamTronTiSuat)
+  Boolean(cmpSrOverridesMap.contract.lamTronTiSuat)
 )
 
 function fmtCmpSrPct(val: number): string {
@@ -16457,7 +16493,6 @@ function fmtCmpSrPct(val: number): string {
 function toggleCmpSrRatioRounding() {
   const next = !cmpSrIsRatioRounded.value
   cmpSrOverridesMap.contract.lamTronTiSuat = next
-  cmpSrOverridesMap.customer.lamTronTiSuat = next
   flushQuoteTabsToStorageNow()
 
   const loadedKey = String(loadedMaHopDong.value || '').trim()
@@ -16481,15 +16516,17 @@ function toggleCmpSrRatioRounding() {
 }
 
 function onCmpSrFieldChange(
-  field: 'doanhSoBan' | 'giaMua' | 'tongCP' | 'netCom' | 'grossCom' | 'grossComPct' | 'taxPct',
+  field: 'doanhSoBan' | 'giaMua' | 'tongCP' | 'netCom' | 'grossCom' | 'netPO' | 'netMargin' | 'grossComPct' | 'netComPct' | 'netPoPct' | 'netMarginPct' | 'taxPct',
   rawVal: number | string
 ) {
   const bucket = cmpSrOverrides.value
   const numVal = toNum(rawVal, 0)
+  const isPctField =
+    field === 'grossComPct' || field === 'netComPct' || field === 'netPoPct' || field === 'netMarginPct'
   const nextVal =
     field === 'taxPct'
       ? Math.max(0, round2(numVal))
-      : field === 'grossComPct'
+      : isPctField
         ? roundCmpSrComPct(numVal)
         : cmpSrRound(numVal)
   const currentVal =
@@ -16503,21 +16540,46 @@ function onCmpSrFieldChange(
             ? cmpSrNetCom.value
             : field === 'grossCom'
               ? cmpSrGrossCom.value
-              : field === 'grossComPct'
-                ? cmpSrGrossComPct.value
-                : cmpSrTaxPct.value
+              : field === 'netPO'
+                ? cmpSrNetPO.value
+                : field === 'netMargin'
+                  ? cmpSrNetMargin.value
+                  : field === 'grossComPct'
+                    ? cmpSrGrossComPct.value
+                    : field === 'netComPct'
+                      ? cmpSrNetComPct.value
+                      : field === 'netPoPct'
+                        ? cmpSrNetPoPct.value
+                        : field === 'netMarginPct'
+                          ? cmpSrNetMarginPct.value
+                          : cmpSrTaxPct.value
 
   if (Math.abs(currentVal - nextVal) < 1e-6) return
 
+  const isDerivedPctField = field === 'netComPct' || field === 'netPoPct' || field === 'netMarginPct'
+  const isDerivedMoneyField = field === 'netPO' || field === 'netMargin'
+  if (isDerivedPctField && cmpSrDoanhSoBan.value === 0) return
+
+  if (!isDerivedPctField) {
+    bucket._activeDerivedPctField = null
+    bucket._activeDerivedPctVal = null
+    bucket._activeDerivedPctSnap = null
+  }
+
   if (field === 'taxPct') {
     thueChenhLechPct.value = nextVal
+    bucket._activeDerivedPctField = null
+    bucket._activeDerivedPctVal = null
+    bucket._activeDerivedPctSnap = null
   } else if (field === 'giaMua' || field === 'tongCP') {
-    cmpSrOverridesMap.contract[field] = nextVal
-    cmpSrOverridesMap.customer[field] = nextVal
+    bucket[field] = nextVal
+    bucket._activeDerivedPctField = null
+    bucket._activeDerivedPctVal = null
+    bucket._activeDerivedPctSnap = null
   } else if (field === 'grossComPct') {
     bucket.grossComPct = nextVal
     bucket._comPctActive = nextVal !== 0
-  } else {
+  } else if (!isDerivedPctField && !isDerivedMoneyField) {
     bucket[field] = nextVal
   }
   const pct = (field === 'taxPct' ? nextVal : cmpSrTaxPct.value) / 100
@@ -16526,6 +16588,56 @@ function onCmpSrFieldChange(
     const gc = cmpSrRound(cmpSrDoanhSoBan.value * (nextVal / 100))
     bucket.grossCom = gc
     bucket.netCom = cmpSrRound(gc * (1 - pct))
+  } else if (field === 'netPO') {
+    const gc = cmpSrRound(cmpSrDoanhSoBan.value - nextVal)
+    bucket.grossCom = gc
+    bucket.netCom = cmpSrRound(gc * (1 - pct))
+    bucket._comPctActive = false
+    bucket.grossComPct = null
+  } else if (field === 'netMargin') {
+    const gc = cmpSrRound(cmpSrDoanhSoBan.value - cmpSrTongCP.value - nextVal)
+    bucket.grossCom = gc
+    bucket.netCom = cmpSrRound(gc * (1 - pct))
+    bucket._comPctActive = false
+    bucket.grossComPct = null
+  } else if (field === 'netComPct') {
+    const dsb = cmpSrDoanhSoBan.value
+    const targetNet = cmpSrRound(dsb * (nextVal / 100))
+    bucket.netCom = targetNet
+    if (pct < 1) {
+      bucket.grossCom = cmpSrRound(targetNet / (1 - pct))
+    }
+    const finalGc = bucket.grossCom !== null ? bucket.grossCom : cmpSrBaseGrossCom.value
+    bucket._comPctActive = false
+    bucket.grossComPct = null
+    bucket._activeDerivedPctField = 'netComPct'
+    bucket._activeDerivedPctVal = nextVal
+    bucket._activeDerivedPctSnap = getCmpSrDerivedPctSnap(dsb, cmpSrTongCP.value, finalGc, targetNet)
+  } else if (field === 'netPoPct') {
+    const dsb = cmpSrDoanhSoBan.value
+    const targetNetPo = cmpSrRound(dsb * (nextVal / 100))
+    const gc = cmpSrRound(dsb - targetNetPo)
+    const nc = cmpSrRound(gc * (1 - pct))
+    bucket.grossCom = gc
+    bucket.netCom = nc
+    bucket._comPctActive = false
+    bucket.grossComPct = null
+    bucket._activeDerivedPctField = 'netPoPct'
+    bucket._activeDerivedPctVal = nextVal
+    bucket._activeDerivedPctSnap = getCmpSrDerivedPctSnap(dsb, cmpSrTongCP.value, gc, nc)
+  } else if (field === 'netMarginPct') {
+    const dsb = cmpSrDoanhSoBan.value
+    const tcp = cmpSrTongCP.value
+    const targetNetMargin = dsb * (nextVal / 100)
+    const gc = cmpSrRound(dsb - tcp - targetNetMargin)
+    const nc = cmpSrRound(gc * (1 - pct))
+    bucket.grossCom = gc
+    bucket.netCom = nc
+    bucket._comPctActive = false
+    bucket.grossComPct = null
+    bucket._activeDerivedPctField = 'netMarginPct'
+    bucket._activeDerivedPctVal = nextVal
+    bucket._activeDerivedPctSnap = getCmpSrDerivedPctSnap(dsb, tcp, gc, nc)
   } else if (field === 'doanhSoBan') {
     if (bucket._comPctActive && (Number(bucket.grossComPct) || 0) !== 0) {
       const gc = cmpSrRound(nextVal * ((Number(bucket.grossComPct) || 0) / 100))
@@ -16555,20 +16667,23 @@ function onCmpSrFieldChange(
 
 watch(thueChenhLechPct, newPct => {
   const tp = Math.max(0, toNum(newPct, 0)) / 100
-  ;(['contract', 'customer'] as const).forEach(mode => {
-    const b = cmpSrOverridesMap[mode]
-    if (mode === cmpSrPriceSource.value && b.predictPct !== '') {
-      applyCmpSrPredictPct(b.predictPct)
-    } else if (b.netCom !== null) {
-      const gc = b.grossCom !== null ? b.grossCom : cmpSrBaseGrossCom.value
-      b.netCom = cmpSrRound(gc * (1 - tp))
-    }
-  })
+  const b = cmpSrOverridesMap.contract
+  b._activeDerivedPctField = null
+  b._activeDerivedPctVal = null
+  b._activeDerivedPctSnap = null
+  if (b.predictPct !== '') {
+    applyCmpSrPredictPct(b.predictPct)
+  } else if (b.netCom !== null) {
+    const gc = b.grossCom !== null ? b.grossCom : cmpSrBaseGrossCom.value
+    b.netCom = cmpSrRound(gc * (1 - tp))
+  }
 })
 
 function applyCmpSrPredictPct(rawStr: string) {
   const bucket = cmpSrOverrides.value
   bucket.predictPct = rawStr
+  bucket._activeDerivedPctField = null
+  bucket._activeDerivedPctVal = null
 
   if (rawStr === '') {
     if (bucket._hasOrigSaved) {
@@ -16621,10 +16736,7 @@ function onCmpSrPredictInput(e: Event) {
 }
 
 function resetCurrentCmpSrBucket() {
-  Object.assign(cmpSrOverridesMap[cmpSrPriceSource.value], createEmptyCmpSrBucket())
-  const otherMode = cmpSrPriceSource.value === 'contract' ? 'customer' : 'contract'
-  cmpSrOverridesMap[otherMode].giaMua = null
-  cmpSrOverridesMap[otherMode].tongCP = null
+  resetAllCmpSrOverrides()
 }
 
 function resetAllCmpSrOverrides() {
@@ -16641,23 +16753,16 @@ function restoreCmpSrOverridesFromContractRow(row: any[]) {
 
   if (savedGiaMua > 0 && Math.abs(savedGiaMua - baseGiaMua) > 1) {
     cmpSrOverridesMap.contract.giaMua = savedGiaMua
-    cmpSrOverridesMap.customer.giaMua = savedGiaMua
   }
   const giaMuaRef = savedGiaMua > 0 ? savedGiaMua : baseGiaMua
   if (savedTongCP > 0 && Math.abs(savedTongCP - giaMuaRef) > 1) {
     cmpSrOverridesMap.contract.tongCP = savedTongCP
-    cmpSrOverridesMap.customer.tongCP = savedTongCP
   }
 
   const savedTruocHD = Math.round(toNum(row?.[5], 0))
-  const savedTruocKhach = Math.round(toNum(row?.[20], savedTruocHD))
   const baseTruocHD = Math.round(toNum(totals.value.truoc, 0))
-  const baseTruocKhach = Math.round(toNum(totalsContract.value.truoc, 0))
   if (savedTruocHD > 0 && Math.abs(savedTruocHD - baseTruocHD) > 1) {
     cmpSrOverridesMap.contract.doanhSoBan = savedTruocHD
-  }
-  if (savedTruocKhach > 0 && Math.abs(savedTruocKhach - baseTruocKhach) > 1) {
-    cmpSrOverridesMap.customer.doanhSoBan = savedTruocKhach
   }
 
   const savedGross = Math.round(toNum(row?.[25], 0) || toNum(row?.[29], 0))
@@ -16666,15 +16771,10 @@ function restoreCmpSrOverridesFromContractRow(row: any[]) {
   if (savedGross > 0 && Math.abs(savedGross - baseGross) > 1) {
     cmpSrOverridesMap.contract.grossCom = savedGross
     if (savedNet > 0) cmpSrOverridesMap.contract.netCom = savedNet
-    if (Math.round(toNum(chenhLechGia.value, 0)) === 0) {
-      cmpSrOverridesMap.customer.grossCom = savedGross
-      if (savedNet > 0) cmpSrOverridesMap.customer.netCom = savedNet
-    }
   }
 
   const isRowRounded = Boolean(row?.[46] === true || String(row?.[46]).toUpperCase() === 'TRUE')
   cmpSrOverridesMap.contract.lamTronTiSuat = isRowRounded
-  cmpSrOverridesMap.customer.lamTronTiSuat = isRowRounded
 
   const craftId = String(row?.[41] || '').trim()
   const srId = String(row?.[42] || '').trim()
@@ -16685,7 +16785,6 @@ function restoreCmpSrOverridesFromContractRow(row: any[]) {
         if (snap.exists()) {
           const val = Boolean(snap.val() === true || String(snap.val()).toUpperCase() === 'TRUE')
           cmpSrOverridesMap.contract.lamTronTiSuat = val
-          cmpSrOverridesMap.customer.lamTronTiSuat = val
         }
       })
       .catch(() => {})
@@ -16716,7 +16815,13 @@ function syncCmpSrComAdjustInputWidth() {
   if (typeof document === 'undefined') return
   const field = cmpSrOverrides.value._comAdjustOpenField
   if (!field) return
-  const mainId = field === 'grossCom' ? 'cmp-sr-input-grossCom' : 'cmp-sr-input-netCom'
+  const mainIdMap: Record<CmpSrComAdjustField, string> = {
+    grossCom: 'cmp-sr-input-grossCom',
+    netCom: 'cmp-sr-input-netCom',
+    netPO: 'cmp-sr-input-netPO',
+    netMargin: 'cmp-sr-input-netMargin'
+  }
+  const mainId = mainIdMap[field]
   const mainEl = document.getElementById(mainId)
   const adjEl = document.getElementById('cmp-sr-input-comAdjust')
   const editorEl = adjEl?.closest('.cmp-sr-com-inline-editor') as HTMLElement | null
@@ -16728,7 +16833,7 @@ function syncCmpSrComAdjustInputWidth() {
   }
 }
 
-function toggleCmpSrComAdjustPanel(field: 'grossCom' | 'netCom') {
+function toggleCmpSrComAdjustPanel(field: CmpSrComAdjustField) {
   const bucket = cmpSrOverrides.value
   if (bucket._comAdjustOpenField === field) {
     closeCmpSrComAdjustPanel()
@@ -16776,10 +16881,19 @@ function applyCmpSrComAdjust() {
     prevPredictPct: bucket.predictPct || '',
     prevDisplayGross: cmpSrGrossCom.value,
     prevDisplayNet: cmpSrNetCom.value,
+    prevDisplayNetPO: cmpSrNetPO.value,
+    prevDisplayNetMargin: cmpSrNetMargin.value,
     delta
   })
 
-  const baseVal = field === 'grossCom' ? cmpSrGrossCom.value : cmpSrNetCom.value
+  const baseVal =
+    field === 'grossCom'
+      ? cmpSrGrossCom.value
+      : field === 'netCom'
+        ? cmpSrNetCom.value
+        : field === 'netPO'
+          ? cmpSrNetPO.value
+          : cmpSrNetMargin.value
   const nextVal = cmpSrRound(baseVal + delta)
   onCmpSrFieldChange(field, nextVal)
   closeCmpSrComAdjustPanel()
@@ -16795,9 +16909,12 @@ function undoCmpSrComAdjust() {
   bucket.grossComPct = snap.prevGrossPctOverride
   bucket._comPctActive = snap.prevComPctActive
   bucket.predictPct = snap.prevPredictPct
+  bucket._activeDerivedPctField = null
+  bucket._activeDerivedPctVal = null
+  bucket._activeDerivedPctSnap = null
 }
 
-watch([cmpSrPriceSource, showCompareFinancePanel], () => {
+watch(showCompareFinancePanel, () => {
   nextTick(syncCmpSrComAdjustInputWidth)
 })
 
@@ -17594,20 +17711,33 @@ function saveQuoteEdit() {
   // Đồng bộ các trường gốc = giá trị hiện tại
   // → thay đổi trực tiếp (SL, mức off, giá nhập, VAT...) KHÔNG tạo chênh lệch giá
   // → chỉ nút "Điều chỉnh" (applyAdjustPrice) mới tạo chênh lệch
+  const oldDonGia = toNum(old.Don_gia, 0)
+  const curDonGia = toNum(quoteEdit.value.Don_gia, 0)
   if (!_adjustedFields.has('Don_gia')) {
-    quoteEdit.value._Don_gia_goc = toNum(quoteEdit.value.Don_gia, 0)
+    quoteEdit.value._Don_gia_goc = curDonGia
+    if (curDonGia !== oldDonGia) {
+      ;(quoteEdit.value as any)._Don_gia_kho = curDonGia
+    }
   }
+  const oldHw = toNum(old.gia_hardware, 0)
+  const curHw = toNum(quoteEdit.value.gia_hardware, 0)
   if (!_adjustedFields.has('gia_hardware')) {
-    quoteEdit.value._gia_hardware_goc = toNum(quoteEdit.value.gia_hardware, 0)
+    quoteEdit.value._gia_hardware_goc = curHw
+    if (curHw !== oldHw || (quoteEdit.value as any)._gia_hardware_kho == null) {
+      ;(quoteEdit.value as any)._gia_hardware_kho = curHw
+    }
   }
   quoteEdit.value._Gia_tieu_chuan_goc = toNum(quoteEdit.value.Gia_tieu_chuan, 0)
   quoteEdit.value._Gia_tieu_chuan_kho = toNum(quoteEdit.value.Gia_tieu_chuan, 0)
   quoteEdit.value._gia_nhap_goc = toNum(quoteEdit.value.gia_nhap, 0)
+  ;(quoteEdit.value as any)._gia_nhap_kho = toNum(quoteEdit.value.gia_nhap, 0)
   if (!_adjustedFields.has('muc_phan_tram_off')) {
     quoteEdit.value._muc_phan_tram_off_goc = toNum(quoteEdit.value.muc_phan_tram_off, 0)
   }
   quoteEdit.value._Ti_gia_goc = toNum(quoteEdit.value.Ti_gia, 1)
+  ;(quoteEdit.value as any)._Ti_gia_kho = toNum(quoteEdit.value.Ti_gia, 1)
   quoteEdit.value._Thue_VAT_goc = toNum(quoteEdit.value.Thue_VAT, 0)
+  ;(quoteEdit.value as any)._Thue_VAT_kho = toNum(quoteEdit.value.Thue_VAT, 0)
 
   // ✅ Clear adjustedFields SAU sync checks
   _adjustedFields.clear()
@@ -17738,6 +17868,7 @@ function saveQuoteEditRaw() {
   dst._gia_hardware_goc = quoteEditRaw.value._gia_hardware_goc
   dst._gia_nhap_goc = quoteEditRaw.value._gia_nhap_goc
   dst._muc_phan_tram_off_goc = quoteEditRaw.value._muc_phan_tram_off_goc
+  syncSharedKhoFields(dst)
   dst.Mo_ta_chung = quoteEditRaw.value.Mo_ta_chung
   dst.Mo_ta_chi_tiet = quoteEditRaw.value.Mo_ta_chi_tiet
   dst.Features = quoteEditRaw.value.Features
@@ -18488,6 +18619,7 @@ function applyAdjustPrice() {
         const prevHwContractUSD = toNum(quoteEdit.value.gia_hardware, 0);
         const hasDiffUSD = Math.abs((prevHwContractUSD - prevHwGocUSD) * tg) >= 1;
         const deltaUSD = newValUSD - prevHwGocUSD;
+        quoteEdit.value._gia_hardware_kho = newValUSD;
         quoteEdit.value._gia_hardware_goc = newValUSD;
         if (!hasDiffUSD) {
           quoteEdit.value.gia_hardware = newValUSD;
@@ -18495,6 +18627,7 @@ function applyAdjustPrice() {
           quoteEdit.value.gia_hardware = Math.max(0, prevHwContractUSD + deltaUSD);
         }
       } else if (targetField === 'gia_nhap') {
+        quoteEdit.value._gia_nhap_kho = newValUSD;
         quoteEdit.value._gia_nhap_goc = newValUSD;
         quoteEdit.value.gia_nhap = newValUSD;
       } else {
@@ -20260,6 +20393,7 @@ function applyBulkAdjustModal() {
         const newNhapUsd = tg > 0 ? newNhapVnd / tg : newNhapVnd
         it.gia_nhap = newNhapUsd
         it._gia_nhap_goc = newNhapUsd
+        it._gia_nhap_kho = newNhapUsd
       } else if (row.key === 'cust_off_pct') {
         const curOff = pctOffGoc
         const nextOff = isSet
@@ -20276,6 +20410,7 @@ function applyBulkAdjustModal() {
           : Math.min(100, Math.max(0, round2(oldVat + sign * numVal)))
         it.Thue_VAT = newVat
         it._Thue_VAT_goc = newVat
+        it._Thue_VAT_kho = newVat
       } else if (row.key === 'exchange_rate') {
         const isForeign = isBulkItemForeignCurrency(it)
         if (hasAnyForeignInSelection && !isForeign) {
@@ -20291,6 +20426,7 @@ function applyBulkAdjustModal() {
         }
         it.Ti_gia = newTg
         it._Ti_gia_goc = newTg
+        it._Ti_gia_kho = newTg
       } else if (row.key === 'quantity') {
         let newQty = qty
         if (isSet) {
@@ -22627,12 +22763,13 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     }
     const i = r.item
     const tg = toNum(i.Ti_gia, 1) || 1
+    const tgKho = getGocNumber(i, '_Ti_gia_kho', getGocNumber(i, '_Ti_gia_goc', tg)) || 1
     const donGiaVND = unitPrice(i)
     const truoc = lineTruocThue(i)
     const vat = lineVAT(i)
     const sau = lineSauThue(i)
     const lpVND = listPriceVndKho(i, true)
-    const lpExclNkVND = listPriceVnd(i, false)
+    const lpExclNkVND = listPriceVndKho(i, false)
     const stdVND = standardPrice(i)
     const nhapVND = giaNhapVnd(i)
 
@@ -22641,8 +22778,8 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       stt: r.stt,
       item: i,
       tiGia: tg,
-      listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
-      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
+      listPrice: isUsdExport ? round2(lpVND / tgKho) : Number(lpVND) || 0,
+      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tgKho) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
       giaNhap: isUsdExport ? round2(nhapVND / tg) : Number(nhapVND) || 0,
       pctOffHang: displayGiaTieuChuanPct(i),
@@ -22666,12 +22803,13 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     }
     const i = r.item
     const tg = getGocNumber(i, '_Ti_gia_goc', toNum(i.Ti_gia, 1)) || 1
+    const tgKho = getGocNumber(i, '_Ti_gia_kho', tg) || 1
     const donGiaVND = unitPriceRaw(i)
     const truoc = lineTruocThueRaw(i)
     const vat = lineVATRaw(i)
     const sau = lineSauThueRaw(i)
     const lpVND = listPriceVndKho(i, true)
-    const lpExclNkVND = listPriceVndRaw(i, false)
+    const lpExclNkVND = listPriceVndKho(i, false)
     const stdVND = standardPriceRaw(i)
     const nhapVND = giaNhapVndRaw(i)
 
@@ -22680,8 +22818,8 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
       stt: r.stt,
       item: i,
       tiGia: tg,
-      listPrice: isUsdExport ? round2(lpVND / tg) : Number(lpVND) || 0,
-      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tg) : Number(lpExclNkVND) || 0,
+      listPrice: isUsdExport ? round2(lpVND / tgKho) : Number(lpVND) || 0,
+      listPriceExclImport: isUsdExport ? round2(lpExclNkVND / tgKho) : Number(lpExclNkVND) || 0,
       giaTieuChuan: isUsdExport ? round2(stdVND / tg) : Number(stdVND) || 0,
       giaNhap: isUsdExport ? round2(nhapVND / tg) : Number(nhapVND) || 0,
       pctOffHang: displayGiaTieuChuanPctRaw(i),
@@ -22824,6 +22962,7 @@ function buildCurrentQuoteExportContext(): QuoteExportContext {
     noiDungPO: contentOfContractPO.value.trim() || '',
     currency: isUsdExport ? 'USD' : 'VND',
     vndRoundingMode: vndRoundingMode.value,
+    vndFieldRounding: { ...vndFieldRounding },
     tiGia: mainTiGia.value || 1,
     rows: effectiveRows,
     totals: effectiveTotals,
@@ -23236,6 +23375,7 @@ interface QuoteTabSession {
   ghiChuHopDong: string
   contentOfContractPO: string
   quoteCurrency: string
+  vndFieldRounding?: VndFieldRoundingMap
   selectedPriceListId: string
   selectedItems: any[]
   khach: KhachHang
@@ -23395,6 +23535,7 @@ function createBlankTabSession(customTabNum?: number): QuoteTabSession {
     ghiChuHopDong: '',
     contentOfContractPO: '',
     quoteCurrency: 'VND',
+    vndFieldRounding: createDefaultVndFieldRounding(),
     selectedPriceListId: '',
     selectedItems: [],
     khach: createEmptyKhachObj(),
@@ -23429,6 +23570,7 @@ function snapshotCurrentStateToTab(tab: QuoteTabSession) {
   tab.ghiChuHopDong = ghiChuHopDong.value || ''
   tab.contentOfContractPO = contentOfContractPO.value || ''
   tab.quoteCurrency = quoteCurrency.value || 'VND'
+  tab.vndFieldRounding = parseVndFieldRounding(vndFieldRounding)
   tab.selectedPriceListId = selectedPriceListId.value || ''
   tab.selectedItems = JSON.parse(JSON.stringify(selectedItems.value || []))
   tab.khach = JSON.parse(JSON.stringify(khach.value || createEmptyKhachObj()))
@@ -23480,6 +23622,7 @@ function applyTabSessionToCurrentState(tab: QuoteTabSession) {
     ghiChuHopDong.value = tab.ghiChuHopDong || ''
     contentOfContractPO.value = tab.contentOfContractPO || ''
     quoteCurrency.value = tab.quoteCurrency || 'VND'
+    applyVndFieldRounding(tab.vndFieldRounding)
     selectedPriceListId.value = tab.selectedPriceListId || ''
 
     isExistingCustomer.value = !!tab.isExistingCustomer
@@ -23523,13 +23666,7 @@ function applyTabSessionToCurrentState(tab: QuoteTabSession) {
         ? JSON.parse(JSON.stringify(tab.cmpSrOverridesMap.contract))
         : {}
     )
-    Object.assign(
-      cmpSrOverridesMap.customer,
-      createEmptyCmpSrBucket(),
-      tab.cmpSrOverridesMap?.customer
-        ? JSON.parse(JSON.stringify(tab.cmpSrOverridesMap.customer))
-        : {}
-    )
+    Object.assign(cmpSrOverridesMap.customer, createEmptyCmpSrBucket())
 
     historyLogs.value = tab.historyLogs
       ? { ...createEmptyHistoryLogs(), ...JSON.parse(JSON.stringify(tab.historyLogs)) }
@@ -23546,6 +23683,7 @@ function applyTabSessionToCurrentState(tab: QuoteTabSession) {
       qtyMap[p.Ma_hang] = 1
     })
     selectedItems.value.forEach(it => {
+      syncSharedKhoFields(it)
       if (it.Ma_hang) qtyMap[it.Ma_hang] = Math.max(1, toNum(it.So_luong, 1))
     })
 
@@ -24212,6 +24350,7 @@ watch(
     ghiChuHopDong,
     contentOfContractPO,
     quoteCurrency,
+    vndFieldRounding,
     selectedPriceListId,
     thueChenhLechPct,
     chietKhauTruocThuePct,
@@ -24232,6 +24371,7 @@ function resetToanBoBaoGia() {
   selectedItems.value = [];
   flatQuoteRows.value = [];
   resetAllCmpSrOverrides();
+  resetVndFieldRounding();
 
   chietKhauTruocThuePct.value = 0;
   thueChenhLechPct.value = 25;
@@ -29099,9 +29239,17 @@ const pcLeftSidebarStyle = computed(() => {
 })
 
 const pcRightFinanceStyle = computed(() => {
-  if (isMobileQuoteViewport.value || !showCompareFinancePanel.value || isQuoteTableCollapsed.value) return undefined
+  if (isMobileQuoteViewport.value || !showCompareFinancePanel.value || isQuoteTableCollapsed.value || isCompareFinanceExpanded.value) return undefined
   if (pcPanelWidths.right === null) return undefined
   const px = pcPanelWidths.right + 'px'
+  return { width: px, minWidth: px, maxWidth: px }
+})
+
+const pcRightFinancePlaceholderStyle = computed(() => {
+  if (!isCompareFinanceExpanded.value || isMobileQuoteViewport.value || !showCompareFinancePanel.value || isQuoteTableCollapsed.value) {
+    return undefined
+  }
+  const px = (pcPanelWidths.right ?? PC_RIGHT_PANEL_DEFAULT_PX) + 'px'
   return { width: px, minWidth: px, maxWidth: px }
 })
 
@@ -29896,6 +30044,8 @@ onActivated(() => {
 
 onDeactivated(() => {
   isBaoGiaComponentActive = false
+  isCompareFinanceExpanded.value = false
+  detachCompareFinanceExpandKeyListener()
   detachBaogiaDialogKeyListener()
   clearMobileViewportResetTimers()
   cleanupMobileFlyToQuoteEffects()
@@ -29904,12 +30054,72 @@ onDeactivated(() => {
 
 onUnmounted(() => {
   isBaoGiaComponentActive = false
+  isCompareFinanceExpanded.value = false
+  detachCompareFinanceExpandKeyListener()
   detachBaogiaDialogKeyListener()
   clearMobileViewportResetTimers()
   cleanupMobileFlyToQuoteEffects()
   cleanupBaoGiaBodyShellClasses()
   document.removeEventListener('focusout', handleMobileInputFocusOut, true)
   window.visualViewport?.removeEventListener('resize', handleVisualViewportResize)
+})
+
+function closeCompareFinanceExpand() {
+  if (!isCompareFinanceExpanded.value) return
+  isCompareFinanceExpanded.value = false
+  nextTick(() => {
+    syncCmpSrComAdjustInputWidth()
+  })
+}
+
+function toggleCompareFinanceExpand() {
+  if (isMobileQuoteViewport.value || !showCompareFinancePanel.value || quotePriceViewMode.value === 'origin') return
+  const next = !isCompareFinanceExpanded.value
+  isCompareFinanceExpanded.value = next
+  nextTick(() => {
+    syncCmpSrComAdjustInputWidth()
+    if (next && typeof document !== 'undefined') {
+      const active = document.activeElement
+      if (!active || !pcRightFinanceRef.value?.contains(active)) {
+        const firstInput = pcRightFinanceRef.value?.querySelector<HTMLInputElement>('#cmp-sr-input-doanhSoBan')
+        firstInput?.focus({ preventScroll: true })
+      }
+      window.setTimeout(syncCmpSrComAdjustInputWidth, 200)
+    }
+  })
+}
+
+function handleCompareFinanceExpandKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !isCompareFinanceExpanded.value || !isBaoGiaComponentActive) return
+  if (isAnyQuoteModalOpen.value) return
+  if (cmpSrOverrides.value._comAdjustOpenField) {
+    closeCmpSrComAdjustPanel()
+    e.preventDefault()
+    return
+  }
+  closeCompareFinanceExpand()
+  e.preventDefault()
+}
+
+function detachCompareFinanceExpandKeyListener() {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleCompareFinanceExpandKeydown)
+  }
+}
+
+watch(isCompareFinanceExpanded, (expanded) => {
+  if (typeof window === 'undefined') return
+  if (expanded) {
+    window.addEventListener('keydown', handleCompareFinanceExpandKeydown)
+  } else {
+    window.removeEventListener('keydown', handleCompareFinanceExpandKeydown)
+  }
+})
+
+watch([isMobileQuoteViewport, showCompareFinancePanel, quotePriceViewMode], ([isMob, isShown, mode]) => {
+  if (isCompareFinanceExpanded.value && (isMob || !isShown || mode === 'origin')) {
+    isCompareFinanceExpanded.value = false
+  }
 })
 
 </script>
@@ -32889,7 +33099,7 @@ onUnmounted(() => {
           </div>
 
           <div
-            v-if="!isMobileQuoteViewport && !isQuoteTableCollapsed && showCompareFinancePanel"
+            v-if="!isMobileQuoteViewport && !isQuoteTableCollapsed && showCompareFinancePanel && !isCompareFinanceExpanded"
             class="pc-panel-splitter"
             :class="{ 'is-active': activePcPanelResize === 'right' }"
             title="Kéo để chỉnh độ rộng cột Báo giá & Cột Chỉ số • Nhấn đúp để về mặc định"
@@ -32899,13 +33109,28 @@ onUnmounted(() => {
             <span class="pc-panel-splitter-grip"></span>
           </div>
 
+          <div
+            v-if="isCompareFinanceExpanded && !isMobileQuoteViewport"
+            class="cmp-sr-expand-backdrop"
+            aria-hidden="true"
+            @click="closeCompareFinanceExpand"
+          ></div>
+
+          <div
+            v-if="isCompareFinanceExpanded && !isMobileQuoteViewport && showCompareFinancePanel && !isQuoteTableCollapsed"
+            class="cmp-sr-expand-placeholder"
+            :style="pcRightFinancePlaceholderStyle"
+            aria-hidden="true"
+          ></div>
+
           <!-- CỘT CHỈ SỐ TÀI CHÍNH, COM, THUẾ, TỈ SUẤT + CHIẾT KHẤU/TÀI CHÍNH & THAO TÁC TRÊN PC -->
           <aside
             ref="pcRightFinanceRef"
             class="cmp-sr-finance-wrap"
             :class="{
               'is-collapsed': !showCompareFinancePanel,
-              'is-origin-mode': quotePriceViewMode === 'origin'
+              'is-origin-mode': quotePriceViewMode === 'origin',
+              'is-expanded': isCompareFinanceExpanded && !isMobileQuoteViewport && showCompareFinancePanel && quotePriceViewMode !== 'origin'
             }"
             :style="pcRightFinanceStyle"
           >
@@ -32935,35 +33160,16 @@ onUnmounted(() => {
 
             <div v-else class="cmp-sr-po1-blocks">
               <template v-if="quotePriceViewMode !== 'origin'">
-                <!-- HEADER CHỌN NGUỒN GIÁ TÍNH CHỈ SỐ (GIÁ HỢP ĐỒNG | GIÁ KHÁCH) + NÚT THU GỌN -->
+                <!-- HEADER CHỈ SỐ TÀI CHÍNH & COM + NÚT RESET / PHÓNG TO / THU GỌN -->
                 <div class="cmp-sr-source-bar">
-                  <div class="cmp-sr-source-pills">
-                    <button
-                      type="button"
-                      class="cmp-sr-source-pill is-contract"
-                      :class="{ active: cmpSrPriceSource === 'contract' }"
-                      @click="cmpSrPriceSource = 'contract'"
-                      title="Tính chỉ số theo bảng Giá Hợp đồng"
-                    >
-                      <span>Giá Hợp đồng</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="cmp-sr-source-pill is-customer"
-                      :class="{ active: cmpSrPriceSource === 'customer' }"
-                      @click="cmpSrPriceSource = 'customer'"
-                      title="Tính chỉ số theo bảng Giá Khách"
-                    >
-                      <span>Giá Khách</span>
-                    </button>
-                  </div>
+                  <span class="cmp-sr-source-title">Chỉ số tài chính &amp; COM</span>
                   <div class="cmp-sr-head-actions">
                     <button
                       v-if="hasCmpSrOverrides"
                       type="button"
                       class="cmp-sr-source-reset-btn"
                       @click="resetCurrentCmpSrBucket"
-                      title="Khôi phục chỉ số mặc định của chế độ giá đang chọn"
+                      title="Khôi phục chỉ số mặc định theo bảng báo giá"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
@@ -32971,6 +33177,29 @@ onUnmounted(() => {
                       </svg>
                     </button>
                     <button
+                      v-if="!isMobileQuoteViewport"
+                      type="button"
+                      class="cmp-sr-source-expand-btn hide-on-mobile-quote"
+                      :class="{ 'is-active': isCompareFinanceExpanded }"
+                      @click="toggleCompareFinanceExpand"
+                      :title="isCompareFinanceExpanded ? 'Thu nhỏ về cột phải (Esc)' : 'Phóng to ra giữa màn hình để tập trung nhập'"
+                      :aria-label="isCompareFinanceExpanded ? 'Thu nhỏ về cột phải' : 'Phóng to ra giữa màn hình'"
+                    >
+                      <svg v-if="!isCompareFinanceExpanded" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <polyline points="9 21 3 21 3 15"></polyline>
+                        <line x1="21" y1="3" x2="14" y2="10"></line>
+                        <line x1="3" y1="21" x2="10" y2="14"></line>
+                      </svg>
+                      <svg v-else xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="4 14 10 14 10 20"></polyline>
+                        <polyline points="20 10 14 10 14 4"></polyline>
+                        <line x1="14" y1="10" x2="21" y2="3"></line>
+                        <line x1="3" y1="21" x2="10" y2="14"></line>
+                      </svg>
+                    </button>
+                    <button
+                      v-if="!isCompareFinanceExpanded"
                       type="button"
                       class="cmp-sr-source-collapse-btn"
                       @click="showCompareFinancePanel = false"
@@ -32990,11 +33219,12 @@ onUnmounted(() => {
                 <div class="cmp-sr-po1-block">
                   <div class="cmp-sr-block-title is-blue-head">
                     <span>Doanh số &amp; Chi phí</span>
-                    <span class="cmp-sr-block-mode-tag">{{ cmpSrPriceSource === 'customer' ? 'GIÁ KHÁCH' : 'GIÁ HĐ' }}</span>
+                    <span class="cmp-sr-block-mode-tag">GIÁ HĐ</span>
                   </div>
                   <div class="cmp-sr-b-row is-primary">
                     <span class="cmp-sr-b-lbl">Doanh số bán</span>
                     <FormattedInput
+                      id="cmp-sr-input-doanhSoBan"
                       :modelValue="cmpSrDoanhSoBan"
                       @update:modelValue="val => onCmpSrFieldChange('doanhSoBan', val)"
                       :decimals="quoteCurrency === 'USD' ? 2 : 0"
@@ -33029,6 +33259,10 @@ onUnmounted(() => {
                     <span class="cmp-sr-b-lbl">Tổng tiền sau VAT</span>
                     <strong class="cmp-sr-b-val is-com-text">{{ fmtCmpSrMoney(cmpSrTongSauVat) }}</strong>
                   </div>
+                  <div v-if="cmpSrHasPriceDiff" class="cmp-sr-b-row is-sub-note">
+                    <span class="cmp-sr-b-lbl">Sau VAT (Giá Khách)</span>
+                    <span class="cmp-sr-b-val is-muted-val">{{ fmtCmpSrMoney(cmpSrKhachTongSauVat) }}</span>
+                  </div>
                 </div>
 
                 <!-- KHỐI 2: COM, Thuế & Margin -->
@@ -33040,7 +33274,7 @@ onUnmounted(() => {
                     <!-- Hàng 1: Gross COM | [ô %] % | [ô tiền] + [+] -->
                     <div class="cmp-sr-com-grid-row">
                       <label class="cmp-sr-b-lbl cmp-sr-com-grid-lbl" for="cmp-sr-input-grossCom">Gross COM</label>
-                      <div class="cmp-sr-com-grid-pct-cell">
+                      <div class="cmp-sr-com-grid-pct-cell is-com-text">
                         <FormattedInput
                           id="cmp-sr-input-grossComPct"
                           :modelValue="cmpSrGrossComPct"
@@ -33095,7 +33329,7 @@ onUnmounted(() => {
                     <!-- Hàng 2: Thuế | [ô %] % | tiền thuế -->
                     <div class="cmp-sr-com-grid-row">
                       <label class="cmp-sr-b-lbl cmp-sr-com-grid-lbl" for="cmp-sr-input-taxPct">Thuế</label>
-                      <div class="cmp-sr-com-grid-pct-cell">
+                      <div class="cmp-sr-com-grid-pct-cell is-debt-text">
                         <FormattedInput
                           id="cmp-sr-input-taxPct"
                           :modelValue="cmpSrTaxPct"
@@ -33111,10 +33345,22 @@ onUnmounted(() => {
                       </div>
                     </div>
 
-                    <!-- Hàng 3: Net COM | (trống cột %) | [ô tiền] + [+] -->
+                    <!-- Hàng 3: Net COM | [ô %] % | [ô tiền] + [+] -->
                     <div class="cmp-sr-com-grid-row is-primary">
                       <label class="cmp-sr-b-lbl cmp-sr-com-grid-lbl" for="cmp-sr-input-netCom">Net COM</label>
-                      <span class="cmp-sr-com-grid-pct-spacer" aria-hidden="true"></span>
+                      <div class="cmp-sr-com-grid-pct-cell is-com-text">
+                        <FormattedInput
+                          id="cmp-sr-input-netComPct"
+                          :modelValue="cmpSrNetComPct"
+                          @update:modelValue="val => onCmpSrFieldChange('netComPct', val)"
+                          :decimals="2"
+                          :allowNegative="true"
+                          placeholder="0"
+                          class="cmp-sr-tax-pct-input"
+                          title="Nhập % Net COM trên Doanh số bán (Net COM = Doanh số bán × % / 100)"
+                        />
+                        <span class="cmp-sr-com-grid-pct-unit">%</span>
+                      </div>
                       <div class="cmp-sr-com-grid-val-cell">
                         <div class="cmp-sr-com-money-act-wrap">
                           <FormattedInput
@@ -33158,7 +33404,7 @@ onUnmounted(() => {
                     <div
                       v-if="cmpSrOverrides._comAdjustOpenField"
                       class="cmp-sr-com-inline-editor"
-                      :class="cmpSrOverrides._comAdjustOpenField === 'grossCom' ? 'is-after-gross' : 'is-after-net'"
+                      :class="cmpSrOverrides._comAdjustOpenField === 'grossCom' ? 'is-after-gross' : cmpSrOverrides._comAdjustOpenField === 'netPO' ? 'is-after-net-po' : cmpSrOverrides._comAdjustOpenField === 'netMargin' ? 'is-after-net-margin' : 'is-after-net'"
                       @click.stop
                     >
                       <div class="cmp-sr-com-sign-group" role="group" aria-label="Phép tính">
@@ -33200,16 +33446,124 @@ onUnmounted(() => {
                         @click="closeCmpSrComAdjustPanel()"
                       >×</button>
                     </div>
-                  </div>
-                  <div class="cmp-sr-b-row">
-                    <span class="cmp-sr-b-lbl">Net PO</span>
-                    <span class="cmp-sr-b-val is-com-text">{{ fmtCmpSrMoney(cmpSrNetPO) }}</span>
-                  </div>
-                  <div class="cmp-sr-b-row is-sub-divider">
-                    <span class="cmp-sr-b-lbl">Net Margin</span>
-                    <strong class="cmp-sr-b-val" :class="cmpSrNetMargin >= 0 ? 'is-com-text' : 'is-debt-text'">
-                      {{ fmtCmpSrMoney(cmpSrNetMargin) }}
-                    </strong>
+
+                    <!-- Hàng 4: Net PO | [ô %] % | [ô tiền Net PO] -->
+                    <div class="cmp-sr-com-grid-row">
+                      <label class="cmp-sr-b-lbl cmp-sr-com-grid-lbl" for="cmp-sr-input-netPO">Net PO</label>
+                      <div class="cmp-sr-com-grid-pct-cell is-com-text">
+                        <FormattedInput
+                          id="cmp-sr-input-netPoPct"
+                          :modelValue="cmpSrNetPoPct"
+                          @update:modelValue="val => onCmpSrFieldChange('netPoPct', val)"
+                          :decimals="2"
+                          :allowNegative="true"
+                          placeholder="0"
+                          class="cmp-sr-tax-pct-input"
+                          title="Nhập % Net PO trên Doanh số bán (Net PO = Doanh số bán × % / 100)"
+                        />
+                        <span class="cmp-sr-com-grid-pct-unit">%</span>
+                      </div>
+                      <div class="cmp-sr-com-grid-val-cell">
+                        <div class="cmp-sr-com-money-act-wrap">
+                          <FormattedInput
+                            id="cmp-sr-input-netPO"
+                            :modelValue="cmpSrNetPO"
+                            @update:modelValue="val => onCmpSrFieldChange('netPO', val)"
+                            :decimals="quoteCurrency === 'USD' ? 2 : 0"
+                            :allowNegative="true"
+                            placeholder="0"
+                            class="cmp-sr-b-input is-com-text"
+                            title="Nhập Net PO để tự tính ngược Gross COM & Net COM (Gross COM = DSB − Net PO)"
+                          />
+                          <button
+                            type="button"
+                            class="cmp-sr-com-adj-btn"
+                            :class="{ 'is-active': cmpSrOverrides._comAdjustOpenField === 'netPO' }"
+                            title="Cộng / trừ thêm tiền vào Net PO"
+                            @click.stop="toggleCmpSrComAdjustPanel('netPO')"
+                          >+</button>
+                        </div>
+                        <div
+                          v-if="lastCmpSrComAdjust?.field === 'netPO'"
+                          class="cmp-sr-com-delta-hint"
+                          :class="lastCmpSrComAdjust.delta >= 0 ? 'is-pos' : 'is-neg'"
+                        >
+                          <span class="cmp-sr-com-delta-val">
+                            {{ lastCmpSrComAdjust.delta >= 0 ? '+' : '−' }}{{ fmtCmpSrMoney(Math.abs(lastCmpSrComAdjust.delta)) }}
+                          </span>
+                          <button
+                            type="button"
+                            class="cmp-sr-com-delta-undo-ic"
+                            :title="`Hoàn tác về ${fmtCmpSrMoney(lastCmpSrComAdjust.prevDisplayNetPO ?? 0)}`"
+                            @click.stop="undoCmpSrComAdjust()"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="cmp-sr-com-grid-divider" aria-hidden="true"></div>
+
+                    <!-- Hàng 5: Net Margin | [ô %] % | [ô tiền Net Margin] -->
+                    <div class="cmp-sr-com-grid-row">
+                      <label class="cmp-sr-b-lbl cmp-sr-com-grid-lbl" for="cmp-sr-input-netMargin">Net Margin</label>
+                      <div
+                        class="cmp-sr-com-grid-pct-cell"
+                        :class="cmpSrNetMargin >= 0 ? 'is-com-text' : 'is-debt-text'"
+                      >
+                        <FormattedInput
+                          id="cmp-sr-input-netMarginPct"
+                          :modelValue="cmpSrNetMarginPct"
+                          @update:modelValue="val => onCmpSrFieldChange('netMarginPct', val)"
+                          :decimals="2"
+                          :allowNegative="true"
+                          placeholder="0"
+                          class="cmp-sr-tax-pct-input"
+                          title="Nhập % Net Margin trên Doanh số bán (Net Margin = Doanh số bán × % / 100)"
+                        />
+                        <span class="cmp-sr-com-grid-pct-unit">%</span>
+                      </div>
+                      <div class="cmp-sr-com-grid-val-cell">
+                        <div class="cmp-sr-com-money-act-wrap">
+                          <FormattedInput
+                            id="cmp-sr-input-netMargin"
+                            :modelValue="cmpSrNetMargin"
+                            @update:modelValue="val => onCmpSrFieldChange('netMargin', val)"
+                            :decimals="quoteCurrency === 'USD' ? 2 : 0"
+                            :allowNegative="true"
+                            placeholder="0"
+                            class="cmp-sr-b-input is-primary-input"
+                            :class="cmpSrNetMargin >= 0 ? 'is-com-text' : 'is-debt-text'"
+                            title="Nhập Net Margin để tự tính ngược Gross COM & Net COM (Gross COM = DSB − Tổng CP − Net Margin)"
+                          />
+                          <button
+                            type="button"
+                            class="cmp-sr-com-adj-btn"
+                            :class="{ 'is-active': cmpSrOverrides._comAdjustOpenField === 'netMargin' }"
+                            title="Cộng / trừ thêm tiền vào Net Margin"
+                            @click.stop="toggleCmpSrComAdjustPanel('netMargin')"
+                          >+</button>
+                        </div>
+                        <div
+                          v-if="lastCmpSrComAdjust?.field === 'netMargin'"
+                          class="cmp-sr-com-delta-hint"
+                          :class="lastCmpSrComAdjust.delta >= 0 ? 'is-pos' : 'is-neg'"
+                        >
+                          <span class="cmp-sr-com-delta-val">
+                            {{ lastCmpSrComAdjust.delta >= 0 ? '+' : '−' }}{{ fmtCmpSrMoney(Math.abs(lastCmpSrComAdjust.delta)) }}
+                          </span>
+                          <button
+                            type="button"
+                            class="cmp-sr-com-delta-undo-ic"
+                            :title="`Hoàn tác về ${fmtCmpSrMoney(lastCmpSrComAdjust.prevDisplayNetMargin ?? 0)}`"
+                            @click.stop="undoCmpSrComAdjust()"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -39429,6 +39783,7 @@ onUnmounted(() => {
                         class="pa3-inline-num-input is-sm"
                         :decimals="0"
                         v-model="quoteEdit.Ti_gia"
+                        @update:modelValue="onQuoteEditTiGiaChange()"
                         @input="ensureNumberField(quoteEdit, 'Ti_gia')"
                         @keydown.enter.prevent="stopQeInlineEdit('Ti_gia')"
                         @keydown.esc.prevent="stopQeInlineEdit('Ti_gia')"
@@ -39515,6 +39870,7 @@ onUnmounted(() => {
                             id="qe-gia_nhap_usd"
                             class="pa3-fx-inline-input"
                             v-model="quoteEdit.gia_nhap"
+                            @update:modelValue="onQuoteEditGiaNhapChange()"
                             @input="ensureNumberField(quoteEdit, 'gia_nhap')"
                             @keydown.enter.prevent="stopQeInlineEdit('gia_nhap_usd')"
                             @keydown.esc.prevent="stopQeInlineEdit('gia_nhap_usd')"
@@ -39534,7 +39890,7 @@ onUnmounted(() => {
                           class="pa3-inline-num-input"
                           :decimals="0"
                           :modelValue="giaNhapVnd(quoteEdit)"
-                          @update:modelValue="quoteEdit.gia_nhap = $event / (Number(quoteEdit.Ti_gia) || 1)"
+                          @update:modelValue="quoteEdit.gia_nhap = $event / (Number(quoteEdit.Ti_gia) || 1); onQuoteEditGiaNhapChange()"
                           @input="ensureNumberField(quoteEdit, 'gia_nhap')"
                           @keydown.enter.prevent="stopQeInlineEdit('gia_nhap')"
                           @keydown.esc.prevent="stopQeInlineEdit('gia_nhap')"
@@ -39826,7 +40182,7 @@ onUnmounted(() => {
                       type="button"
                       class="vnd-round-chip-btn"
                       :class="'mode-' + getItemOrFieldRounding(quoteEdit, 'vat')"
-                      title="Làm tròn chẵn .000đ cho Tiền thuế VAT"
+                      :title="getRoundingBtnTitle(getItemOrFieldRounding(quoteEdit, 'vat'), 'Tiền thuế VAT')"
                       @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'vat', 'Tiền thuế VAT')"
                     >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'vat')) }}</button>
                   </div>
@@ -39884,7 +40240,7 @@ onUnmounted(() => {
                         type="button"
                         class="vnd-round-chip-btn"
                         :class="'mode-' + getItemOrFieldRounding(quoteEdit, 'don_gia_kh')"
-                        :title="'Làm tròn chẵn .000đ cho ' + activeDonGiaFieldLabel"
+                        :title="getRoundingBtnTitle(getItemOrFieldRounding(quoteEdit, 'don_gia_kh'), activeDonGiaFieldLabel)"
                         @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'don_gia_kh', activeDonGiaFieldLabel)"
                       >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'don_gia_kh')) }}</button>
                     </div>
@@ -39927,7 +40283,7 @@ onUnmounted(() => {
                         type="button"
                         class="vnd-round-chip-btn"
                         :class="'mode-' + getItemOrFieldRounding(quoteEdit, 'tt_truoc_thue')"
-                        :title="'Làm tròn chẵn .000đ cho ' + activeLineTruocThueFieldLabel"
+                        :title="getRoundingBtnTitle(getItemOrFieldRounding(quoteEdit, 'tt_truoc_thue'), activeLineTruocThueFieldLabel)"
                         @click.stop="openVndRoundingMenu($event, 'quoteEdit', 'tt_truoc_thue', activeLineTruocThueFieldLabel)"
                       >{{ getRoundingBtnLabel(getItemOrFieldRounding(quoteEdit, 'tt_truoc_thue')) }}</button>
                     </div>
@@ -40168,7 +40524,7 @@ onUnmounted(() => {
             >
               <span class="vnd-round-opt-icon mode-none">↺</span>
               <span class="vnd-round-opt-text">
-                <strong>Khôi phục số gốc</strong>
+                <strong>Giữ số gốc (không làm tròn)</strong>
                 <small>Giữ nguyên số tiền chi tiết chưa làm tròn</small>
               </span>
             </button>
@@ -55959,10 +56315,6 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
     max-width: none;
   }
 
-  #app .page .quote-table-container:has(.quote-main-table-card.is-collapsed) > .cmp-sr-finance-wrap:not(.is-collapsed) .cmp-sr-source-pills {
-    max-width: 320px;
-  }
-
   #app .page .quote-table-container:has(.quote-main-table-card.is-collapsed) > .cmp-sr-finance-wrap:not(.is-collapsed) .cmp-sr-blocks-scroll {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
@@ -56436,57 +56788,23 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
 }
 
-.cmp-sr-source-pills {
+.cmp-sr-source-title {
   flex: 1;
   min-width: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 2px;
-  border-radius: 7px;
-  background: rgba(9, 14, 26, 0.75);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-}
-
-.cmp-sr-source-pill {
-  height: 25px !important;
-  padding: 0 8px !important;
-  margin: 0 !important;
-  width: 100% !important;
-  border-radius: 5px !important;
-  border: 1px solid transparent !important;
-  background: transparent !important;
-  color: #94a3b8 !important;
-  font-size: 11px !important;
-  font-weight: 800 !important;
+  padding-left: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #38bdf8;
   white-space: nowrap;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.16s ease;
-}
-
-.cmp-sr-source-pill:hover:not(.active) {
-  color: #e2e8f0 !important;
-  background: rgba(148, 163, 184, 0.1) !important;
-}
-
-.cmp-sr-source-pill.is-contract.active {
-  background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
-  border-color: rgba(52, 211, 153, 0.45) !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(16, 185, 129, 0.28);
-}
-
-.cmp-sr-source-pill.is-customer.active {
-  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%) !important;
-  border-color: rgba(56, 189, 248, 0.45) !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.28);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
 }
 
 .cmp-sr-source-reset-btn,
+.cmp-sr-source-expand-btn,
 .cmp-sr-source-collapse-btn {
   display: inline-flex;
   align-items: center;
@@ -56515,6 +56833,8 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   color: #ffffff !important;
 }
 
+.cmp-sr-source-expand-btn:hover,
+.cmp-sr-source-expand-btn.is-active,
 .cmp-sr-source-collapse-btn:hover {
   border-color: #38bdf8 !important;
   background: rgba(14, 165, 233, 0.22) !important;
@@ -56684,6 +57004,22 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   border-top: 1px dashed rgba(148, 163, 184, 0.18);
 }
 
+.cmp-sr-b-row.is-sub-note {
+  min-height: 18px;
+  margin-top: -2px;
+}
+
+.cmp-sr-b-row.is-sub-note .cmp-sr-b-lbl {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.cmp-sr-b-val.is-muted-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
 .cmp-sr-b-lbl {
   font-size: 12.5px;
   font-weight: 400;
@@ -56719,12 +57055,16 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
 }
 
 .cmp-sr-b-val.is-com-text,
-.cmp-sr-b-input.is-com-text {
+.cmp-sr-b-input.is-com-text,
+.cmp-sr-com-grid-pct-cell.is-com-text .cmp-sr-tax-pct-input,
+.cmp-sr-com-grid-pct-cell.is-com-text .cmp-sr-com-grid-pct-unit {
   color: #34d399 !important;
 }
 
 .cmp-sr-b-val.is-debt-text,
-.cmp-sr-b-input.is-debt-text {
+.cmp-sr-b-input.is-debt-text,
+.cmp-sr-com-grid-pct-cell.is-debt-text .cmp-sr-tax-pct-input,
+.cmp-sr-com-grid-pct-cell.is-debt-text .cmp-sr-com-grid-pct-unit {
   color: #f87171 !important;
 }
 
@@ -56776,6 +57116,12 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   font-size: 12px !important;
   font-weight: 700 !important;
   font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cmp-sr-tax-pct-input:hover {
+  border-color: rgba(56, 189, 248, 0.6) !important;
+  background: rgba(15, 23, 42, 0.88) !important;
 }
 
 .cmp-sr-tax-pct-input:focus {
@@ -56837,6 +57183,13 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   display: block;
 }
 
+.cmp-sr-com-grid-divider {
+  grid-column: 1 / -1;
+  height: 0;
+  margin: 1px 0;
+  border-top: 1px dashed rgba(148, 163, 184, 0.18);
+}
+
 .cmp-sr-com-grid-val-cell {
   min-width: 0;
   width: 100%;
@@ -56859,6 +57212,13 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   gap: 4px;
   width: 100%;
   min-width: 0;
+}
+
+.cmp-sr-com-grid-val-cell > .cmp-sr-b-input {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
 }
 
 .cmp-sr-com-money-act-wrap .cmp-sr-b-input {
@@ -56909,6 +57269,14 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
 
 .cmp-sr-com-inline-editor.is-after-gross {
   grid-row: 2;
+}
+
+.cmp-sr-com-inline-editor.is-after-net-po {
+  grid-row: 5;
+}
+
+.cmp-sr-com-inline-editor.is-after-net-margin {
+  grid-row: 7;
 }
 
 .cmp-sr-com-sign-group {
@@ -57227,39 +57595,8 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
-.page.theme-light-blue .cmp-sr-source-pills {
-  background: #e2e8f0 !important;
-  border-color: #cbd5e1 !important;
-}
-
-.page.theme-light-blue .cmp-sr-source-pill:not(.active),
-.page.theme-light-blue .cmp-sr-source-pill:not(.active) span {
-  color: #334155 !important;
-  background: transparent !important;
-}
-
-.page.theme-light-blue .cmp-sr-source-pill:hover:not(.active),
-.page.theme-light-blue .cmp-sr-source-pill:hover:not(.active) span {
-  color: #0f172a !important;
-  background: rgba(255, 255, 255, 0.78) !important;
-}
-
-.page.theme-light-blue .cmp-sr-source-pill.is-contract.active {
-  background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
-  border-color: #047857 !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.3) !important;
-}
-
-.page.theme-light-blue .cmp-sr-source-pill.is-customer.active {
-  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%) !important;
-  border-color: #1d4ed8 !important;
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3) !important;
-}
-
-.page.theme-light-blue .cmp-sr-source-pill.active span {
-  color: #ffffff !important;
+.page.theme-light-blue .cmp-sr-source-title {
+  color: #0369a1;
 }
 
 .page.theme-light-blue .cmp-sr-source-reset-btn {
@@ -57273,12 +57610,15 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   color: #ffffff !important;
 }
 
+.page.theme-light-blue .cmp-sr-source-expand-btn,
 .page.theme-light-blue .cmp-sr-source-collapse-btn {
   background: #f8fafc !important;
   border-color: #cbd5e1 !important;
   color: #475569 !important;
 }
 
+.page.theme-light-blue .cmp-sr-source-expand-btn:hover,
+.page.theme-light-blue .cmp-sr-source-expand-btn.is-active,
 .page.theme-light-blue .cmp-sr-source-collapse-btn:hover {
   background: #eff6ff !important;
   border-color: #93c5fd !important;
@@ -57296,8 +57636,14 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   color: #0f172a;
 }
 
-.page.theme-light-blue .cmp-sr-b-row.is-sub-divider {
+.page.theme-light-blue .cmp-sr-b-row.is-sub-divider,
+.page.theme-light-blue .cmp-sr-com-grid-divider {
   border-top-color: #cbd5e1;
+}
+
+.page.theme-light-blue .cmp-sr-b-row.is-sub-note .cmp-sr-b-lbl,
+.page.theme-light-blue .cmp-sr-b-val.is-muted-val {
+  color: #64748b;
 }
 
 .page.theme-light-blue .cmp-sr-b-lbl {
@@ -57309,12 +57655,16 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
 }
 
 .page.theme-light-blue .cmp-sr-b-val.is-com-text,
-.page.theme-light-blue .cmp-sr-b-input.is-com-text {
+.page.theme-light-blue .cmp-sr-b-input.is-com-text,
+.page.theme-light-blue .cmp-sr-com-grid-pct-cell.is-com-text .cmp-sr-tax-pct-input,
+.page.theme-light-blue .cmp-sr-com-grid-pct-cell.is-com-text .cmp-sr-com-grid-pct-unit {
   color: #059669 !important;
 }
 
 .page.theme-light-blue .cmp-sr-b-val.is-debt-text,
-.page.theme-light-blue .cmp-sr-b-input.is-debt-text {
+.page.theme-light-blue .cmp-sr-b-input.is-debt-text,
+.page.theme-light-blue .cmp-sr-com-grid-pct-cell.is-debt-text .cmp-sr-tax-pct-input,
+.page.theme-light-blue .cmp-sr-com-grid-pct-cell.is-debt-text .cmp-sr-com-grid-pct-unit {
   color: #dc2626 !important;
 }
 
@@ -57338,6 +57688,17 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   background: #ffffff !important;
   border-color: #0284c7 !important;
   color: #0f172a !important;
+}
+
+.page.theme-light-blue .cmp-sr-tax-pct-input:hover {
+  background: #ffffff !important;
+  border-color: #0284c7 !important;
+}
+
+.page.theme-light-blue .cmp-sr-tax-pct-input:focus {
+  background: #ffffff !important;
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15) !important;
 }
 
 .page.theme-light-blue .cmp-sr-com-grid-row.is-primary .cmp-sr-com-grid-lbl {
@@ -57445,6 +57806,249 @@ tfoot.compare-tfoot td.td-compare-cont-tt.is-grand {
   background: #ffffff !important;
   border-color: #10b981 !important;
   color: #047857 !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input),
+  .cmp-sr-finance-wrap .cmp-sr-tax-pct-input {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input):hover {
+    border-color: rgba(56, 189, 248, 0.45) !important;
+    background: rgba(15, 23, 42, 0.85) !important;
+  }
+
+  .cmp-sr-finance-wrap .cmp-sr-tax-pct-input:hover {
+    border-color: rgba(56, 189, 248, 0.6) !important;
+    background: rgba(15, 23, 42, 0.88) !important;
+  }
+
+  .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input):focus,
+  .cmp-sr-finance-wrap .cmp-sr-tax-pct-input:focus {
+    border-color: #38bdf8 !important;
+    background: rgba(15, 23, 42, 0.95) !important;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18) !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:not(.is-active) {
+    background: transparent;
+    border-color: transparent;
+    opacity: 0.45;
+  }
+
+  #app .page .cmp-sr-finance-wrap .cmp-sr-com-money-act-wrap:hover button.cmp-sr-com-adj-btn:not(.is-active):not(:hover),
+  #app .page .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:not(.is-active):not(:hover):focus-visible {
+    background: rgba(14, 165, 233, 0.14);
+    border-color: rgba(56, 189, 248, 0.38);
+    color: #38bdf8;
+    opacity: 1;
+  }
+
+  #app .page .cmp-sr-finance-wrap .cmp-sr-com-money-act-wrap button.cmp-sr-com-adj-btn:hover,
+  #app .page .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:hover,
+  #app .page .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn.is-active {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #ffffff;
+    opacity: 1;
+  }
+
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input),
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-tax-pct-input {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input):hover {
+    border-color: #94a3b8 !important;
+    background: #ffffff !important;
+  }
+
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-tax-pct-input:hover {
+    border-color: #0284c7 !important;
+    background: #ffffff !important;
+  }
+
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-b-input:not(.cmp-sr-com-adjust-input):focus,
+  .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-tax-pct-input:focus {
+    border-color: #2563eb !important;
+    background: #ffffff !important;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15) !important;
+  }
+
+  #app .page.theme-light-blue .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:not(.is-active) {
+    background: transparent;
+    border-color: transparent;
+    opacity: 0.45;
+  }
+
+  #app .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-com-money-act-wrap:hover button.cmp-sr-com-adj-btn:not(.is-active):not(:hover),
+  #app .page.theme-light-blue .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:not(.is-active):not(:hover):focus-visible {
+    background: #e0f2fe;
+    border-color: #7dd3fc;
+    color: #0284c7;
+    opacity: 1;
+  }
+
+  #app .page.theme-light-blue .cmp-sr-finance-wrap .cmp-sr-com-money-act-wrap button.cmp-sr-com-adj-btn:hover,
+  #app .page.theme-light-blue .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn:hover,
+  #app .page.theme-light-blue .cmp-sr-finance-wrap button.cmp-sr-com-adj-btn.is-active {
+    background: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+    opacity: 1;
+  }
+}
+
+@keyframes cmpSrExpandIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.cmp-sr-expand-backdrop,
+.cmp-sr-expand-placeholder {
+  display: none;
+}
+
+@media (min-width: 1101px) {
+  .cmp-sr-expand-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    background: rgba(2, 6, 23, 0.68);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    animation: fadeIn 0.16s ease forwards;
+  }
+
+  .page.theme-light-blue .cmp-sr-expand-backdrop {
+    background: rgba(15, 23, 42, 0.42);
+  }
+
+  .cmp-sr-expand-placeholder {
+    display: block;
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+
+  #app .page .quote-table-container > .cmp-sr-finance-wrap.is-expanded:not(.is-collapsed) {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    z-index: 10001 !important;
+    width: min(1080px, calc(100vw - 48px)) !important;
+    min-width: 0 !important;
+    max-width: calc(100vw - 48px) !important;
+    height: auto !important;
+    max-height: calc(100vh - 48px) !important;
+    padding: 16px 18px !important;
+    border-radius: 18px !important;
+    border: 1px solid rgba(56, 189, 248, 0.35) !important;
+    background: linear-gradient(160deg, rgba(15, 23, 42, 0.96) 0%, rgba(19, 29, 49, 0.98) 100%) !important;
+    box-shadow:
+      0 28px 70px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+    overflow: hidden !important;
+    transition: none !important;
+    animation: cmpSrExpandIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  #app .page.theme-light-blue .quote-table-container > .cmp-sr-finance-wrap.is-expanded:not(.is-collapsed) {
+    background: linear-gradient(180deg, #f4f8fd 0%, #eaf2fb 100%) !important;
+    border: 1px solid #93c5fd !important;
+    box-shadow: 0 28px 70px rgba(15, 23, 42, 0.28) !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-po1-blocks {
+    height: auto;
+    max-height: calc(100vh - 82px);
+    min-height: 0;
+    gap: 12px;
+  }
+
+  #app .page .quote-table-container > .cmp-sr-finance-wrap.is-expanded:not(.is-collapsed) .cmp-sr-blocks-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(240px, 0.92fr) minmax(350px, 1.28fr) minmax(240px, 0.92fr);
+    align-items: stretch;
+    align-content: start;
+    gap: 12px;
+    padding-right: 0;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-po1-block {
+    padding: 13px 14px 14px 14px;
+    gap: 8px;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-po1-block:first-child > .cmp-sr-b-row.is-sub-divider {
+    margin-top: auto;
+    padding-top: 8px;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-predict-card {
+    margin-top: auto;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-b-input:not(.cmp-sr-com-adjust-input) {
+    height: 28px !important;
+    font-size: 13.5px !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-b-input.is-primary-input {
+    font-size: 14px !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-tax-pct-input {
+    width: 52px !important;
+    height: 25px !important;
+    font-size: 12.5px !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-com-grid-lbl,
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-com-grid-pct-cell,
+  #app .page .cmp-sr-finance-wrap.is-expanded .cmp-sr-com-grid-val-cell.is-readonly-val {
+    min-height: 28px;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded button.cmp-sr-com-adj-btn {
+    height: 28px !important;
+    min-height: 28px !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .pc-right-finance-dock {
+    margin-top: 0;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .pc-right-finance-dock .sidebar-dock-tabs {
+    max-width: 440px;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .pc-right-finance-dock .totals-box.dock-tab-panel {
+    max-height: min(210px, 28vh);
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .pc-right-sticky-actions {
+    border-radius: 0 0 11px 11px !important;
+  }
+
+  #app .page .cmp-sr-finance-wrap.is-expanded .pc-right-sticky-actions .sidebar-bottom-action-row {
+    max-width: 420px;
+    margin-left: auto;
+  }
 }
 
 @media (max-width: 1100px) {
@@ -73565,18 +74169,18 @@ button.vnd-round-chip-btn,
   width: auto !important;
   min-width: max-content !important;
   max-width: max-content !important;
-  height: 20px !important;
-  min-height: 20px !important;
-  max-height: 20px !important;
-  padding: 0 7px !important;
+  height: 22px !important;
+  min-height: 22px !important;
+  max-height: 22px !important;
+  padding: 0 8px !important;
   margin: 0 !important;
   flex: 0 0 auto !important;
   border-radius: 5px !important;
-  font-family: 'JetBrains Mono', monospace !important;
-  font-size: 10px !important;
-  font-weight: 800 !important;
+  font-family: inherit !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
   line-height: 1 !important;
-  letter-spacing: -0.01em !important;
+  letter-spacing: 0 !important;
   cursor: pointer !important;
   border: 1px solid rgba(148, 163, 184, 0.35) !important;
   background: rgba(30, 41, 59, 0.85) !important;
@@ -82031,12 +82635,14 @@ label.m-qcard-bulk-check-pill input[type='checkbox'] {
 }
 
 #app .page.baogia-firebase-page .pa3-modal-card .pa3-ledger-label-line {
-  flex-wrap: nowrap !important;
+  flex-wrap: wrap !important;
+  row-gap: 4px !important;
 }
 
 #app .page.baogia-firebase-page .pa3-modal-card .pa3-split-head {
   justify-content: flex-start !important;
-  gap: 6px !important;
+  flex-wrap: wrap !important;
+  gap: 4px 6px !important;
 }
 
 #app .page.baogia-firebase-page .pa3-modal-card .pa3-split-sub {

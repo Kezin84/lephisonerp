@@ -1143,20 +1143,29 @@
                       </div>
 
                       <!-- Net COM -->
-                      <div class="cmp-sr-po1-item">
-                        <span class="cmp-sr-po1-lbl">Net COM</span>
+                      <div class="cmp-sr-po1-item is-inline-dual">
+                        <div class="cmp-sr-po1-lbl-group">
+                          <span class="cmp-sr-po1-lbl">Net COM</span>
+                          <span class="cmp-sr-pct-badge" title="Net COM / Doanh số bán">{{ Number(cmpSrNetComPct.toFixed(2)) }}%</span>
+                        </div>
                         <span class="cmp-sr-po1-val">{{ fmtCmpSrMoney(cmpSrNetCom) }}</span>
                       </div>
 
                       <!-- Net PO -->
-                      <div class="cmp-sr-po1-item">
-                        <span class="cmp-sr-po1-lbl">Net PO</span>
+                      <div class="cmp-sr-po1-item is-inline-dual">
+                        <div class="cmp-sr-po1-lbl-group">
+                          <span class="cmp-sr-po1-lbl">Net PO</span>
+                          <span class="cmp-sr-pct-badge" title="Net PO / Doanh số bán">{{ Number(cmpSrNetPoPct.toFixed(2)) }}%</span>
+                        </div>
                         <span class="cmp-sr-po1-val is-accent">{{ fmtCmpSrMoney(cmpSrNetPO) }}</span>
                       </div>
 
                       <!-- Net Margin -->
-                      <div class="cmp-sr-po1-item">
-                        <span class="cmp-sr-po1-lbl">Net Margin</span>
+                      <div class="cmp-sr-po1-item is-inline-dual">
+                        <div class="cmp-sr-po1-lbl-group">
+                          <span class="cmp-sr-po1-lbl">Net Margin</span>
+                          <span class="cmp-sr-pct-badge" title="Net Margin / Doanh số bán">{{ Number(cmpSrNetMarginPct.toFixed(2)) }}%</span>
+                        </div>
                         <span class="cmp-sr-po1-val is-profit">{{ fmtCmpSrMoney(cmpSrNetMargin) }}</span>
                       </div>
                     </div>
@@ -2235,7 +2244,17 @@ import { useRouter, useRoute } from 'vue-router'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, push, onValue } from 'firebase/database'
 import ExcelJS from 'exceljs'
-import { buildQuoteFileName } from '../utils/printTemplateEngine'
+import {
+  buildQuoteFileName,
+  roundVndByMode,
+  parseVndFieldRounding,
+  serializeVndFieldRounding,
+  parseItemVndRounding,
+  serializeItemVndRounding,
+  resolveVndRoundingMode,
+  type VndPriceFieldKey,
+  type ItemVndRoundingMap
+} from '../utils/printTemplateEngine'
 import { uploadBlobToCloudinary } from '../utils/vendorRefCloudinary'
 import QuoteCompareModal, { type CompareQuoteRow } from './QuoteCompareModal.vue'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
@@ -2448,6 +2467,7 @@ interface Contract {
   id_sale_report_craft: string
   id_sale_report: string
   lam_tron_ti_suat: boolean
+  vnd_field_rounding: string
 }
 
 interface ContractDetail {
@@ -2492,6 +2512,7 @@ interface ContractDetail {
   don_gia_khach_saved: number
   tt_truoc_khach_saved: number
   has_explicit_khach: boolean
+  vnd_rounding?: ItemVndRoundingMap
 }
 
 interface ContractGroup {
@@ -2512,11 +2533,11 @@ function round2(n: number): number {
 
 function fbHopDongTongQuatToRow(item: any, fbKey = ''): any[] {
   if (Array.isArray(item)) {
-    const r = item.slice(0, 47)
-    while (r.length < 47) r.push('')
+    const r = item.slice(0, 48)
+    while (r.length < 48) r.push('')
     return r
   }
-  if (!item || typeof item !== 'object') return new Array(47).fill('')
+  if (!item || typeof item !== 'object') return new Array(48).fill('')
   const truocHD = toNum(item.Tong_tien_truoc_thueVAT ?? item.tong_truoc_vat ?? item.tong_tien, 0)
   const truocKhach = toNum(
     item.Tong_gia_thuc_te ??
@@ -2577,13 +2598,14 @@ function fbHopDongTongQuatToRow(item: any, fbKey = ''): any[] {
     String(item.ten_file_khach ?? item.ten_file_bao_gia_khach ?? ''),
     String(item.link_file_khach ?? item.link_excel_bao_gia_khach ?? ''),
     toNum(item.Tong_CP_don_hang ?? item.tongCP ?? item.tong_cp ?? item.Tong_thanh_tien_chua_VAT_mua_hang ?? item.giaMua ?? 0, 0),
-    Boolean(item.lam_tron_ti_suat ?? item.lamTronTiSuat ?? false)
+    Boolean(item.lam_tron_ti_suat ?? item.lamTronTiSuat ?? false),
+    item.vnd_field_rounding ? serializeVndFieldRounding(item.vnd_field_rounding) : ''
   ]
 }
 
 function rowToFbHopDongTongQuat(r: any[]) {
-  const row = Array.isArray(r) ? r.slice(0, 47) : []
-  while (row.length < 47) row.push('')
+  const row = Array.isArray(r) ? r.slice(0, 48) : []
+  while (row.length < 48) row.push('')
   const isCompletedBool = row[33] === true || String(row[33]).toUpperCase() === 'TRUE'
   const truoc = toNum(row[5], 0)
   const vat = toNum(row[6], 0)
@@ -2681,17 +2703,18 @@ function rowToFbHopDongTongQuat(r: any[]) {
     structure: String(row[36] ?? ''),
     id_sale_report_craft: String(row[41] ?? ''),
     id_sale_report: String(row[42] ?? ''),
-    lam_tron_ti_suat: Boolean(row[46] === true || String(row[46]).toUpperCase() === 'TRUE')
+    lam_tron_ti_suat: Boolean(row[46] === true || String(row[46]).toUpperCase() === 'TRUE'),
+    vnd_field_rounding: row[47] ? serializeVndFieldRounding(row[47]) : ''
   }
 }
 
 function fbHopDongChiTietToRow(item: any): any[] {
   if (Array.isArray(item)) {
-    const r = item.slice(0, 54)
-    while (r.length < 54) r.push('')
+    const r = item.slice(0, 55)
+    while (r.length < 55) r.push('')
     return r
   }
-  if (!item || typeof item !== 'object') return new Array(54).fill('')
+  if (!item || typeof item !== 'object') return new Array(55).fill('')
   return [
     String(item.ma_hop_dong ?? item.Ma_hop_dong ?? ''),
     String(item.so_hop_dong ?? item.So_hop_dong ?? ''),
@@ -2746,13 +2769,14 @@ function fbHopDongChiTietToRow(item: any): any[] {
     item.Thanh_tien_sau_thue_khach !== undefined && item.Thanh_tien_sau_thue_khach !== '' ? toNum(item.Thanh_tien_sau_thue_khach, 0) : (item.thanh_tien_sau_thue_khach !== undefined && item.thanh_tien_sau_thue_khach !== '' ? toNum(item.thanh_tien_sau_thue_khach, 0) : ''),
     item.Chenh_lech_truoc_thue !== undefined && item.Chenh_lech_truoc_thue !== '' ? toNum(item.Chenh_lech_truoc_thue, 0) : '',
     String(item.Ten_hang_bao_gia ?? item.ten_hang_bao_gia ?? ''),
-    String(item.Dien_giai_bao_gia ?? item.dien_giai_bao_gia ?? '')
+    String(item.Dien_giai_bao_gia ?? item.dien_giai_bao_gia ?? ''),
+    serializeItemVndRounding(item.vnd_rounding ?? item._vndRounding)
   ]
 }
 
 function rowToFbHopDongChiTiet(r: any[], trangThaiHopDong: string) {
-  const row = Array.isArray(r) ? r.slice(0, 54) : []
-  while (row.length < 54) row.push('')
+  const row = Array.isArray(r) ? r.slice(0, 55) : []
+  while (row.length < 55) row.push('')
   const maHang = String(row[2] ?? '')
   const tenHang = String(row[3] ?? '')
   const mainImg = String(row[4] ?? '')
@@ -2858,6 +2882,7 @@ function rowToFbHopDongChiTiet(r: any[], trangThaiHopDong: string) {
     Tien_thue_vat_khach: row[49] !== undefined && row[49] !== '' ? toNum(row[49], 0) : 0,
     Thanh_tien_sau_thue_khach: row[50] !== undefined && row[50] !== '' ? toNum(row[50], 0) : 0,
     Chenh_lech_truoc_thue: row[51] !== undefined && row[51] !== '' ? toNum(row[51], 0) : 0,
+    vnd_rounding: serializeItemVndRounding(row[54]),
     ghi_chu: ''
   }
 }
@@ -2964,7 +2989,8 @@ function mapRowToContract(r: any[], fbKey: string): Contract {
     ten_file_khach: String(r[43] || ''),
     link_file_khach: String(r[44] || ''),
     danh_sach_file_khac: [],
-    lam_tron_ti_suat: Boolean(r[46] === true || String(r[46]).toUpperCase() === 'TRUE')
+    lam_tron_ti_suat: Boolean(r[46] === true || String(r[46]).toUpperCase() === 'TRUE'),
+    vnd_field_rounding: r[47] ? serializeVndFieldRounding(r[47]) : ''
   }
 }
 
@@ -4011,7 +4037,8 @@ function rebuildSelectedContractDetails(maHopDong: string) {
         tt_truoc_hd_saved: toNum(r[44], 0),
         don_gia_khach_saved: toNum(r[47], 0),
         tt_truoc_khach_saved: toNum(r[48], 0),
-        has_explicit_khach: hasExplicitKhach
+        has_explicit_khach: hasExplicitKhach,
+        vnd_rounding: parseItemVndRounding(r[54])
       }
     })
 }
@@ -4113,25 +4140,63 @@ function vndToModalCurrency(vndVal: number): number {
   return Math.round(vndVal)
 }
 
+const selectedContractVndRounding = computed(() =>
+  parseVndFieldRounding(selectedContract.value?.vnd_field_rounding)
+)
+
+function applySelectedDetailVndRounding(raw: number, d: ContractDetail, field: VndPriceFieldKey): number {
+  const roundedRaw = round2(raw)
+  if (String(selectedContract.value?.don_vi_tien_te || 'VND').trim().toUpperCase() === 'USD') {
+    return roundedRaw
+  }
+  const mode = resolveVndRoundingMode(selectedContractVndRounding.value, d.vnd_rounding, field)
+  return roundVndByMode(roundedRaw, mode)
+}
+
 function lineUnitHDVnd(d: ContractDetail): number {
+  let raw = 0
   if (d.ti_gia_usd > 1) {
     const usd = (d.gia_hardware + d.don_gia_usd) * (1 - d.muc_off / 100) + d.gia_nhap_usd
-    return usd * d.ti_gia_usd
+    raw = usd * d.ti_gia_usd
+  } else {
+    const effTg = d.ti_gia > 1 ? d.ti_gia : 1
+    raw = ((d.gia_hardware + d.don_gia) * (1 - d.muc_off / 100) + d.gia_nhap) * effTg
   }
-  const effTg = d.ti_gia > 1 ? d.ti_gia : 1
-  return ((d.gia_hardware + d.don_gia) * (1 - d.muc_off / 100) + d.gia_nhap) * effTg
+  return applySelectedDetailVndRounding(raw, d, 'don_gia_kh')
 }
 
 function lineUnitKhachVnd(d: ContractDetail): number {
   if (!d.has_explicit_khach) return lineUnitHDVnd(d)
+  let raw = 0
   if (d.ti_gia_usd > 1) {
     const baseUsd = d.don_gia_goc_usd > 0 ? d.don_gia_goc_usd : (d.don_gia_goc > 0 ? d.don_gia_goc / d.ti_gia_usd : d.don_gia_usd)
     const nhapUsd = d.gia_nhap_goc
     const usd = (d.gia_hardware_goc + baseUsd) * (1 - d.muc_off_goc / 100) + nhapUsd
-    return usd * d.ti_gia_usd
+    raw = usd * d.ti_gia_usd
+  } else {
+    const baseVnd = d.don_gia_goc > 0 ? d.don_gia_goc : (d.don_gia_khach_saved > 0 ? d.don_gia_khach_saved : d.don_gia)
+    raw = (d.gia_hardware_goc + baseVnd) * (1 - d.muc_off_goc / 100) + d.gia_nhap_goc
   }
-  const baseVnd = d.don_gia_goc > 0 ? d.don_gia_goc : (d.don_gia_khach_saved > 0 ? d.don_gia_khach_saved : d.don_gia)
-  return (d.gia_hardware_goc + baseVnd) * (1 - d.muc_off_goc / 100) + d.gia_nhap_goc
+  return applySelectedDetailVndRounding(raw, d, 'don_gia_kh')
+}
+
+function lineTruocHDVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineUnitHDVnd(d) * d.so_luong, d, 'tt_truoc_thue')
+}
+function lineVatHDVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineTruocHDVnd(d) * (d.thue_vat / 100), d, 'vat')
+}
+function lineSauHDVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineTruocHDVnd(d) + lineVatHDVnd(d), d, 'tt_sau_thue')
+}
+function lineTruocKhachVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineUnitKhachVnd(d) * d.so_luong, d, 'tt_truoc_thue')
+}
+function lineVatKhachVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineTruocKhachVnd(d) * (d.thue_vat / 100), d, 'vat')
+}
+function lineSauKhachVnd(d: ContractDetail): number {
+  return applySelectedDetailVndRounding(lineTruocKhachVnd(d) + lineVatKhachVnd(d), d, 'tt_sau_thue')
 }
 
 function lineUnitCostVnd(d: ContractDetail): number {
@@ -4146,18 +4211,12 @@ function lineUnitHD(d: ContractDetail) { return vndToModalCurrency(lineUnitHDVnd
 function lineUnitKhach(d: ContractDetail) { return vndToModalCurrency(lineUnitKhachVnd(d)) }
 function lineUnitCost(d: ContractDetail) { return vndToModalCurrency(lineUnitCostVnd(d)) }
 
-function lineTruocHD(d: ContractDetail) { return vndToModalCurrency(lineUnitHDVnd(d) * d.so_luong) }
-function lineSauHD(d: ContractDetail) {
-  const tr = lineUnitHDVnd(d) * d.so_luong
-  return vndToModalCurrency(tr * (1 + d.thue_vat / 100))
-}
-function lineTruocKhach(d: ContractDetail) { return vndToModalCurrency(lineUnitKhachVnd(d) * d.so_luong) }
-function lineSauKhach(d: ContractDetail) {
-  const tr = lineUnitKhachVnd(d) * d.so_luong
-  return vndToModalCurrency(tr * (1 + d.thue_vat / 100))
-}
+function lineTruocHD(d: ContractDetail) { return vndToModalCurrency(lineTruocHDVnd(d)) }
+function lineSauHD(d: ContractDetail) { return vndToModalCurrency(lineSauHDVnd(d)) }
+function lineTruocKhach(d: ContractDetail) { return vndToModalCurrency(lineTruocKhachVnd(d)) }
+function lineSauKhach(d: ContractDetail) { return vndToModalCurrency(lineSauKhachVnd(d)) }
 function lineDeltaHDKhach(d: ContractDetail) {
-  return vndToModalCurrency((lineUnitHDVnd(d) - lineUnitKhachVnd(d)) * d.so_luong)
+  return vndToModalCurrency(lineTruocHDVnd(d) - lineTruocKhachVnd(d))
 }
 function lineNetMargin(d: ContractDetail) {
   return vndToModalCurrency((lineUnitKhachVnd(d) - lineUnitCostVnd(d)) * d.so_luong)
@@ -4194,10 +4253,10 @@ const modalRawLineSums = computed(() => {
   let calcList = 0
 
   rows.forEach(d => {
-    const trHd = lineUnitHDVnd(d) * d.so_luong
-    const vatHd = trHd * (d.thue_vat / 100)
-    const trKh = lineUnitKhachVnd(d) * d.so_luong
-    const vatKh = trKh * (d.thue_vat / 100)
+    const trHd = lineTruocHDVnd(d)
+    const vatHd = lineVatHDVnd(d)
+    const trKh = lineTruocKhachVnd(d)
+    const vatKh = lineVatKhachVnd(d)
     const cost = lineUnitCostVnd(d) * d.so_luong
     const listVnd = (d.list_price_vnd > 0 ? d.list_price_vnd : lineUnitKhachVnd(d)) * d.so_luong
 
@@ -4419,6 +4478,18 @@ const cmpSrNetPO = computed(() =>
 
 const cmpSrNetMargin = computed(() =>
   cmpSrRound(cmpSrDoanhSoBan.value - cmpSrGrossCom.value - cmpSrTongCP.value)
+)
+
+const cmpSrNetComPct = computed(() =>
+  cmpSrDoanhSoBan.value !== 0 ? roundCmpSrComPct((cmpSrNetCom.value / cmpSrDoanhSoBan.value) * 100) : 0
+)
+
+const cmpSrNetPoPct = computed(() =>
+  cmpSrDoanhSoBan.value !== 0 ? roundCmpSrComPct((cmpSrNetPO.value / cmpSrDoanhSoBan.value) * 100) : 0
+)
+
+const cmpSrNetMarginPct = computed(() =>
+  cmpSrDoanhSoBan.value !== 0 ? roundCmpSrComPct((cmpSrNetMargin.value / cmpSrDoanhSoBan.value) * 100) : 0
 )
 
 const cmpSrTongSauVat = computed(() => {
@@ -4817,7 +4888,7 @@ async function persistContractSlotFiles(
     const val = snap.val()
     if (Array.isArray(val)) {
       const copy = [...val]
-      while (copy.length < 47) copy.push('')
+      while (copy.length < 48) copy.push('')
       if (slot === 'hd') {
         copy[34] = tenJson
         copy[35] = linkJson
@@ -5097,7 +5168,8 @@ function duplicateContract(c: Contract | null) {
     JSON.stringify({
       chietKhauTruocThuePct: c.chiet_khau_truoc_thue_pct || 0,
       thueChenhLechPct: c.thue_chenh_lech_pct || 25,
-      structure: c.structure || ''
+      structure: c.structure || '',
+      vndFieldRounding: c.vnd_field_rounding || ''
     })
   )
   showDetailModal.value = false
@@ -5867,7 +5939,7 @@ async function markDraftsAsCompletedFirebase(maGoc: string, excludeMaHD: string)
       if (rowMaGoc === maGoc && rowMaHD !== excludeMaHD && !rowCompleted) {
         if (Array.isArray(v)) {
           const copy = [...v]
-          while (copy.length < 47) copy.push('')
+          while (copy.length < 48) copy.push('')
           copy[33] = true
           updates[`hop_dong_tong_quat/${k}`] = copy
         } else {
@@ -5943,6 +6015,11 @@ async function chotDealAndSaleReport(item: Contract) {
     const existingCraft = craftInfo.existingData || {}
 
     // 2) Dựng goodsList & tính chuẩn Giá vốn / Tổng CP / Giá Khách / Giá HĐ từ chi tiết
+    const officialQuoteRounding = parseVndFieldRounding(item.vnd_field_rounding)
+    const isUsdContract = String(item.don_vi_tien_te || 'VND').trim().toUpperCase() === 'USD'
+    const applyOfficialRound = (raw: number, itemRnd: ItemVndRoundingMap | undefined, field: VndPriceFieldKey) =>
+      isUsdContract ? round2(raw) : roundVndByMode(round2(raw), resolveVndRoundingMode(officialQuoteRounding, itemRnd, field))
+
     let calcMuaChuaVat = 0
     let calcListVnd = 0
     const goodsList = ctRows.map((r, idx) => {
@@ -5950,17 +6027,19 @@ async function chotDealAndSaleReport(item: Contract) {
       const vatPct = toNum(r[17], 0)
       const tgUsd = toNum(r[24], 0)
       const effTg = tgUsd > 1 ? tgUsd : (toNum(r[16], 1) > 1 ? toNum(r[16], 1) : 1)
+      const itemRnd = parseItemVndRounding(r[54])
 
       const giaMuaUnit = tgUsd > 1 && toNum(r[25], 0) > 0 ? round2(toNum(r[25], 0) * tgUsd) : round2(toNum(r[13], 0) * effTg)
       const ttMua = round2(giaMuaUnit * sl)
       calcMuaChuaVat += ttMua
 
-      const unitHD = tgUsd > 1
-        ? round2(((toNum(r[20], 0) + toNum(r[26], 0)) * (1 - toNum(r[22], 0) / 100) + toNum(r[27], 0)) * tgUsd)
-        : round2(((toNum(r[20], 0) + toNum(r[14], 0)) * (1 - toNum(r[22], 0) / 100) + toNum(r[21], 0)) * effTg)
-      const ttTruocHD = round2(unitHD * sl)
-      const vatHD = round2(ttTruocHD * (vatPct / 100))
-      const ttSauHD = round2(ttTruocHD + vatHD)
+      const rawUnitHD = tgUsd > 1
+        ? ((toNum(r[20], 0) + toNum(r[26], 0)) * (1 - toNum(r[22], 0) / 100) + toNum(r[27], 0)) * tgUsd
+        : ((toNum(r[20], 0) + toNum(r[14], 0)) * (1 - toNum(r[22], 0) / 100) + toNum(r[21], 0)) * effTg
+      const unitHD = applyOfficialRound(rawUnitHD, itemRnd, 'don_gia_kh')
+      const ttTruocHD = applyOfficialRound(unitHD * sl, itemRnd, 'tt_truoc_thue')
+      const vatHD = applyOfficialRound(ttTruocHD * (vatPct / 100), itemRnd, 'vat')
+      const ttSauHD = applyOfficialRound(ttTruocHD + vatHD, itemRnd, 'tt_sau_thue')
 
       const hasKhach = (r[35] !== undefined && r[35] !== '') || (r[47] !== undefined && r[47] !== '')
       let unitKhach = unitHD
@@ -5970,15 +6049,15 @@ async function chotDealAndSaleReport(item: Contract) {
         const offG = r[37] !== undefined && r[37] !== '' ? toNum(r[37], 0) : toNum(r[22], 0)
         if (tgUsd > 1) {
           const baseUsd = toNum(r[36], 0) > 0 ? toNum(r[36], 0) : (toNum(r[35], 0) > 0 ? toNum(r[35], 0) / tgUsd : toNum(r[26], 0))
-          unitKhach = round2(((hwG + baseUsd) * (1 - offG / 100) + nhapG) * tgUsd)
+          unitKhach = applyOfficialRound(((hwG + baseUsd) * (1 - offG / 100) + nhapG) * tgUsd, itemRnd, 'don_gia_kh')
         } else {
           const baseVnd = toNum(r[35], 0) > 0 ? toNum(r[35], 0) : toNum(r[47], toNum(r[14], 0))
-          unitKhach = round2((hwG + baseVnd) * (1 - offG / 100) + nhapG)
+          unitKhach = applyOfficialRound((hwG + baseVnd) * (1 - offG / 100) + nhapG, itemRnd, 'don_gia_kh')
         }
       }
-      const ttTruocKhach = round2(unitKhach * sl)
-      const vatKhach = round2(ttTruocKhach * (vatPct / 100))
-      const ttSauKhach = round2(ttTruocKhach + vatKhach)
+      const ttTruocKhach = applyOfficialRound(unitKhach * sl, itemRnd, 'tt_truoc_thue')
+      const vatKhach = applyOfficialRound(ttTruocKhach * (vatPct / 100), itemRnd, 'vat')
+      const ttSauKhach = applyOfficialRound(ttTruocKhach + vatKhach, itemRnd, 'tt_sau_thue')
 
       const lpVnd = toNum(r[42], 0) > 0 ? toNum(r[42], 0) : unitKhach
       calcListVnd += lpVnd * sl
@@ -6030,9 +6109,9 @@ async function chotDealAndSaleReport(item: Contract) {
     const tongCpFinal = item.tong_cp > 0 ? item.tong_cp : (toNum(existingCraft.Tong_CP_don_hang ?? existingCraft.tongCP, 0) || giaMuaFinal)
     const truocListFinal = item.tong_truoc_thue_list > 0 ? item.tong_truoc_thue_list : round2(calcListVnd)
 
-    // 3) Chuẩn bị dòng 47 cột đầy đủ cho hop_dong_tong_quat
-    const hdRow = rawRow.slice(0, 47)
-    while (hdRow.length < 47) hdRow.push('')
+    // 3) Chuẩn bị dòng 48 cột đầy đủ cho hop_dong_tong_quat
+    const hdRow = rawRow.slice(0, 48)
+    while (hdRow.length < 48) hdRow.push('')
     hdRow[0] = maHopDongMoi
     hdRow[15] = 'Chính thức'
     hdRow[19] = item.ma_hop_dong

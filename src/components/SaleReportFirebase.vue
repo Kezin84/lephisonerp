@@ -1856,15 +1856,15 @@
                         <span class="sr-po1-b-val is-debt-text">{{ fmt(thue(r)) }}</span>
                       </div>
                       <div class="sr-po1-b-row is-primary sr-fin-row-clickable" @click.stop="openMultiEditModal(r, 'netCom')" title="Nhấp để sửa Net COM">
-                        <span class="sr-po1-b-lbl">Net COM</span>
+                        <span class="sr-po1-b-lbl">Net COM<template v-if="doanhSoBanHd(r) !== 0"> {{ netComDsbPctOfRow(r) }}%</template></span>
                         <strong class="sr-po1-b-val is-com-text">{{ fmt(netCom(r)) }}</strong>
                       </div>
                       <div class="sr-po1-b-row">
-                        <span class="sr-po1-b-lbl">Net PO</span>
+                        <span class="sr-po1-b-lbl">Net PO<template v-if="doanhSoBanHd(r) !== 0"> {{ netPoDsbPctOfRow(r) }}%</template></span>
                         <span class="sr-po1-b-val is-com-text">{{ fmt(netPO(r)) }}</span>
                       </div>
                       <div class="sr-po1-b-row is-sub-divider">
-                        <span class="sr-po1-b-lbl">Net Margin</span>
+                        <span class="sr-po1-b-lbl">Net Margin<template v-if="doanhSoBanHd(r) !== 0"> {{ netMarginDsbPctOfRow(r) }}%</template></span>
                         <strong class="sr-po1-b-val" :class="netMargin(r) >= 0 ? 'is-com-text' : 'is-debt-text'">{{ fmt(netMargin(r)) }}</strong>
                       </div>
                     </div>
@@ -4229,10 +4229,23 @@
                                     </div>
                                   </div>
 
-                                  <!-- Hàng 3: Net COM | (trống cột %) | [ô số tiền] + nút thêm -->
+                                  <!-- Hàng 3: Net COM | [ô %] % | [ô số tiền] + nút thêm -->
                                   <div class="sr-fin-com-grid-row">
                                     <label class="sr-fin-inline-lbl sr-com-grid-lbl is-net-lbl" :for="'input-netCom-' + item.id">Net COM</label>
-                                    <span class="sr-com-grid-pct-spacer" aria-hidden="true"></span>
+                                    <div class="sr-com-grid-pct-cell is-emerald-text">
+                                      <FormattedInput
+                                        :id="'input-netComPct-' + item.id"
+                                        :modelValue="getModalDerivedPct(item, 'netComPct')"
+                                        @update:modelValue="val => onFinancialValueChange(item, 'netComPct', val, true)"
+                                        :disabled="getModalPriceMode(item) === 'khach'"
+                                        :decimals="2"
+                                        :allowNegative="true"
+                                        placeholder="0"
+                                        class="sr-modal-input text-center is-tax-mini"
+                                        :title="getModalPriceMode(item) === 'khach' ? 'Chế độ Giá Khách thuần: Net COM = 0% (Chuyển sang HĐ để sửa)' : 'Nhập % Net COM trên Doanh số bán (Net COM = Doanh số bán × % / 100)'"
+                                      />
+                                      <span class="sr-com-grid-pct-unit">%</span>
+                                    </div>
                                     <div class="sr-com-grid-val-cell">
                                       <div class="sr-com-money-act-wrap">
                                         <FormattedInput
@@ -4281,7 +4294,7 @@
                                   <div
                                     v-if="item._comAdjustOpenField && getModalPriceMode(item) !== 'khach'"
                                     class="sr-com-inline-editor"
-                                    :class="item._comAdjustOpenField === 'grossCom' ? 'is-after-gross' : 'is-after-net'"
+                                    :class="item._comAdjustOpenField === 'grossCom' ? 'is-after-gross' : item._comAdjustOpenField === 'netPO' ? 'is-after-net-po' : item._comAdjustOpenField === 'netMargin' ? 'is-after-net-margin' : 'is-after-net'"
                                     :data-com-item-id="item.id"
                                     :data-com-field="item._comAdjustOpenField"
                                     @click.stop
@@ -4325,15 +4338,134 @@
                                       @click="closeComAdjustPanel(item)"
                                     >×</button>
                                   </div>
-                                </div>
 
-                                <div class="sr-fin-inline-row is-net-po-push">
-                                  <span class="sr-fin-inline-lbl">Net PO</span>
-                                  <strong class="sr-fin-inline-val text-white">{{ fmt(getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) }}</strong>
-                                </div>
-                                <div class="sr-fin-inline-row is-dashed-top">
-                                  <span class="sr-fin-inline-lbl">Net Margin</span>
-                                  <strong class="sr-fin-inline-val" :class="((getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) - item.tongCP) >= 0 ? 'text-green' : 'text-red'">{{ fmt((getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) - item.tongCP) }}</strong>
+                                  <!-- Hàng 4: Net PO | [ô %] % | [ô tiền Net PO] -->
+                                  <div class="sr-fin-com-grid-row">
+                                    <label class="sr-fin-inline-lbl sr-com-grid-lbl" :for="'input-netPO-' + item.id">Net PO</label>
+                                    <div class="sr-com-grid-pct-cell">
+                                      <FormattedInput
+                                        :id="'input-netPoPct-' + item.id"
+                                        :modelValue="getModalDerivedPct(item, 'netPoPct')"
+                                        @update:modelValue="val => onFinancialValueChange(item, 'netPoPct', val, true)"
+                                        :disabled="getModalPriceMode(item) === 'khach'"
+                                        :decimals="2"
+                                        :allowNegative="true"
+                                        placeholder="0"
+                                        class="sr-modal-input text-center is-tax-mini"
+                                        :title="getModalPriceMode(item) === 'khach' ? 'Chế độ Giá Khách thuần: Net PO = 100% DSB Khách (Chuyển sang HĐ để sửa)' : 'Nhập % Net PO trên Doanh số bán (Net PO = Doanh số bán × % / 100)'"
+                                      />
+                                      <span class="sr-com-grid-pct-unit">%</span>
+                                    </div>
+                                    <div class="sr-com-grid-val-cell">
+                                      <div class="sr-com-money-act-wrap">
+                                        <FormattedInput
+                                          :id="'input-netPO-' + item.id"
+                                          :modelValue="getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)"
+                                          @update:modelValue="val => onFinancialValueChange(item, 'netPO', val, true)"
+                                          :disabled="getModalPriceMode(item) === 'khach'"
+                                          :decimals="0"
+                                          :allowNegative="true"
+                                          placeholder="0"
+                                          class="sr-modal-input text-right is-fin-num is-com-grid-money"
+                                          :title="getModalPriceMode(item) === 'khach' ? 'Chế độ Giá Khách thuần: Net PO = DSB Khách (Chuyển sang HĐ để sửa)' : 'Nhập Net PO để tự tính ngược Gross COM & Net COM (Gross COM = DSB − Net PO)'"
+                                        />
+                                        <button
+                                          type="button"
+                                          class="sr-com-adj-btn"
+                                          :class="{ 'is-active': item._comAdjustOpenField === 'netPO' }"
+                                          :disabled="getModalPriceMode(item) === 'khach'"
+                                          title="Cộng / trừ thêm tiền vào Net PO"
+                                          @click.stop="toggleComAdjustPanel(item, 'netPO')"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                      <div
+                                        v-if="getModalPriceMode(item) !== 'khach' && lastComAdjust(item)?.field === 'netPO'"
+                                        class="sr-com-delta-hint"
+                                        :class="lastComAdjust(item)!.delta >= 0 ? 'is-pos' : 'is-neg'"
+                                      >
+                                        <span class="sr-com-delta-val">
+                                          {{ lastComAdjust(item)!.delta >= 0 ? '+' : '−' }}{{ fmt(Math.abs(lastComAdjust(item)!.delta)) }}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          class="sr-com-delta-undo-ic"
+                                          :title="`Hoàn tác về ${fmt(lastComAdjust(item)!.prevNetPO ?? 0)} đ`"
+                                          @click.stop="undoComAdjust(item)"
+                                        >
+                                          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div class="sr-com-grid-divider" aria-hidden="true"></div>
+
+                                  <!-- Hàng 5: Net Margin | [ô %] % | [ô tiền Net Margin] -->
+                                  <div class="sr-fin-com-grid-row">
+                                    <label class="sr-fin-inline-lbl sr-com-grid-lbl" :for="'input-netMargin-' + item.id">Net Margin</label>
+                                    <div
+                                      class="sr-com-grid-pct-cell"
+                                      :class="((getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) - item.tongCP) >= 0 ? 'is-emerald-text' : 'is-rose-text'"
+                                    >
+                                      <FormattedInput
+                                        :id="'input-netMarginPct-' + item.id"
+                                        :modelValue="getModalDerivedPct(item, 'netMarginPct')"
+                                        @update:modelValue="val => onFinancialValueChange(item, 'netMarginPct', val, true)"
+                                        :disabled="getModalPriceMode(item) === 'khach'"
+                                        :decimals="2"
+                                        :allowNegative="true"
+                                        placeholder="0"
+                                        class="sr-modal-input text-center is-tax-mini"
+                                        :title="getModalPriceMode(item) === 'khach' ? 'Chế độ Giá Khách thuần (Chuyển sang HĐ để sửa)' : 'Nhập % Net Margin trên Doanh số bán (Net Margin = Doanh số bán × % / 100)'"
+                                      />
+                                      <span class="sr-com-grid-pct-unit">%</span>
+                                    </div>
+                                    <div class="sr-com-grid-val-cell">
+                                      <div class="sr-com-money-act-wrap">
+                                        <FormattedInput
+                                          :id="'input-netMargin-' + item.id"
+                                          :modelValue="(getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) - item.tongCP"
+                                          @update:modelValue="val => onFinancialValueChange(item, 'netMargin', val, true)"
+                                          :disabled="getModalPriceMode(item) === 'khach'"
+                                          :decimals="0"
+                                          :allowNegative="true"
+                                          placeholder="0"
+                                          class="sr-modal-input text-right is-fin-num is-com-grid-money"
+                                          :class="((getModalPriceMode(item) === 'khach' ? getModalItemDsb(item) : (item.doanhSoBan - item.grossCom)) - item.tongCP) >= 0 ? 'is-emerald-highlight' : 'is-rose-highlight'"
+                                          :title="getModalPriceMode(item) === 'khach' ? 'Chế độ Giá Khách thuần (Chuyển sang HĐ để sửa)' : 'Nhập Net Margin để tự tính ngược Gross COM & Net COM (Gross COM = DSB − Tổng CP − Net Margin)'"
+                                        />
+                                        <button
+                                          type="button"
+                                          class="sr-com-adj-btn"
+                                          :class="{ 'is-active': item._comAdjustOpenField === 'netMargin' }"
+                                          :disabled="getModalPriceMode(item) === 'khach'"
+                                          title="Cộng / trừ thêm tiền vào Net Margin"
+                                          @click.stop="toggleComAdjustPanel(item, 'netMargin')"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                      <div
+                                        v-if="getModalPriceMode(item) !== 'khach' && lastComAdjust(item)?.field === 'netMargin'"
+                                        class="sr-com-delta-hint"
+                                        :class="lastComAdjust(item)!.delta >= 0 ? 'is-pos' : 'is-neg'"
+                                      >
+                                        <span class="sr-com-delta-val">
+                                          {{ lastComAdjust(item)!.delta >= 0 ? '+' : '−' }}{{ fmt(Math.abs(lastComAdjust(item)!.delta)) }}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          class="sr-com-delta-undo-ic"
+                                          :title="`Hoàn tác về ${fmt(lastComAdjust(item)!.prevNetMargin ?? 0)} đ`"
+                                          @click.stop="undoComAdjust(item)"
+                                        >
+                                          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
                                 </div>
                               </div>
 
@@ -17827,6 +17959,18 @@ const netMarginDsbPct = (r: any) => {
   const dsb = doanhSoBan(r)
   return dsb !== 0 ? (netMargin(r) / dsb) * 100 : 0
 }
+const netComDsbPctOfRow = (r: any) => {
+  const d = doanhSoBanHd(r)
+  return d !== 0 ? Math.round((netCom(r) / d) * 10000) / 100 : 0
+}
+const netPoDsbPctOfRow = (r: any) => {
+  const d = doanhSoBanHd(r)
+  return d !== 0 ? Math.round((netPO(r) / d) * 10000) / 100 : 0
+}
+const netMarginDsbPctOfRow = (r: any) => {
+  const d = doanhSoBanHd(r)
+  return d !== 0 ? Math.round((netMargin(r) / d) * 10000) / 100 : 0
+}
 
 // ─── Totals ───
 const sumCol = (fn: string) => {
@@ -19817,13 +19961,18 @@ interface ImportItem {
   _origNet?: number;
   _origComPct?: number;
   _origDsbKhach?: number;
-  _comAdjustOpenField?: 'grossCom' | 'netCom' | null;
+  _comAdjustOpenField?: 'grossCom' | 'netCom' | 'netPO' | 'netMargin' | null;
   _comAdjustSign?: 1 | -1;
   _comAdjustAmount?: number;
+  _activeDerivedPctField?: 'netComPct' | 'netPoPct' | 'netMarginPct' | null;
+  _activeDerivedPctVal?: number | null;
+  _activeDerivedPctSnap?: string | null;
   _comAdjustHistory?: Array<{
-    field: 'grossCom' | 'netCom';
+    field: 'grossCom' | 'netCom' | 'netPO' | 'netMargin';
     prevGross: number;
     prevNet: number;
+    prevNetPO?: number;
+    prevNetMargin?: number;
     prevPct: number;
     prevPctActive: boolean;
     delta: number;
@@ -20748,6 +20897,8 @@ function setFullInitialPayment(item: ImportItem | null | undefined) {
 
 function applyPredictPreset(item: ImportItem | null | undefined, pct: number | null) {
   if (!item) return
+  item._activeDerivedPctField = null
+  item._activeDerivedPctVal = null
   if (pct === null) {
     item.predictPct = ''
     if (item._origGross !== undefined) item.grossCom = item._origGross
@@ -22660,6 +22811,8 @@ function resolveRowComPct(row: any, dsbHD: number, gCom: number): { pct: number;
 
 function onFinancialInput(item: ImportItem, fieldChanged?: keyof ImportItem | 'taxPct') {
   ensureModalItemKhachData(item);
+  item._activeDerivedPctField = null;
+  item._activeDerivedPctVal = null;
   const pct = (Number(item.taxPct) || 0) / 100;
 
   if (fieldChanged === 'doanhSoBanKhach') {
@@ -22914,6 +23067,8 @@ function onGoodsInput(e: Event | null, item: ImportItem, g: any, field: string) 
     // Update Doanh số bán & Doanh số bán Khách when goods list is edited
     item.doanhSoBan = tTruoc;
     item.doanhSoBanKhach = tTruocKhach;
+    item._activeDerivedPctField = null;
+    item._activeDerivedPctVal = null;
 
     if (field === 'recalc_khach') {
       const taxPctNum = (Number(item.taxPct) || 0) / 100;
@@ -23776,13 +23931,129 @@ function onSyncRowOffPctChange(r: PoGoodsDbSyncRow, val: number) {
   }
 }
 
+function getModalDerivedPctSnap(dsb: number, tcp: number, gc: number, nc: number): string {
+  return `${dsb}|${tcp}|${gc}|${nc}`
+}
+
+function getModalDerivedPct(item: ImportItem, field: 'netComPct' | 'netPoPct' | 'netMarginPct'): number {
+  if (getModalPriceMode(item) === 'khach') {
+    const dsbK = Number(getModalItemDsb(item)) || 0
+    if (!dsbK) return 0
+    if (field === 'netComPct') return 0
+    if (field === 'netPoPct') return 100
+    return roundComPct(((dsbK - (Number(item.tongCP) || 0)) / dsbK) * 100)
+  }
+  const dsb = Number(item.doanhSoBan) || 0
+  const gc = Number(item.grossCom) || 0
+  const nc = Number(item.netCom) || 0
+  const tcp = Number(item.tongCP) || 0
+  if (
+    item._activeDerivedPctField === field &&
+    item._activeDerivedPctVal !== null &&
+    item._activeDerivedPctVal !== undefined &&
+    item._activeDerivedPctSnap === getModalDerivedPctSnap(dsb, tcp, gc, nc)
+  ) {
+    return item._activeDerivedPctVal
+  }
+  if (!dsb) return 0
+  if (field === 'netComPct') return roundComPct((nc / dsb) * 100)
+  if (field === 'netPoPct') return roundComPct(((dsb - gc) / dsb) * 100)
+  return roundComPct(((dsb - gc - tcp) / dsb) * 100)
+}
+
 function onFinancialValueChange(
   item: ImportItem,
-  field: 'doanhSoBan' | 'doanhSoBanKhach' | 'giaMua' | 'tongCP' | 'netCom' | 'grossCom' | 'grossComPct' | 'taxPct' | 'soTienDaThanhToan',
+  field: 'doanhSoBan' | 'doanhSoBanKhach' | 'giaMua' | 'tongCP' | 'netCom' | 'grossCom' | 'netPO' | 'netMargin' | 'grossComPct' | 'netComPct' | 'netPoPct' | 'netMarginPct' | 'taxPct' | 'soTienDaThanhToan',
   val: number,
   triggerCalc = true
 ) {
   ensureModalItemKhachData(item)
+  if (field === 'netComPct' || field === 'netPoPct' || field === 'netMarginPct') {
+    if (getModalPriceMode(item) === 'khach') return
+    const nextPct = roundComPct(Number(val) || 0)
+    const prevPct = getModalDerivedPct(item, field)
+    if (Math.abs(prevPct - nextPct) < 1e-6) return
+    const dsbVal = Number(item.doanhSoBan) || 0
+    if (!dsbVal) return
+    const taxRatio = (Number(item.taxPct) || 0) / 100
+    if (field === 'netComPct') {
+      const targetNet = Math.round(dsbVal * (nextPct / 100))
+      item.netCom = targetNet
+      if (taxRatio < 1) {
+        item.grossCom = Math.round(targetNet / (1 - taxRatio))
+      }
+    } else if (field === 'netPoPct') {
+      const targetNetPo = Math.round(dsbVal * (nextPct / 100))
+      item.grossCom = Math.round(dsbVal - targetNetPo)
+      item.netCom = Math.round(item.grossCom * (1 - taxRatio))
+    } else {
+      const tcpVal = Number(item.tongCP) || 0
+      const targetNetMargin = dsbVal * (nextPct / 100)
+      item.grossCom = Math.round(dsbVal - tcpVal - targetNetMargin)
+      item.netCom = Math.round(item.grossCom * (1 - taxRatio))
+    }
+    item._comPctActive = false
+    item.grossComPct = calcComPctFromDsbAndGross(dsbVal, item.grossCom)
+    item._activeDerivedPctField = field
+    item._activeDerivedPctVal = nextPct
+    item._activeDerivedPctSnap = getModalDerivedPctSnap(
+      dsbVal,
+      Number(item.tongCP) || 0,
+      Number(item.grossCom) || 0,
+      Number(item.netCom) || 0
+    )
+    item.doanhSoBanKhach = Math.max(0, Math.round(dsbVal - (Number(item.grossCom) || 0)))
+    if (item.goodsTotal) {
+      const vatK = Number(item.goodsTotal.vatKhach ?? item.goodsTotal.vat) || 0
+      item.goodsTotal = {
+        ...item.goodsTotal,
+        ttTruocKhach: item.doanhSoBanKhach,
+        vatKhach: vatK,
+        ttSauKhach: item.doanhSoBanKhach + vatK
+      }
+    }
+    item._origGross = item.grossCom
+    item._origNet = item.netCom
+    item._origComPct = item.grossComPct
+    item.predictPct = ''
+    isModalDirty.value = true
+    return
+  }
+  if (field === 'netPO' || field === 'netMargin') {
+    if (getModalPriceMode(item) === 'khach') return
+    const nextMoney = Math.round(Number(val) || 0)
+    const dsbVal = Number(item.doanhSoBan) || 0
+    const tcpVal = Number(item.tongCP) || 0
+    const curNetPo = dsbVal - (Number(item.grossCom) || 0)
+    const prevMoney = Math.round(field === 'netPO' ? curNetPo : curNetPo - tcpVal)
+    if (Math.abs(prevMoney - nextMoney) < 1e-6) return
+    const taxRatio = (Number(item.taxPct) || 0) / 100
+    item.grossCom = field === 'netPO'
+      ? Math.round(dsbVal - nextMoney)
+      : Math.round(dsbVal - tcpVal - nextMoney)
+    item.netCom = Math.round(item.grossCom * (1 - taxRatio))
+    item._comPctActive = false
+    item.grossComPct = calcComPctFromDsbAndGross(dsbVal, item.grossCom)
+    item._activeDerivedPctField = null
+    item._activeDerivedPctVal = null
+    item._activeDerivedPctSnap = null
+    item.doanhSoBanKhach = Math.max(0, Math.round(dsbVal - item.grossCom))
+    if (item.goodsTotal) {
+      const vatK = Number(item.goodsTotal.vatKhach ?? item.goodsTotal.vat) || 0
+      item.goodsTotal = {
+        ...item.goodsTotal,
+        ttTruocKhach: item.doanhSoBanKhach,
+        vatKhach: vatK,
+        ttSauKhach: item.doanhSoBanKhach + vatK
+      }
+    }
+    item._origGross = item.grossCom
+    item._origNet = item.netCom
+    item._origComPct = item.grossComPct
+    item.predictPct = ''
+    isModalDirty.value = true
+    return
+  }
   const nextVal =
     field === 'taxPct'
       ? Math.max(0, Number(val) || 0)
@@ -23809,8 +24080,13 @@ function lastComAdjust(item: ImportItem) {
   return hist && hist.length > 0 ? hist[hist.length - 1] : null
 }
 
-function getComAdjustBaseValue(item: ImportItem, field: 'grossCom' | 'netCom'): number {
-  return Math.round(Number(field === 'grossCom' ? item.grossCom : item.netCom) || 0)
+function getComAdjustBaseValue(item: ImportItem, field: 'grossCom' | 'netCom' | 'netPO' | 'netMargin'): number {
+  const dsb = Number(item.doanhSoBan) || 0
+  const gc = Number(item.grossCom) || 0
+  if (field === 'grossCom') return Math.round(gc)
+  if (field === 'netCom') return Math.round(Number(item.netCom) || 0)
+  if (field === 'netPO') return Math.round(dsb - gc)
+  return Math.round(dsb - gc - (Number(item.tongCP) || 0))
 }
 
 function syncComAdjustEditorEl(editorEl: HTMLElement | null) {
@@ -23818,7 +24094,15 @@ function syncComAdjustEditorEl(editorEl: HTMLElement | null) {
   const itemId = editorEl.dataset.comItemId
   const field = editorEl.dataset.comField
   if (!itemId || !field) return
-  const mainId = (field === 'grossCom' ? 'input-grossCom-' : 'input-netCom-') + itemId
+  const prefixMap: Record<string, string> = {
+    grossCom: 'input-grossCom-',
+    netCom: 'input-netCom-',
+    netPO: 'input-netPO-',
+    netMargin: 'input-netMargin-'
+  }
+  const prefix = prefixMap[field]
+  if (!prefix) return
+  const mainId = prefix + itemId
   const mainEl = document.getElementById(mainId)
   if (!mainEl) return
   const w = Math.round(mainEl.getBoundingClientRect().width)
@@ -23837,7 +24121,7 @@ function syncAllOpenComAdjustWidths() {
   document.querySelectorAll<HTMLElement>('.sr-com-inline-editor[data-com-item-id]').forEach(syncComAdjustEditorEl)
 }
 
-function toggleComAdjustPanel(item: ImportItem, field: 'grossCom' | 'netCom') {
+function toggleComAdjustPanel(item: ImportItem, field: 'grossCom' | 'netCom' | 'netPO' | 'netMargin') {
   if (getModalPriceMode(item) === 'khach') return
   if (item._comAdjustOpenField === field) {
     closeComAdjustPanel(item)
@@ -23877,6 +24161,8 @@ function applyComAdjust(item: ImportItem) {
     field,
     prevGross: Number(item.grossCom) || 0,
     prevNet: Number(item.netCom) || 0,
+    prevNetPO: getComAdjustBaseValue(item, 'netPO'),
+    prevNetMargin: getComAdjustBaseValue(item, 'netMargin'),
     prevPct: Number(item.grossComPct) || 0,
     prevPctActive: !!item._comPctActive,
     delta
@@ -23895,6 +24181,19 @@ function undoComAdjust(item: ImportItem) {
   item.netCom = snap.prevNet
   item.grossComPct = snap.prevPct
   item._comPctActive = snap.prevPctActive
+  item._activeDerivedPctField = null
+  item._activeDerivedPctVal = null
+  item._activeDerivedPctSnap = null
+  item.doanhSoBanKhach = Math.max(0, Math.round((Number(item.doanhSoBan) || 0) - snap.prevGross))
+  if (item.goodsTotal) {
+    const vatK = Number(item.goodsTotal.vatKhach ?? item.goodsTotal.vat) || 0
+    item.goodsTotal = {
+      ...item.goodsTotal,
+      ttTruocKhach: item.doanhSoBanKhach,
+      vatKhach: vatK,
+      ttSauKhach: item.doanhSoBanKhach + vatK
+    }
+  }
   isModalDirty.value = true
 }
 
@@ -24324,6 +24623,8 @@ function onFinancialPaste(e: ClipboardEvent, item: ImportItem, field: keyof Impo
 
 function applyPredictPctValue(item: ImportItem, rawStr: string) {
   ensureModalItemKhachData(item)
+  item._activeDerivedPctField = null
+  item._activeDerivedPctVal = null
   if (getModalPriceMode(item) === 'khach') {
     item.predictPctKhach = rawStr
     if (rawStr === '') {
@@ -42721,6 +43022,12 @@ const isAnySaleModalOpen = computed(() => Boolean(
   background: rgba(6, 78, 59, 0.25) !important;
 }
 
+.sr-po-modal .sr-modal-input.is-rose-highlight {
+  color: #f87171 !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+  background: rgba(127, 29, 29, 0.22) !important;
+}
+
 .sr-fin-com-inline-grid {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
@@ -42761,12 +43068,19 @@ const isAnySaleModalOpen = computed(() => Boolean(
 .sr-com-grid-pct-unit {
   font-size: 11.5px;
   font-weight: 700;
-  color: #64748b;
+  color: #f8fafc;
   line-height: 1;
 }
 
 .sr-com-grid-pct-spacer {
   display: block;
+}
+
+.sr-com-grid-divider {
+  grid-column: 1 / -1;
+  height: 0;
+  margin: 1px 0;
+  border-top: 1px dashed #334155;
 }
 
 .sr-com-grid-val-cell {
@@ -42850,6 +43164,14 @@ const isAnySaleModalOpen = computed(() => Boolean(
 
 .sr-com-inline-editor.is-after-gross {
   grid-row: 2;
+}
+
+.sr-com-inline-editor.is-after-net-po {
+  grid-row: 5;
+}
+
+.sr-com-inline-editor.is-after-net-margin {
+  grid-row: 7;
 }
 
 .sr-com-sign-group {
@@ -43001,6 +43323,20 @@ const isAnySaleModalOpen = computed(() => Boolean(
 .sr-po-modal .sr-modal-input.is-tax-mini:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.sr-po-modal .sr-modal-input.is-tax-mini:disabled + .sr-com-grid-pct-unit {
+  opacity: 0.5;
+}
+
+.sr-po-modal .sr-com-grid-pct-cell.is-emerald-text .sr-modal-input.is-tax-mini,
+.sr-po-modal .sr-com-grid-pct-cell.is-emerald-text .sr-com-grid-pct-unit {
+  color: #34d399 !important;
+}
+
+.sr-po-modal .sr-com-grid-pct-cell.is-rose-text .sr-modal-input.is-tax-mini,
+.sr-po-modal .sr-com-grid-pct-cell.is-rose-text .sr-com-grid-pct-unit {
+  color: #f87171 !important;
 }
 
 .sr-fin-micro-btn.is-emerald {
@@ -47525,7 +47861,8 @@ const isAnySaleModalOpen = computed(() => Boolean(
   box-shadow: 0 2px 6px rgba(2, 132, 199, 0.25) !important;
 }
 
-.sr-po-modal.is-light .sr-fin-inline-row.is-dashed-top {
+.sr-po-modal.is-light .sr-fin-inline-row.is-dashed-top,
+.sr-po-modal.is-light .sr-com-grid-divider {
   border-top-color: #cbd5e1;
 }
 
@@ -47765,6 +48102,12 @@ const isAnySaleModalOpen = computed(() => Boolean(
   color: #047857 !important;
 }
 
+.sr-po-modal.is-light .sr-modal-input.is-rose-highlight {
+  background: #fef2f2 !important;
+  border-color: #f87171 !important;
+  color: #b91c1c !important;
+}
+
 .sr-po-modal.is-light .sr-com-grid-lbl {
   color: #1e293b !important;
 }
@@ -47774,7 +48117,17 @@ const isAnySaleModalOpen = computed(() => Boolean(
 }
 
 .sr-po-modal.is-light .sr-com-grid-pct-unit {
-  color: #475569 !important;
+  color: #0f172a !important;
+}
+
+.sr-po-modal.is-light .sr-com-grid-pct-cell.is-emerald-text .sr-modal-input.is-tax-mini,
+.sr-po-modal.is-light .sr-com-grid-pct-cell.is-emerald-text .sr-com-grid-pct-unit {
+  color: #047857 !important;
+}
+
+.sr-po-modal.is-light .sr-com-grid-pct-cell.is-rose-text .sr-modal-input.is-tax-mini,
+.sr-po-modal.is-light .sr-com-grid-pct-cell.is-rose-text .sr-com-grid-pct-unit {
+  color: #b91c1c !important;
 }
 
 .sr-po-modal.is-light .sr-modal-input.is-mono-bold {
@@ -65657,6 +66010,12 @@ const isAnySaleModalOpen = computed(() => Boolean(
   color: #047857 !important;
 }
 
+.sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num.is-rose-highlight {
+  background: #fef2f2 !important;
+  border-color: #f87171 !important;
+  color: #b91c1c !important;
+}
+
 .sr-po-modal.is-light .sr-po-fin-mode-tag.is-hd {
   background: #dbeafe;
   border-color: #38bdf8;
@@ -65667,6 +66026,131 @@ const isAnySaleModalOpen = computed(() => Boolean(
   background: #d1fae5;
   border-color: #34d399;
   color: #047857;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input),
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.78) !important;
+    border-color: rgba(56, 189, 248, 0.48) !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini:hover:not(:disabled) {
+    background: rgba(15, 23, 42, 0.9) !important;
+    border-color: #38bdf8 !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num.is-emerald-highlight:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled):not(:focus) {
+    background: rgba(6, 78, 59, 0.28) !important;
+    border-color: rgba(16, 185, 129, 0.55) !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num.is-rose-highlight:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled):not(:focus) {
+    background: rgba(127, 29, 29, 0.26) !important;
+    border-color: rgba(248, 113, 113, 0.55) !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input):focus:not(:disabled),
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini:focus:not(:disabled) {
+    background: rgba(15, 23, 42, 0.94) !important;
+    border-color: #38bdf8 !important;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18) !important;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:not(.is-active) {
+    background: transparent;
+    border-color: transparent;
+    opacity: 0.45;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:disabled {
+    opacity: 0.22;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-money-act-wrap:hover .sr-com-adj-btn:not(.is-active):not(:disabled):not(:hover),
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:not(.is-active):not(:disabled):not(:hover):focus-visible {
+    background: rgba(14, 165, 233, 0.14);
+    border-color: rgba(56, 189, 248, 0.38);
+    color: #38bdf8;
+    opacity: 1;
+  }
+
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-money-act-wrap .sr-com-adj-btn:hover:not(:disabled),
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:hover:not(:disabled),
+  .sr-po-modal .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn.is-active {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #ffffff;
+    opacity: 1;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input),
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled) {
+    background: #ffffff !important;
+    border-color: #94a3b8 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini:hover:not(:disabled) {
+    background: #ffffff !important;
+    border-color: #0284c7 !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num.is-emerald-highlight:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled):not(:focus) {
+    background: #ecfdf5 !important;
+    border-color: #10b981 !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num.is-rose-highlight:not(.is-predict-input):not(.sr-com-adjust-input):hover:not(:disabled):not(:focus) {
+    background: #fef2f2 !important;
+    border-color: #f87171 !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-fin-num:not(.is-predict-input):not(.sr-com-adjust-input):focus:not(:disabled),
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-modal-input.is-tax-mini:focus:not(:disabled) {
+    background: #ffffff !important;
+    border-color: #0284c7 !important;
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.16) !important;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:not(.is-active) {
+    background: transparent;
+    border-color: transparent;
+    opacity: 0.45;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:disabled {
+    opacity: 0.22;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-money-act-wrap:hover .sr-com-adj-btn:not(.is-active):not(:disabled):not(:hover),
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:not(.is-active):not(:disabled):not(:hover):focus-visible {
+    background: #e0f2fe;
+    border-color: #7dd3fc;
+    color: #0284c7;
+    opacity: 1;
+  }
+
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-money-act-wrap .sr-com-adj-btn:hover:not(:disabled),
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn:hover:not(:disabled),
+  .sr-po-modal.is-light .sr-modal-finance-grid .sr-modal-fin-col .sr-com-adj-btn.is-active {
+    background: #0284c7;
+    border-color: #0284c7;
+    color: #ffffff;
+    opacity: 1;
+  }
 }
 
 /* ─── MODAL CHỌN KHUNG KHÁCH HÀNG KHI KHÁC BIỆT GIỮA CÁC FILE IMPORT ─── */

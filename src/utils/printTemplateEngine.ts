@@ -4105,7 +4105,112 @@ export interface QuoteExportRowItem {
 
 export type VndRoundingMode = 'round' | 'ceil' | 'floor' | 'none'
 
-export function roundVndByMode(val: number, mode: VndRoundingMode = 'round'): number {
+export type VndPriceFieldKey =
+  | 'gia_tieu_chuan'
+  | 'list_price'
+  | 'gia_nhap'
+  | 'don_gia_kh'
+  | 'tt_truoc_thue'
+  | 'vat'
+  | 'tt_sau_thue'
+
+export type VndFieldRoundingMap = Record<VndPriceFieldKey, VndRoundingMode>
+export type ItemVndRoundingMap = Partial<Record<VndPriceFieldKey, VndRoundingMode>>
+
+const VND_PRICE_FIELD_KEYS: readonly VndPriceFieldKey[] = [
+  'gia_tieu_chuan',
+  'list_price',
+  'gia_nhap',
+  'don_gia_kh',
+  'tt_truoc_thue',
+  'vat',
+  'tt_sau_thue'
+]
+
+export function isValidVndRoundingMode(val: any): val is VndRoundingMode {
+  return val === 'round' || val === 'ceil' || val === 'floor' || val === 'none'
+}
+
+export function createDefaultVndFieldRounding(): VndFieldRoundingMap {
+  return {
+    gia_tieu_chuan: 'none',
+    list_price: 'none',
+    gia_nhap: 'none',
+    don_gia_kh: 'none',
+    tt_truoc_thue: 'none',
+    vat: 'none',
+    tt_sau_thue: 'none'
+  }
+}
+
+export function parseVndFieldRounding(raw: any): VndFieldRoundingMap {
+  const base = createDefaultVndFieldRounding()
+  if (!raw) return base
+  let obj: any = raw
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return base
+    try {
+      obj = JSON.parse(trimmed)
+    } catch {
+      return base
+    }
+  }
+  if (!obj || typeof obj !== 'object') return base
+  for (const key of VND_PRICE_FIELD_KEYS) {
+    if (isValidVndRoundingMode(obj[key])) {
+      base[key] = obj[key]
+    }
+  }
+  return base
+}
+
+export function serializeVndFieldRounding(raw: any): string {
+  return JSON.stringify(parseVndFieldRounding(raw))
+}
+
+export function parseItemVndRounding(raw: any): ItemVndRoundingMap | undefined {
+  if (!raw) return undefined
+  let obj: any = raw
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    try {
+      obj = JSON.parse(trimmed)
+    } catch {
+      return undefined
+    }
+  }
+  if (!obj || typeof obj !== 'object') return undefined
+  const out: ItemVndRoundingMap = {}
+  let hasAny = false
+  for (const key of VND_PRICE_FIELD_KEYS) {
+    if (isValidVndRoundingMode(obj[key])) {
+      out[key] = obj[key]
+      hasAny = true
+    }
+  }
+  return hasAny ? out : undefined
+}
+
+export function serializeItemVndRounding(raw: any): string {
+  const parsed = parseItemVndRounding(raw)
+  return parsed ? JSON.stringify(parsed) : ''
+}
+
+export function resolveVndRoundingMode(
+  quoteRounding: Partial<Record<VndPriceFieldKey, VndRoundingMode>> | null | undefined,
+  itemRounding: ItemVndRoundingMap | null | undefined,
+  field: VndPriceFieldKey
+): VndRoundingMode {
+  const itemMode = itemRounding?.[field]
+  if (isValidVndRoundingMode(itemMode)) return itemMode
+  const quoteMode = quoteRounding?.[field]
+  if (isValidVndRoundingMode(quoteMode)) return quoteMode
+  return 'none'
+}
+
+export function roundVndByMode(val: number, mode: VndRoundingMode = 'none'): number {
   const num = Number(val)
   if (!Number.isFinite(num)) return 0
   if (mode === 'none') return Math.round((num + Number.EPSILON) * 100) / 100
@@ -4162,6 +4267,7 @@ export interface QuoteExportContext {
   noiDungPO: string
   currency: 'VND' | 'USD'
   vndRoundingMode?: VndRoundingMode
+  vndFieldRounding?: Partial<Record<VndPriceFieldKey, VndRoundingMode>>
   tiGia: number
   rows: QuoteExportRowItem[]
   itemSttFormat?: 'number' | 'roman' | 'hierarchical'
@@ -5171,9 +5277,14 @@ export function normalizeContextForTemplate(
     // Giữ nguyên Giá List gốc không làm tròn; Thành tiền trước thuế = Giá List * SL
     const truoc = Math.round(unitList * sl * 100) / 100
     const rawVat = Math.round(((truoc * vatPct) / 100) * 100) / 100
+    const listVatMode: VndRoundingMode =
+      (isValidVndRoundingMode(it._vndRounding?.vat) ? it._vndRounding.vat : undefined) ||
+      (isValidVndRoundingMode(rawCtx.vndFieldRounding?.vat) ? rawCtx.vndFieldRounding.vat : undefined) ||
+      rawCtx.vndRoundingMode ||
+      'none'
     const vat =
-      curr === 'VND' && rawCtx.vndRoundingMode && rawCtx.vndRoundingMode !== 'none'
-        ? roundVndByMode(rawVat, rawCtx.vndRoundingMode)
+      curr === 'VND' && listVatMode !== 'none'
+        ? roundVndByMode(rawVat, listVatMode)
         : rawVat
     const sau = Math.round((truoc + vat) * 100) / 100
 
@@ -7226,9 +7337,15 @@ export async function generateExcelBlobFromTemplate(
           )
           const stdRowVatRateDec = stdRowVatPct / 100
           const itemDonGiaMode: VndRoundingMode =
-            (it._vndRounding?.don_gia_kh as VndRoundingMode) || ctx.vndRoundingMode || 'round'
+            (isValidVndRoundingMode(it._vndRounding?.don_gia_kh) ? it._vndRounding.don_gia_kh : undefined) ||
+            (isValidVndRoundingMode(ctx.vndFieldRounding?.don_gia_kh) ? ctx.vndFieldRounding.don_gia_kh : undefined) ||
+            ctx.vndRoundingMode ||
+            'none'
           const itemVatMode: VndRoundingMode =
-            (it._vndRounding?.vat as VndRoundingMode) || ctx.vndRoundingMode || 'round'
+            (isValidVndRoundingMode(it._vndRounding?.vat) ? it._vndRounding.vat : undefined) ||
+            (isValidVndRoundingMode(ctx.vndFieldRounding?.vat) ? ctx.vndFieldRounding.vat : undefined) ||
+            ctx.vndRoundingMode ||
+            'none'
           const giaNhapVal = Number(rawNumberMap['{{GIA_NHAP}}']) || 0
           const rawListTotalVal = Number(rawNumberMap['{{LIST_PRICE}}']) || 0
           const listBaseExclNk =
