@@ -723,6 +723,31 @@ code {
 }
 
 
+/* Trang chat trên mobile: khoá khung trang, chỉ danh sách và luồng tin nhắn bên trong được cuộn.
+   --tc-vh do TeamChatFirebase.vue đặt khi bàn phím ảo mở */
+@media screen and (max-width: 900px) {
+  html:has(.app-layout.is-team-chat-route),
+  body:has(.app-layout.is-team-chat-route) {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  #app:has(.app-layout.is-team-chat-route),
+  .app-layout.is-team-chat-route {
+    height: var(--tc-vh, 100dvh);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-layout.is-team-chat-route > .main-content {
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+}
+
 #center {
   display: flex;
   flex-direction: column;

@@ -7,7 +7,7 @@
     class="app-layout"
     :class="{
       'sidebar-collapsed': !isSidebarOpen,
-      'mobile-nav-hidden': isMobileNavHidden && !isMobileDrawerOpen,
+      'mobile-nav-hidden': isMobileNavHidden && !isMobileDrawerOpen && !isTeamChatRoute,
       'has-open-modal': hasGlobalOpenModal,
       'is-baogia-firebase-route': isBaoGiaFirebaseRoute,
       'is-team-chat-route': isTeamChatRoute

@@ -3559,8 +3559,28 @@ const handleGlobalKeydown = (ev: KeyboardEvent) => {
   }
 }
 
+// Bàn phím ảo trên mobile chỉ thu nhỏ visualViewport chứ không thu nhỏ trang, nên trang bị đẩy lên và trôi theo tay.
+// Thu khung chat cho vừa phần nhìn thấy và giữ trang ở đầu.
+const syncKeyboardViewport = () => {
+  const vv = window.visualViewport
+  if (!vv) return
+  const root = document.documentElement
+  const keyboardOpen = window.innerWidth <= 900 && vv.scale < 1.05 && window.innerHeight - vv.height > 120
+  const next = keyboardOpen ? `${Math.round(vv.height)}px` : ''
+  if (root.style.getPropertyValue('--tc-vh') !== next) {
+    const el = msgScrollRef.value
+    const wasNearBottom = Boolean(el) && el!.scrollHeight - el!.scrollTop - el!.clientHeight < 120
+    if (next) root.style.setProperty('--tc-vh', next)
+    else root.style.removeProperty('--tc-vh')
+    if (el && wasNearBottom) el.scrollTop = el.scrollHeight
+  }
+  if (keyboardOpen && (window.scrollY !== 0 || vv.offsetTop > 0)) window.scrollTo(0, 0)
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.visualViewport?.addEventListener('resize', syncKeyboardViewport)
+  window.visualViewport?.addEventListener('scroll', syncKeyboardViewport)
   nowTickTimer = window.setInterval(() => {
     nowTick.value = Date.now()
   }, 30_000)
@@ -3575,6 +3595,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.visualViewport?.removeEventListener('resize', syncKeyboardViewport)
+  window.visualViewport?.removeEventListener('scroll', syncKeyboardViewport)
+  document.documentElement.style.removeProperty('--tc-vh')
   if (nowTickTimer !== null) window.clearInterval(nowTickTimer)
   cancelLongPress()
   if (selectedTopicId.value) setTopicTypingState(selectedTopicId.value, false, agentMode.value)
@@ -4484,7 +4507,8 @@ onBeforeUnmount(() => {
 
 /* MOBILE RESPONSIVE */
 @media (max-width: 900px) {
-  .tc-shell { grid-template-columns: 1fr; height: 100dvh; margin: 0; border-radius: 0; border: none; }
+  .tc-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; margin: 0; border-radius: 0; border: none; box-shadow: none; }
+  .tc-messages, .tc-topic-list { overscroll-behavior: contain; }
   .tc-side-head, .tc-chat-head { padding-top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)); }
   .tc-topic-list { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
   .tc-composer-wrap { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }

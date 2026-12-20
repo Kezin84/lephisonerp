@@ -7,6 +7,7 @@ import {
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
   onAuthStateChanged,
   reauthenticateWithCredential,
   sendPasswordResetEmail,
@@ -348,13 +349,28 @@ export function mapAuthError(err: unknown): string {
   }
 }
 
+// "Duy trì đăng nhập" phải lưu vào IndexedDB, đúng nơi getAuth() chọn khi mở trang.
+// Nếu lưu vào localStorage, mỗi lần mở thêm tab Firebase sẽ dời phiên sang IndexedDB và xoá khỏi localStorage,
+// khiến tab đang dùng bị đăng xuất.
+async function applyLoginPersistence(auth: Auth, rememberMe: boolean): Promise<void> {
+  if (!rememberMe) {
+    await setPersistence(auth, browserSessionPersistence)
+    return
+  }
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence)
+  } catch {
+    await setPersistence(auth, browserLocalPersistence)
+  }
+}
+
 export async function loginWithEmail(
   email: string,
   password: string,
   rememberMe = true
 ): Promise<AuthUserProfile> {
   const auth = getFirebaseAuthInstance()
-  await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence)
+  await applyLoginPersistence(auth, rememberMe)
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password)
   const profile = mapFirebaseUser(cred.user)
   if (!profile) throw new Error('Không lấy được thông tin tài khoản.')
@@ -375,7 +391,7 @@ export async function loginWithEmail(
 
 export async function loginWithGoogle(rememberMe = true): Promise<AuthUserProfile | null> {
   const auth = getFirebaseAuthInstance()
-  await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence)
+  await applyLoginPersistence(auth, rememberMe)
   const provider = new GoogleAuthProvider()
   provider.setCustomParameters({ prompt: 'select_account' })
 
