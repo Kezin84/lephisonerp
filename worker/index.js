@@ -24,6 +24,276 @@ import {
 
 const ZALO_BOT_API_ORIGIN = 'https://bot-api.zaloplatforms.com'
 const PROCESSED_MSG_TTL_MS = 48 * 60 * 60 * 1000
+const DEFAULT_FIREBASE_WEB_API_KEY = 'AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8'
+const DEFAULT_FIREBASE_PROJECT_ID = 'chusonproject'
+
+let cachedFcmAccessToken = ''
+let cachedFcmAccessTokenExp = 0
+
+const base64UrlEncodeBytes = (bytes) => {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+const base64UrlEncodeJson = (obj) =>
+  base64UrlEncodeBytes(new TextEncoder().encode(JSON.stringify(obj)))
+
+const parseServiceAccountFromEnv = (env = {}) => {
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const parsed = JSON.parse(String(env.FIREBASE_SERVICE_ACCOUNT_JSON))
+      if (parsed?.client_email && parsed?.private_key) {
+        return {
+          projectId: String(parsed.project_id || DEFAULT_FIREBASE_PROJECT_ID),
+          clientEmail: String(parsed.client_email),
+          privateKey: String(parsed.private_key)
+        }
+      }
+    } catch {
+      return null
+    }
+  }
+  if (env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
+    return {
+      projectId: String(env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID),
+      clientEmail: String(env.FIREBASE_CLIENT_EMAIL),
+      privateKey: String(env.FIREBASE_PRIVATE_KEY).replace(/\\n/g, '\n')
+    }
+  }
+  return null
+}
+
+const getGoogleFcmAccessToken = async (sa) => {
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (cachedFcmAccessToken && cachedFcmAccessTokenExp - 90 > nowSec) {
+    return cachedFcmAccessToken
+  }
+  const pem = sa.privateKey
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\s+/g, '')
+  const rawBin = atob(pem)
+  const keyBytes = new Uint8Array(rawBin.length)
+  for (let i = 0; i < rawBin.length; i++) keyBytes[i] = rawBin.charCodeAt(i)
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    keyBytes.buffer,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+
+  const header = base64UrlEncodeJson({ alg: 'RS256', typ: 'JWT' })
+  const payload = base64UrlEncodeJson({
+    iss: sa.clientEmail,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: nowSec,
+    exp: nowSec + 3600
+  })
+  const signingInput = `${header}.${payload}`
+  const sigBuf = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    cryptoKey,
+    new TextEncoder().encode(signingInput)
+  )
+  const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sigBuf))}`
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(jwt)}`
+  })
+  const tokenJson = await tokenRes.json().catch(() => ({}))
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    throw new Error(tokenJson.error_description || tokenJson.error || 'OAuth2 token exchange failed')
+  }
+  cachedFcmAccessToken = String(tokenJson.access_token)
+  cachedFcmAccessTokenExp = nowSec + Number(tokenJson.expires_in || 3600)
+  return cachedFcmAccessToken
+}
+
+const verifyFirebaseIdTokenRest = async (idToken, env = {}) => {
+  const apiKey = String(env.FIREBASE_WEB_API_KEY || DEFAULT_FIREBASE_WEB_API_KEY).trim()
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken })
+    }
+  )
+  if (!res.ok) return null
+  const json = await res.json().catch(() => ({}))
+  const user = Array.isArray(json.users) ? json.users[0] : null
+  if (!user?.localId) return null
+  return {
+    uid: String(user.localId),
+    email: String(user.email || '')
+  }
+}
+
+const handleTeamChatPush = async (request, env) => {
+  const cors = buildCorsHeaders(request)
+  const authHeader = request.headers.get('Authorization') || ''
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+  if (!idToken) {
+    return jsonResponse({ ok: false, error: 'Missing Firebase ID token' }, 401, cors)
+  }
+
+  const caller = await verifyFirebaseIdTokenRest(idToken, env)
+  if (!caller) {
+    return jsonResponse({ ok: false, error: 'Invalid Firebase ID token' }, 401, cors)
+  }
+
+  const sa = parseServiceAccountFromEnv(env)
+  if (!sa) {
+    return jsonResponse(
+      {
+        ok: true,
+        skipped: 'missing_service_account',
+        message: 'Set FIREBASE_SERVICE_ACCOUNT_JSON secret on Cloudflare Worker to enable background FCM push.'
+      },
+      200,
+      cors
+    )
+  }
+
+  const body = await request.json().catch(() => ({}))
+  const title = String(body.title || 'SONAI Team Chat').slice(0, 120)
+  const msgBody = String(body.body || 'Bạn có tin nhắn mới').slice(0, 240)
+  const topicId = String(body.topicId || '').slice(0, 120)
+  const callId = String(body.callId || '').slice(0, 120)
+  const callType = String(body.callType || '').slice(0, 32)
+  const isAgent = Boolean(body.isAgent)
+  const isLocked = Boolean(body.isLocked)
+  const includeSelf = Boolean(body.includeSelf)
+  const recipientUids = Array.isArray(body.recipientUids)
+    ? body.recipientUids.map((x) => String(x || '').trim()).filter(Boolean)
+    : null
+  const tag = String(body.tag || (callId ? `call-${callId}` : topicId ? `topic-${topicId}` : 'sonai-team-chat'))
+  const url = String(
+    body.url ||
+      (callId
+        ? `/team-chat?topic=${encodeURIComponent(topicId)}&call=${encodeURIComponent(callId)}`
+        : topicId
+          ? `/team-chat?topic=${encodeURIComponent(topicId)}`
+          : '/team-chat')
+  )
+
+  const rtdb = createRtdbClient(env)
+  const [tokensTree, userSettingsTree] = await Promise.all([
+    rtdb.get('team_chat/fcm_tokens').catch(() => null),
+    rtdb.get('team_chat/user_settings').catch(() => null)
+  ])
+  if (!tokensTree || typeof tokensTree !== 'object') {
+    return jsonResponse({ ok: true, sent: 0, total: 0 }, 200, cors)
+  }
+
+  const targets = []
+  for (const [uid, tokenMap] of Object.entries(tokensTree)) {
+    if (!includeSelf && uid === caller.uid) continue
+    if (recipientUids && recipientUids.length > 0 && !recipientUids.includes(uid)) continue
+    if (!tokenMap || typeof tokenMap !== 'object') continue
+
+    const userNotif = userSettingsTree?.[uid]?.notifications || {}
+    if (userNotif.externalEnabled === false) continue
+    if (!callId && topicId && userNotif.mutedTopics?.[topicId]) continue
+
+    let effectiveTitle = title
+    let effectiveBody = isLocked ? 'Tin nhắn từ cuộc trò chuyện đã khoá mật khẩu' : msgBody
+    const customLogo = String(userNotif.customLogoUrl || '').trim()
+    const effectiveIcon = /^https?:\/\//i.test(customLogo) ? customLogo : ''
+
+    if (!callId) {
+      if (userNotif.preset === 'private') {
+        effectiveTitle = String(userNotif.maskedTitle || userNotif.appNameLabel || 'SONAI').trim() || 'SONAI'
+        effectiveBody = String(userNotif.maskedBody || 'Bạn có tin nhắn mới').trim() || 'Bạn có tin nhắn mới'
+      } else if (userNotif.preset === 'hide_content') {
+        effectiveBody = isLocked
+          ? 'Tin nhắn từ cuộc trò chuyện đã khoá mật khẩu'
+          : String(userNotif.maskedBody || 'Bạn có tin nhắn mới').trim() || 'Bạn có tin nhắn mới'
+      }
+    }
+
+    for (const [tokenKey, tokenObj] of Object.entries(tokenMap)) {
+      const tok = typeof tokenObj === 'string' ? tokenObj : String(tokenObj?.token || '')
+      if (tok.length > 20) {
+        targets.push({
+          uid,
+          tokenKey,
+          token: tok,
+          title: effectiveTitle,
+          body: effectiveBody,
+          icon: effectiveIcon
+        })
+      }
+    }
+  }
+
+  if (targets.length === 0) {
+    return jsonResponse({ ok: true, sent: 0, total: 0 }, 200, cors)
+  }
+
+  const accessToken = await getGoogleFcmAccessToken(sa)
+  const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/messages:send`
+
+  let sent = 0
+  const errors = []
+  await Promise.all(
+    targets.map(async (t) => {
+      try {
+        const res = await fetch(fcmUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: {
+              token: t.token,
+              data: {
+                title: t.title,
+                body: t.body,
+                icon: t.icon || '',
+                topicId,
+                callId,
+                callType,
+                isAgent: isAgent ? '1' : '0',
+                tag,
+                url,
+                sentAt: String(Date.now())
+              },
+              webpush: {
+                headers: {
+                  Urgency: 'high',
+                  TTL: callId ? '60' : '86400'
+                }
+              }
+            }
+          })
+        })
+        if (res.ok) {
+          sent++
+          return
+        }
+        const errJson = await res.json().catch(() => ({}))
+        const errCode =
+          errJson?.error?.details?.[0]?.errorCode || errJson?.error?.status || String(res.status)
+        errors.push({ uid: t.uid, code: errCode })
+        if (errCode === 'UNREGISTERED' || errCode === 'INVALID_ARGUMENT') {
+          await rtdb.set(`team_chat/fcm_tokens/${t.uid}/${t.tokenKey}`, null).catch(() => {})
+        }
+      } catch (err) {
+        errors.push({ uid: t.uid, code: err?.message || 'network_error' })
+      }
+    })
+  )
+
+  return jsonResponse({ ok: true, sent, total: targets.length, errors }, 200, cors)
+}
 
 const jsonResponse = (payload, status = 200, extraHeaders = {}) =>
   new Response(JSON.stringify(payload), {
@@ -736,6 +1006,32 @@ export default {
       }
       const result = await runCronCycle(env, 'manual_http')
       return jsonResponse(result, 200)
+    }
+
+    // 4.5. Team Chat FCM Push endpoint (authenticated via Firebase Auth ID Token)
+    if (url.pathname === '/api/team-chat/push' && request.method === 'POST') {
+      try {
+        return await handleTeamChatPush(request, env)
+      } catch (err) {
+        return jsonResponse(
+          { ok: false, error: err?.message || 'Push dispatch failed' },
+          500,
+          buildCorsHeaders(request)
+        )
+      }
+    }
+
+    if (url.pathname === '/api/team-chat/push-status') {
+      const sa = parseServiceAccountFromEnv(env)
+      return jsonResponse(
+        {
+          ok: true,
+          fcmServerReady: Boolean(sa),
+          projectId: sa?.projectId || DEFAULT_FIREBASE_PROJECT_ID
+        },
+        200,
+        buildCorsHeaders(request)
+      )
     }
 
     // 5. Fallback tĩnh cho SPA

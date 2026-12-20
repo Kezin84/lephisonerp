@@ -1,6 +1,9 @@
 import { installFetchInterceptor } from './services/fetchInterceptor'
 installFetchInterceptor()
 
+import { initFirebaseAuth } from './services/firebaseAuth'
+void initFirebaseAuth()
+
 import { createApp } from 'vue'
 import './style.css'
 import App from './App.vue'

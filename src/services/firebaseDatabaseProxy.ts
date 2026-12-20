@@ -177,6 +177,7 @@ interface ListenerEntry {
 
 let nextListenerId = 1
 const activeListeners = new Map<number, ListenerEntry>()
+const mockClientId = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 
 const mockSyncChannel =
   typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
@@ -185,9 +186,49 @@ const mockSyncChannel =
 
 if (mockSyncChannel) {
   mockSyncChannel.onmessage = (ev) => {
+    if (ev.data?.clientId && ev.data.clientId === mockClientId) return
     const mutatedPath = typeof ev.data?.path === 'string' ? ev.data.path : ''
     notifyMockListeners(mutatedPath, false)
   }
+}
+
+let mockEventSource: EventSource | null = null
+let mockSseReconnectTimer: number | null = null
+
+function ensureMockRealtimeStream(): void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return
+  if (!isMockDbActive()) return
+  if (mockEventSource && mockEventSource.readyState !== EventSource.CLOSED) return
+
+  try {
+    const es = new EventSource('/__mock_rtdb/events')
+    mockEventSource = es
+    es.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.data || '{}')
+        if (parsed?.connected) return
+        if (parsed?.clientId && parsed.clientId === mockClientId) return
+        const mutatedPath = typeof parsed?.path === 'string' ? parsed.path : ''
+        notifyMockListeners(mutatedPath, false)
+      } catch {}
+    }
+    es.onerror = () => {
+      try {
+        es.close()
+      } catch {}
+      if (mockEventSource === es) mockEventSource = null
+      if (mockSseReconnectTimer === null && isMockDbActive()) {
+        mockSseReconnectTimer = window.setTimeout(() => {
+          mockSseReconnectTimer = null
+          ensureMockRealtimeStream()
+        }, 2000)
+      }
+    }
+  } catch {}
+}
+
+if (typeof window !== 'undefined' && isMockDbActive()) {
+  ensureMockRealtimeStream()
 }
 
 function pathsOverlap(listenerPath: string, mutatedPath: string): boolean {
@@ -222,7 +263,7 @@ async function mutateMockPathData(
   const res = await window.fetch('/__mock_rtdb/mutate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ op, path: clean, value })
+    body: JSON.stringify({ op, path: clean, value, clientId: mockClientId })
   })
   if (!res.ok) {
     const errText = await res.text().catch(() => res.statusText)
@@ -234,7 +275,7 @@ async function mutateMockPathData(
 function notifyMockListeners(mutatedPath: string, broadcastToTabs = true): void {
   if (broadcastToTabs && mockSyncChannel) {
     try {
-      mockSyncChannel.postMessage({ path: mutatedPath, ts: Date.now() })
+      mockSyncChannel.postMessage({ path: mutatedPath, clientId: mockClientId, ts: Date.now() })
     } catch {
       // ignore
     }
@@ -393,6 +434,7 @@ export function onValue(
       errorCallback: cancelCb
     }
     activeListeners.set(id, entry)
+    ensureMockRealtimeStream()
 
     fetchMockPathData(mRef.path)
       .then((data) => {

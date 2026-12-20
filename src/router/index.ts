@@ -31,8 +31,10 @@ import DatabaseViewer from '../components/DatabaseViewer.vue'
 import QuanLyMauInFirebase from '../components/QuanLyMauInFirebase.vue'
 import ZaloBotConfigFirebase from '../components/ZaloBotConfigFirebase.vue'
 import ZaloBotChatFirebase from '../components/ZaloBotChatFirebase.vue'
+import TeamChatFirebase from '../components/TeamChatFirebase.vue'
 import SystemConfig from '../components/SystemConfig.vue'
 import { isLocalDevHost } from '../services/systemConfig'
+import { waitForAuthReady } from '../services/firebaseAuth'
 import { resolveShortReportRedirect } from '../utils/zaloBotCore.js'
 
 const routes = [
@@ -245,6 +247,13 @@ const routes = [
     meta: { title: 'Tin nhắn Zalo Bot' }
   },
   {
+    path: '/team-chat',
+    alias: ['/nhan-tin', '/chat-nhom', '/teamchat'],
+    name: 'TeamChatFirebase',
+    component: TeamChatFirebase,
+    meta: { title: 'Nhắn tin nhóm & Topic' }
+  },
+  {
     path: '/r/:pathMatch(.*)*',
     alias: ['/r'],
     name: 'ReportShortRedirect',
@@ -264,15 +273,10 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach((to, _from, next) => {
+router.beforeEach(async (to, _from, next) => {
   const shortRedirectTarget = resolveShortReportRedirect(to.path)
   if (shortRedirectTarget) {
     next(shortRedirectTarget)
-    return
-  }
-
-  if (to.path === '/login') {
-    next()
     return
   }
 
@@ -281,11 +285,19 @@ router.beforeEach((to, _from, next) => {
     next()
     return
   }
-  
-  const tokenLocal = localStorage.getItem('auth_token')
-  const tokenSession = sessionStorage.getItem('auth_token')
-  
-  if (tokenLocal || tokenSession) {
+
+  const fbUser = await waitForAuthReady()
+
+  if (to.path === '/login') {
+    if (fbUser) {
+      next('/report-firebase')
+    } else {
+      next()
+    }
+    return
+  }
+
+  if (fbUser) {
     next()
   } else {
     const redirectTarget = to.fullPath && to.fullPath !== '/' ? to.fullPath : ''

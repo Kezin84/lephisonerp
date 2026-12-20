@@ -381,6 +381,36 @@ export function sonaiMockAndConfigPlugin(rootDir: string): Plugin {
       })
 
       const ttsViAudioCache = new Map<string, Buffer>()
+      const sseClients = new Set<ServerResponse>()
+
+      function broadcastMockMutation(mutatedPath: string, clientId?: string): void {
+        if (sseClients.size === 0) return
+        const msg = `data: ${JSON.stringify({
+          path: mutatedPath,
+          mutationCount,
+          clientId: clientId || '',
+          ts: Date.now()
+        })}\n\n`
+        for (const client of Array.from(sseClients)) {
+          try {
+            client.write(msg)
+          } catch {
+            sseClients.delete(client)
+          }
+        }
+      }
+
+      const sseHeartbeat = setInterval(() => {
+        if (sseClients.size === 0) return
+        for (const client of Array.from(sseClients)) {
+          try {
+            client.write(': ping\n\n')
+          } catch {
+            sseClients.delete(client)
+          }
+        }
+      }, 25000)
+      sseHeartbeat.unref?.()
 
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || ''
@@ -424,6 +454,22 @@ export function sonaiMockAndConfigPlugin(rootDir: string): Plugin {
             return
           }
 
+          // 2b. Mock RTDB Realtime SSE Stream (đồng bộ 0ms xuyên trình duyệt / Ẩn danh / LAN)
+          if (pathname === '/__mock_rtdb/events' && req.method === 'GET') {
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-cache, no-transform')
+            res.setHeader('Connection', 'keep-alive')
+            res.setHeader('X-Accel-Buffering', 'no')
+            res.flushHeaders?.()
+            res.write(`data: ${JSON.stringify({ connected: true, mutationCount, ts: Date.now() })}\n\n`)
+            sseClients.add(res)
+            req.on('close', () => {
+              sseClients.delete(res)
+            })
+            return
+          }
+
           // 3. Mock RTDB Read Data at Path
           if (pathname === '/__mock_rtdb/data' && req.method === 'GET') {
             const db = ensureDbLoaded()
@@ -463,6 +509,7 @@ export function sonaiMockAndConfigPlugin(rootDir: string): Plugin {
 
             mutationCount++
             scheduleDraftSave()
+            broadcastMockMutation(basePath, typeof payload?.clientId === 'string' ? payload.clientId : '')
             sendJson(res, 200, { ok: true, mutationCount })
             return
           }
@@ -480,6 +527,7 @@ export function sonaiMockAndConfigPlugin(rootDir: string): Plugin {
             memDb = null
             mutationCount = 0
             ensureDbLoaded()
+            broadcastMockMutation('')
             sendJson(res, 200, buildStatsPayload())
             return
           }

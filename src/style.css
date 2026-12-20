@@ -667,6 +667,9 @@ code {
     padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     -webkit-overflow-scrolling: touch;
   }
+  .app-layout:has(.theme-light-blue) > .main-content {
+    background: #eef4fb !important;
+  }
   .hide-on-mobile {
     display: none !important;
   }

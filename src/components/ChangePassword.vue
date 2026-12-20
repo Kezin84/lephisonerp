@@ -65,26 +65,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { initializeApp, getApps, getApp } from 'firebase/app'
-import { getDatabase, ref as dbRef, get, update, set } from 'firebase/database'
-
-const firebaseConfig = {
-  apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
-  authDomain: "chusonproject.firebaseapp.com",
-  databaseURL: "https://chusonproject-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "chusonproject",
-  storageBucket: "chusonproject.firebasestorage.app",
-  messagingSenderId: "929199941311",
-  appId: "1:929199941311:web:ca8d86f9fd7f8dff61480a",
-  measurementId: "G-48VVPGFSFK"
-}
-const firebaseApp = !getApps().length ? initializeApp(firebaseConfig) : getApp()
-const database = getDatabase(firebaseApp)
+import {
+  mapAuthError,
+  updateFirebaseAccountPassword,
+  useFirebaseAuth,
+  waitForAuthReady
+} from '../services/firebaseAuth'
 
 const router = useRouter()
-const username = ref('')
+const fbAuth = useFirebaseAuth()
+const username = computed(() => fbAuth.user.value?.email || fbAuth.user.value?.displayName || '')
 const oldPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -92,14 +84,11 @@ const isLoading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 
-onMounted(() => {
-  const tokenLocal = localStorage.getItem('auth_token')
-  const tokenSession = sessionStorage.getItem('auth_token')
-  
-  if (tokenLocal) {
-    try { username.value = JSON.parse(tokenLocal).user } catch(e) {}
-  } else if (tokenSession) {
-    try { username.value = JSON.parse(tokenSession).user } catch(e) {}
+onMounted(async () => {
+  await waitForAuthReady()
+  if (fbAuth.user.value?.isGoogle) {
+    errorMessage.value =
+      'Tài khoản này đang đăng nhập bằng Google (Gmail). Để đổi mật khẩu, vui lòng đổi trực tiếp trong Tài khoản Google của bạn.'
   }
 })
 
@@ -110,73 +99,34 @@ const goBack = () => {
 const handleChangePassword = async () => {
   errorMessage.value = ''
   successMessage.value = ''
-  
+
+  if (fbAuth.user.value?.isGoogle) {
+    errorMessage.value = 'Tài khoản đăng nhập bằng Google (Gmail) không đổi mật khẩu tại đây.'
+    return
+  }
+
   if (newPassword.value !== confirmPassword.value) {
     errorMessage.value = 'Mật khẩu xác nhận không khớp.'
     return
   }
-  
+
   if (newPassword.value.length < 6) {
     errorMessage.value = 'Mật khẩu mới phải có ít nhất 6 ký tự.'
     return
   }
-  
+
   isLoading.value = true
-  
   try {
-    const snap = await get(dbRef(database, 'password'))
-    if (!snap.exists()) {
-      errorMessage.value = 'Chưa cấu hình bảng password trên Firebase.'
-      return
-    }
-
-    const data = snap.val()
-    let matchedKey = null
-    let isArrayRow = false
-    let pwField = 'password'
-
-    if (data && typeof data === 'object') {
-      const entries = Array.isArray(data) ? data.map((v, i) => [String(i), v]) : Object.entries(data)
-      for (const [key, row] of entries) {
-        if (!row) continue
-        const u = Array.isArray(row) ? row[0] : (row.username ?? row.Username ?? '')
-        const p = Array.isArray(row) ? row[1] : (row.password ?? row.Password ?? '')
-        if (
-          String(u).trim() === String(username.value).trim() &&
-          String(p).trim() === String(oldPassword.value).trim()
-        ) {
-          matchedKey = key
-          isArrayRow = Array.isArray(row)
-          if (!isArrayRow && row.Password !== undefined && row.password === undefined) {
-            pwField = 'Password'
-          }
-          break
-        }
-      }
-    }
-
-    if (matchedKey !== null) {
-      if (isArrayRow) {
-        await set(dbRef(database, `password/${matchedKey}/1`), newPassword.value)
-      } else {
-        await update(dbRef(database, `password/${matchedKey}`), { [pwField]: newPassword.value })
-      }
-
-      successMessage.value = 'Đổi mật khẩu thành công! Hãy dùng mật khẩu mới trong lần đăng nhập sau.'
-      oldPassword.value = ''
-      newPassword.value = ''
-      confirmPassword.value = ''
-      
-      // Auto redirect sau 2s
-      setTimeout(() => {
-        router.push('/report-firebase')
-      }, 2000)
-    } else {
-      errorMessage.value = 'Mật khẩu cũ không chính xác'
-    }
+    await updateFirebaseAccountPassword(oldPassword.value, newPassword.value)
+    successMessage.value = 'Đổi mật khẩu Firebase thành công! Hãy dùng mật khẩu mới trong lần đăng nhập sau.'
+    oldPassword.value = ''
+    newPassword.value = ''
+    confirmPassword.value = ''
+    setTimeout(() => {
+      router.push('/report-firebase')
+    }, 2000)
   } catch (error) {
-    errorMessage.value = 'Lỗi kết nối đến máy chủ. Vui lòng thử lại sau.'
-    console.error(error)
+    errorMessage.value = mapAuthError(error)
   } finally {
     isLoading.value = false
   }

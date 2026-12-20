@@ -9,7 +9,8 @@
       'sidebar-collapsed': !isSidebarOpen,
       'mobile-nav-hidden': isMobileNavHidden && !isMobileDrawerOpen,
       'has-open-modal': hasGlobalOpenModal,
-      'is-baogia-firebase-route': isBaoGiaFirebaseRoute
+      'is-baogia-firebase-route': isBaoGiaFirebaseRoute,
+      'is-team-chat-route': isTeamChatRoute
     }"
   >
     <aside class="sidebar">
@@ -120,6 +121,42 @@
             <svg :style="{ transform: openGroups.overview ? 'rotate(180deg)' : 'rotate(0)' }" class="nav-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </div>
           <div class="nav-group-items" :class="{ 'group-collapsed': !openGroups.overview && isSidebarOpen }">
+            <router-link to="/team-chat" class="nav-item" title="Nhắn tin nhóm">
+              <div style="position: relative; display: inline-flex;">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h.01"></path><path d="M12 10h.01"></path><path d="M16 10h.01"></path></svg>
+                <div
+                  v-if="teamChatActiveCallsCount > 0"
+                  class="task-badge team-call-live-badge"
+                  title="Đang có cuộc gọi nhóm"
+                >
+                  ●
+                </div>
+                <div
+                  v-else-if="teamChatUnreadCount > 0"
+                  class="task-badge"
+                  :title="`${teamChatUnreadCount} topic có tin nhắn mới`"
+                >
+                  {{ teamChatUnreadCount > 99 ? '99+' : teamChatUnreadCount }}
+                </div>
+              </div>
+              <div class="nav-text-container" style="flex: 1; display: flex; align-items: center; justify-content: space-between;">
+                <span class="nav-text" style="white-space: nowrap;">Nhắn tin nhóm</span>
+                <div
+                  v-if="teamChatActiveCallsCount > 0"
+                  class="task-badge-inline task-badge-dup-inline team-call-live-badge"
+                  title="Đang có cuộc gọi nhóm"
+                >
+                  Live
+                </div>
+                <div
+                  v-else-if="teamChatUnreadCount > 0"
+                  class="task-badge-inline task-badge-dup-inline"
+                  :title="`${teamChatUnreadCount} topic có tin nhắn mới`"
+                >
+                  {{ teamChatUnreadCount > 99 ? '99+' : teamChatUnreadCount }}
+                </div>
+              </div>
+            </router-link>
             <router-link to="/dashboardfirebase" class="nav-item hide-on-mobile" title="Báo cáo tổng quát">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
               <span class="nav-text">Báo cáo tổng quát</span>
@@ -340,8 +377,9 @@
       </router-view>
     </main>
 
-    <!-- Scroll to Top Button -->
+    <!-- Scroll to Top Button (trang chat có nút cuộn xuống cuối riêng) -->
     <button 
+      v-if="!isTeamChatRoute"
       class="scroll-to-top" 
       :class="{ 'show': showScrollTop }"
       @click="scrollToTop"
@@ -424,6 +462,12 @@
           <svg :style="{ transform: openGroups.overview ? 'rotate(180deg)' : 'rotate(0)' }" class="nav-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
         </div>
         <div v-show="openGroups.overview" class="drawer-group-items">
+          <router-link to="/team-chat" class="drawer-item" @click="isMobileDrawerOpen = false">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h.01"></path><path d="M12 10h.01"></path><path d="M16 10h.01"></path></svg>
+            <span style="flex: 1;">Nhắn tin nhóm</span>
+            <div v-if="teamChatActiveCallsCount > 0" class="drawer-dup-badge team-call-live-badge">Live</div>
+            <div v-else-if="teamChatUnreadCount > 0" class="drawer-dup-badge">{{ teamChatUnreadCount > 99 ? '99+' : teamChatUnreadCount }}</div>
+          </router-link>
           <router-link to="/dashboardfirebase" class="drawer-item" @click="isMobileDrawerOpen = false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
             <span>Báo cáo tổng quát</span>
@@ -559,16 +603,30 @@
       </div>
     </div>
 
-    <!-- LOCALHOST ONLY: QUICK DB MODE BADGE (ẨN KHI MỞ MODAL, TRÊN TRANG CONFIG HOẶC TRÊN SONAI.TECH) -->
+    <!-- LOCALHOST ONLY: QUICK DB MODE BADGE (KÉO THẢ TỰ DO, ẨN KHI MỞ MODAL, TRÊN TRANG CONFIG HOẶC TRÊN SONAI.TECH) -->
     <div
       v-if="isLocalHost && sysConfig.ui.showQuickBadge && route.name !== 'SystemConfig' && !hasGlobalOpenModal"
+      ref="quickDbBadgeRef"
       class="sonai-quick-db-badge"
-      :class="isMockActive ? 'is-mock' : 'is-live'"
+      :class="[
+        isMockActive ? 'is-mock' : 'is-live',
+        { 'is-dragging': quickDbBadgeDragging, 'is-custom-pos': Boolean(quickDbBadgePos) }
+      ]"
+      :style="quickDbBadgeStyle"
+      @pointerdown="startQuickDbBadgeDrag"
+      @click.capture="handleQuickDbBadgeClickCapture"
     >
+      <span
+        class="quick-db-grip"
+        title="Kéo thả để di chuyển sang chỗ khác (nhấp đúp để về vị trí mặc định)"
+        @dblclick.stop="resetQuickDbBadgePosition"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"></circle><circle cx="15" cy="6" r="1.8"></circle><circle cx="9" cy="12" r="1.8"></circle><circle cx="15" cy="12" r="1.8"></circle><circle cx="9" cy="18" r="1.8"></circle><circle cx="15" cy="18" r="1.8"></circle></svg>
+      </span>
       <button
         type="button"
         class="quick-db-switch"
-        :title="isMockActive ? 'Đang chạy Mock JSON (0 byte Firebase). Bấm để chuyển sang DB Thật' : 'Đang kết nối Firebase Thật! Bấm để chuyển sang Mock JSON'"
+        :title="isMockActive ? 'Đang chạy Mock JSON (0 byte Firebase). Bấm để chuyển sang DB Thật (hoặc kéo để di chuyển)' : 'Đang kết nối Firebase Thật! Bấm để chuyển sang Mock JSON (hoặc kéo để di chuyển)'"
         @click="handleQuickToggleDb"
       >
         <span class="q-dot"></span>
@@ -597,6 +655,10 @@
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
     </div>
+
+    <!-- Global Team Chat In-App Notification Banner & WebRTC Call Overlay -->
+    <TeamChatNotificationBanner />
+    <TeamChatCallOverlay />
   </div>
 </template>
 
@@ -619,6 +681,23 @@ import {
   switchDbModeAndReload,
   syncSystemConfigWithCloud
 } from './services/systemConfig'
+import { useFirebaseAuth, logoutFirebase } from './services/firebaseAuth'
+import {
+  startNotifSettingsSync,
+  stopNotifSettingsSync
+} from './services/teamChatNotifications'
+import {
+  startTeamChatGlobalWatchers,
+  stopTeamChatGlobalWatchers,
+  useTeamChatState
+} from './services/teamChatService'
+import {
+  startCallGlobalWatcher,
+  stopCallGlobalWatcher,
+  useTeamChatCall
+} from './services/teamChatCallService'
+import TeamChatNotificationBanner from './components/TeamChatNotificationBanner.vue'
+import TeamChatCallOverlay from './components/TeamChatCallOverlay.vue'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
@@ -642,21 +721,140 @@ const getAppDb = () => {
 const route = useRoute()
 const router = useRouter()
 const sysConfig = useSystemConfig()
+const fbAuth = useFirebaseAuth()
+const teamChatState = useTeamChatState()
+const teamChatCall = useTeamChatCall()
+const teamChatUnreadCount = computed(() => teamChatState.totalUnreadMessagesCount.value)
+const teamChatActiveCallsCount = computed(() => teamChatCall.activeCalls.value.length)
 const isLocalHost = isLocalDevHost()
 const isMockActive = computed(() => isMockDbActive())
+const isTeamChatRoute = computed(() => route.path === '/team-chat' || route.path.startsWith('/team-chat/'))
 const isGuestFullscreenRoute = computed(
-  () => route.path === '/login' || (route.name === 'SystemConfig' && !hasAuthSession())
+  () => route.path === '/login' || (route.name === 'SystemConfig' && !fbAuth.isSignedIn.value && !hasAuthSession())
 )
 const handleQuickToggleDb = () => {
   switchDbModeAndReload()
 }
 
-const handleLogout = () => {
+const QUICK_DB_BADGE_POS_KEY = 'sonai_quick_db_badge_pos_v1'
+const quickDbBadgeRef = ref(null)
+const quickDbBadgeDragging = ref(false)
+const loadQuickDbBadgePos = () => {
+  try {
+    const raw = localStorage.getItem(QUICK_DB_BADGE_POS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+      return { x: parsed.x, y: parsed.y }
+    }
+  } catch {}
+  return null
+}
+const quickDbBadgePos = ref(loadQuickDbBadgePos())
+let quickDbDragActive = false
+let quickDbDragMoved = false
+let quickDbSuppressClickUntil = 0
+let quickDbStartPointerX = 0
+let quickDbStartPointerY = 0
+let quickDbOriginLeft = 0
+let quickDbOriginTop = 0
+
+const clampQuickDbBadgePos = (x, y) => {
+  if (typeof window === 'undefined') return { x, y }
+  const rect = quickDbBadgeRef.value?.getBoundingClientRect()
+  const w = rect?.width || 190
+  const h = rect?.height || 36
+  const pad = 8
+  return {
+    x: Math.round(Math.min(Math.max(pad, x), Math.max(pad, window.innerWidth - w - pad))),
+    y: Math.round(Math.min(Math.max(pad, y), Math.max(pad, window.innerHeight - h - pad)))
+  }
+}
+
+const quickDbBadgeStyle = computed(() => {
+  if (!quickDbBadgePos.value) return {}
+  return {
+    left: `${quickDbBadgePos.value.x}px`,
+    top: `${quickDbBadgePos.value.y}px`,
+    right: 'auto',
+    bottom: 'auto'
+  }
+})
+
+const handleQuickDbBadgeMove = (e) => {
+  if (!quickDbDragActive) return
+  const dx = e.clientX - quickDbStartPointerX
+  const dy = e.clientY - quickDbStartPointerY
+  if (!quickDbDragMoved && Math.hypot(dx, dy) > 4) {
+    quickDbDragMoved = true
+    quickDbBadgeDragging.value = true
+  }
+  if (!quickDbDragMoved) return
+  e.preventDefault()
+  quickDbBadgePos.value = clampQuickDbBadgePos(quickDbOriginLeft + dx, quickDbOriginTop + dy)
+}
+
+const stopQuickDbBadgeDrag = () => {
+  if (!quickDbDragActive) return
+  quickDbDragActive = false
+  window.removeEventListener('pointermove', handleQuickDbBadgeMove)
+  window.removeEventListener('pointerup', stopQuickDbBadgeDrag)
+  window.removeEventListener('pointercancel', stopQuickDbBadgeDrag)
+  if (quickDbDragMoved) {
+    quickDbSuppressClickUntil = Date.now() + 260
+    try {
+      if (quickDbBadgePos.value) {
+        localStorage.setItem(QUICK_DB_BADGE_POS_KEY, JSON.stringify(quickDbBadgePos.value))
+      }
+    } catch {}
+  }
+  quickDbDragMoved = false
+  quickDbBadgeDragging.value = false
+}
+
+const startQuickDbBadgeDrag = (e) => {
+  if (e.button !== undefined && e.button !== 0) return
+  const el = quickDbBadgeRef.value
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  quickDbDragActive = true
+  quickDbDragMoved = false
+  quickDbStartPointerX = e.clientX
+  quickDbStartPointerY = e.clientY
+  quickDbOriginLeft = rect.left
+  quickDbOriginTop = rect.top
+  window.addEventListener('pointermove', handleQuickDbBadgeMove, { passive: false })
+  window.addEventListener('pointerup', stopQuickDbBadgeDrag)
+  window.addEventListener('pointercancel', stopQuickDbBadgeDrag)
+}
+
+const handleQuickDbBadgeClickCapture = (e) => {
+  if (Date.now() < quickDbSuppressClickUntil) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+
+const resetQuickDbBadgePosition = () => {
+  quickDbBadgePos.value = null
+  try {
+    localStorage.removeItem(QUICK_DB_BADGE_POS_KEY)
+  } catch {}
+}
+
+const handleQuickDbBadgeResize = () => {
+  if (!quickDbBadgePos.value) return
+  quickDbBadgePos.value = clampQuickDbBadgePos(quickDbBadgePos.value.x, quickDbBadgePos.value.y)
+}
+
+const handleLogout = async () => {
   stopZaloBotBackgroundService()
   stopCustomerDuplicateListener()
   stopZaloInboxUnreadListener()
-  localStorage.removeItem('auth_token')
-  sessionStorage.removeItem('auth_token')
+  stopTeamChatGlobalWatchers()
+  stopCallGlobalWatcher()
+  stopNotifSettingsSync()
+  await logoutFirebase()
   isMobileDrawerOpen.value = false
   router.push('/login')
 }
@@ -673,12 +871,12 @@ const showIosInstallPrompt = ref(false)
 const isStandaloneMode = ref(false)
 
 const isMobileMenuRouteActive = computed(() => {
-  const directMobileRoutes = ['/report-firebase', '/baogiafirebase', '/dashboard', '/report']
+  const directMobileRoutes = ['/team-chat', '/report-firebase', '/baogiafirebase', '/dashboard', '/report']
   return !directMobileRoutes.includes(route.path)
 })
 
 const GROUP_ROUTES = {
-  overview: ['/dashboardfirebase', '/report-firebase', '/sale-report-firebase'],
+  overview: ['/team-chat', '/dashboardfirebase', '/report-firebase', '/sale-report-firebase'],
   sales: ['/baogiafirebase', '/quanlybaogiafirebase', '/pipeline-firebase', '/po-preview-firebase'],
   catalog: ['/customerfirebase', '/quanlyhanghoafirebase', '/license-old-data-firebase'],
   documents: ['/quanlydieukhoanfirebase', '/mau-in-firebase', '/kho-luu-tru-firebase', '/quan-ly-file'],
@@ -730,7 +928,7 @@ const isBaoGiaFirebaseRoute = computed(() => route.path === '/baogiafirebase' ||
 const hasGlobalOpenModal = ref(false)
 
 const GLOBAL_MODAL_SELECTORS =
-  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet'
+  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet, .tc-modal-overlay, .tc-lightbox, .tcx-overlay, .tcx-ctx-backdrop'
 
 const EXCLUDED_SCROLL_SELECTORS =
   `${GLOBAL_MODAL_SELECTORS}, .quote-col-setting-dropdown, .mobile-drawer, .sidebar`
@@ -1140,12 +1338,48 @@ const scrollToTop = () => {
   }
 }
 
+const handleServiceWorkerMessage = (event) => {
+  const data = event?.data
+  if (data && data.type === 'OPEN_TEAM_CHAT') {
+    const targetUrl = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/team-chat'
+    router.push(targetUrl).catch(() => {})
+  }
+}
+
+const syncAuthenticatedBackgroundServices = () => {
+  if (fbAuth.user.value) {
+    syncSystemConfigWithCloud()
+    fetchIncompleteTasks()
+    initZaloBotBackgroundService()
+    initCustomerDuplicateListener()
+    initZaloInboxUnreadListener()
+    startNotifSettingsSync()
+    startTeamChatGlobalWatchers()
+    startCallGlobalWatcher()
+  } else if (hasAuthSession()) {
+    syncSystemConfigWithCloud()
+    fetchIncompleteTasks()
+    initZaloBotBackgroundService()
+    initCustomerDuplicateListener()
+    initZaloInboxUnreadListener()
+  } else {
+    stopTeamChatGlobalWatchers()
+    stopCallGlobalWatcher()
+    stopNotifSettingsSync()
+  }
+}
+
 onMounted(() => {
   window.addEventListener('scroll', handleGlobalScrollCapture, { passive: true, capture: true })
   window.addEventListener('touchstart', clearScrollingToTopGuard, { passive: true })
   window.addEventListener('wheel', clearScrollingToTopGuard, { passive: true })
   window.addEventListener('click', handleGlobalClickSyncScrollTop, { passive: true })
   window.addEventListener('resize', scheduleGlobalModalCheck, { passive: true })
+  window.addEventListener('resize', handleQuickDbBadgeResize, { passive: true })
+  handleQuickDbBadgeResize()
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
+  }
   if (typeof MutationObserver !== 'undefined' && document.body) {
     modalObserver = new MutationObserver(scheduleGlobalModalCheck)
     modalObserver.observe(document.body, {
@@ -1158,25 +1392,26 @@ onMounted(() => {
   }
   checkIosInstallPrompt()
   window.addEventListener('focus', handleWindowFocusCloudSync, { passive: true })
-  if (hasAuthSession()) {
-    syncSystemConfigWithCloud()
-    fetchIncompleteTasks()
-    initZaloBotBackgroundService()
-    initCustomerDuplicateListener()
-    initZaloInboxUnreadListener()
-  }
+  syncAuthenticatedBackgroundServices()
 })
 
 const handleWindowFocusCloudSync = () => {
-  if (hasAuthSession()) {
+  if (fbAuth.isSignedIn.value || hasAuthSession()) {
     syncSystemConfigWithCloud()
   }
 }
 
 watch(
+  () => fbAuth.user.value?.uid,
+  () => {
+    syncAuthenticatedBackgroundServices()
+  }
+)
+
+watch(
   () => route.path,
   () => {
-    if (hasAuthSession()) {
+    if (fbAuth.isSignedIn.value || hasAuthSession()) {
       syncSystemConfigWithCloud()
       initZaloBotBackgroundService()
       initCustomerDuplicateListener()
@@ -1188,12 +1423,20 @@ watch(
 onUnmounted(() => {
   stopCustomerDuplicateListener()
   stopZaloInboxUnreadListener()
+  stopTeamChatGlobalWatchers()
+  stopCallGlobalWatcher()
+  stopNotifSettingsSync()
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)
+  }
   window.removeEventListener('focus', handleWindowFocusCloudSync)
   window.removeEventListener('scroll', handleGlobalScrollCapture, { capture: true })
   window.removeEventListener('touchstart', clearScrollingToTopGuard)
   window.removeEventListener('wheel', clearScrollingToTopGuard)
   window.removeEventListener('click', handleGlobalClickSyncScrollTop)
   window.removeEventListener('resize', scheduleGlobalModalCheck)
+  window.removeEventListener('resize', handleQuickDbBadgeResize)
+  stopQuickDbBadgeDrag()
   if (modalObserver) {
     modalObserver.disconnect()
     modalObserver = null
@@ -1953,6 +2196,34 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   border: 1px solid rgba(148, 163, 184, 0.25);
   overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.sonai-quick-db-badge.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.65);
+  transform: scale(1.03);
+}
+
+.quick-db-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 5px 6px 9px;
+  color: #64748b;
+  cursor: grab;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.quick-db-grip:hover {
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.sonai-quick-db-badge.is-dragging .quick-db-grip {
+  cursor: grabbing;
+  color: #38bdf8;
 }
 
 .sonai-quick-db-badge.is-mock {
@@ -2018,22 +2289,22 @@ body.app-has-open-modal .app-layout .scroll-to-top,
 }
 
 @media (min-width: 769px) and (max-width: 1100px) {
-  .app-layout:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge {
+  .app-layout:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge:not(.is-custom-pos) {
     bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
 }
 
 @media (max-width: 768px) {
-  .sonai-quick-db-badge {
+  .sonai-quick-db-badge:not(.is-custom-pos) {
     bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     right: 10px;
   }
-  .app-layout:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge {
+  .app-layout:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge:not(.is-custom-pos) {
     bottom: calc(140px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     right: auto;
   }
-  .app-layout.mobile-nav-hidden:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge {
+  .app-layout.mobile-nav-hidden:has(.bg-mobile-dock, .sr-mobile-dock, .pl-mobile-dock, .cf-mobile-dock, .mobile-screen1-cart-bar, .mobile-screen2-action-bar) .sonai-quick-db-badge:not(.is-custom-pos) {
     bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
   .nav-section-title,
@@ -2061,6 +2332,23 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   .hide-on-mobile {
     display: none !important;
   }
+  .app-layout:has(.tc-shell.tc-mobile-chat-open) > .sidebar {
+    transform: translateX(-50%) translateY(calc(100% + 26px + env(safe-area-inset-bottom, 0px))) scale(0.92) !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}
+
+.team-call-live-badge {
+  background: #10b981 !important;
+  color: #ffffff !important;
+  animation: teamCallLivePulse 1.4s infinite;
+}
+
+@keyframes teamCallLivePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+  60% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
 }
 </style>
 
