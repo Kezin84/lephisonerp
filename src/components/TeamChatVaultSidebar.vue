@@ -344,12 +344,14 @@
 import { computed, ref, watch } from 'vue'
 import {
   fetchAllTopicMessagesForVault,
+  isMessageHiddenForUser,
   resolveUserIdentity,
   type TeamChatAttachment,
   type TeamChatMessage,
   type TeamTopic,
   type TeamUser
 } from '../services/teamChatService'
+import { useFirebaseAuth } from '../services/firebaseAuth'
 import { resolveContrastColor } from '../utils/teamChatRichTools'
 import TeamChatSelect, { type TeamChatSelectOption } from './TeamChatSelect.vue'
 
@@ -431,6 +433,7 @@ const emit = defineEmits<{
   (e: 'toast', msg: string): void
 }>()
 
+const auth = useFirebaseAuth()
 const activeTab = ref<'media' | 'file' | 'link'>('media')
 const searchQuery = ref('')
 const selectedSenderKey = ref('')
@@ -474,8 +477,19 @@ watch(activeTab, () => {
   selectedSenderKey.value = ''
 })
 
+watch(
+  () => props.topic?.lastDeletedBatch?.at,
+  () => {
+    const ids = props.topic?.lastDeletedBatch?.ids
+    if (!ids || ids.length === 0) return
+    const removed = new Set(ids)
+    historicalMessages.value = historicalMessages.value.filter((m) => !removed.has(m.id))
+  }
+)
+
 // Merge full fetched history + live messages so edits/deletes/new messages update immediately
 const allMergedMessages = computed<TeamChatMessage[]>(() => {
+  const myUid = auth.user.value?.uid || ''
   const map = new Map<string, TeamChatMessage>()
   for (const m of historicalMessages.value) {
     map.set(m.id, m)
@@ -484,7 +498,7 @@ const allMergedMessages = computed<TeamChatMessage[]>(() => {
     map.set(m.id, m)
   }
   return Array.from(map.values())
-    .filter((m) => !m.deleted)
+    .filter((m) => !m.deleted && !isMessageHiddenForUser(m, myUid))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
 })
 

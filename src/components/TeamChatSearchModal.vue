@@ -153,6 +153,7 @@ const props = defineProps<{
   users: TeamUser[]
   myUid: string
   initialTypeFilter?: 'all' | 'media' | 'file' | 'link' | 'todo_poll' | 'alarm' | 'ack' | 'mention'
+  initialSenderUid?: string
 }>()
 
 const emit = defineEmits<{
@@ -199,9 +200,12 @@ watch(
     if (!isOpen) return
     scopeTopicId.value = props.initialTypeFilter === 'mention' ? '' : props.activeTopic?.id || ''
     typeFilter.value = props.initialTypeFilter || 'all'
-    senderUid.value = ''
+    senderUid.value = props.initialSenderUid || ''
     datePreset.value = 'all'
-    if (props.initialTypeFilter && props.initialTypeFilter !== 'all') {
+    if (props.initialSenderUid) {
+      queryText.value = ''
+    }
+    if ((props.initialTypeFilter && props.initialTypeFilter !== 'all') || props.initialSenderUid) {
       void runSearch()
     } else {
       hasSearched.value = false

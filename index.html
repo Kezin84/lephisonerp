@@ -10,10 +10,10 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d1b2a" />
+    <meta name="theme-color" content="#0f172a" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <meta name="apple-mobile-web-app-title" content="SONAI" />
     <meta name="application-name" content="SONAI" />
     <meta name="format-detection" content="telephone=no" />
@@ -54,16 +54,70 @@
         });
       }
     </script>
+    <script>
+      (function () {
+        try {
+          var keys = ['nts_app_global_theme_v1', 'nts_quote_theme_mode_v1', 'baogia_theme_pref', 'sonai_report_fb_theme_v2'];
+          var mode = 'dark';
+          for (var i = 0; i < keys.length; i++) {
+            var v = localStorage.getItem(keys[i]);
+            if (v === 'light' || v === 'dark' || v === 'custom') {
+              mode = v;
+              break;
+            }
+          }
+          document.documentElement.dataset.appTheme = mode;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', mode === 'light' ? '#eef4fb' : '#0f172a');
+        } catch (e) {}
+      })();
+    </script>
     <style>
       html, body {
+        margin: 0;
+        background-color: #0f172a;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
         overscroll-behavior-y: none;
       }
+      html[data-app-theme="light"],
+      html[data-app-theme="light"] body {
+        background-color: #eef4fb;
+      }
+      .sonai-boot-screen {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #0f172a;
+      }
+      html[data-app-theme="light"] .sonai-boot-screen {
+        background: #eef4fb;
+      }
+      .sonai-boot-spinner {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(148, 163, 184, 0.25);
+        border-top-color: #38bdf8;
+        animation: sonaiBootSpin 0.7s linear infinite;
+      }
+      html[data-app-theme="light"] .sonai-boot-spinner {
+        border-color: rgba(148, 163, 184, 0.35);
+        border-top-color: #0284c7;
+      }
+      @keyframes sonaiBootSpin {
+        to { transform: rotate(360deg); }
+      }
     </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="sonai-boot-screen" aria-hidden="true">
+        <div class="sonai-boot-spinner"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

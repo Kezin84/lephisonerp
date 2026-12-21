@@ -1,7 +1,7 @@
 :root {
   --text: #94a3b8;
   --text-h: #f8fafc;
-  --bg: #0b1118;
+  --bg: #0f172a;
   --border: rgba(255, 255, 255, 0.06);
   --code-bg: #1f2028;
   --accent: #22d3ee;
@@ -305,11 +305,15 @@ code {
 
 .main-content {
   flex: 1;
-  background: radial-gradient(circle at 80% 10%, #132a3e 0%, #0e1c2b 30%, #0a1520 100%);
+  background: #0f172a;
   overflow-y: auto;
   position: relative;
   max-width: calc(100% - 260px);
   transition: max-width 0.3s ease;
+}
+
+html[data-app-theme="light"] .main-content {
+  background: #eef4fb;
 }
 
 .app-layout.sidebar-collapsed .main-content {

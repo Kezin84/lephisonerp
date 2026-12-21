@@ -111,6 +111,10 @@ export interface TeamTopic {
   pinnedMessages?: Record<string, TeamPinnedMessageMeta>
   memberAliases?: Record<string, TeamMemberAlias>
   latestInteractive?: TeamLatestInteractiveMeta | null
+  lastDeletedBatch?: {
+    ids: string[]
+    at: number
+  } | null
   createdByUid: string
   createdByName: string
   createdAt: number
@@ -306,6 +310,7 @@ export interface TeamChatMessage {
   editedAt?: number | null
   updatedAt?: number | null
   deleted?: boolean
+  hiddenFor?: Record<string, boolean>
   createdAt: number
 }
 
@@ -629,6 +634,15 @@ export function startTeamChatGlobalWatchers(): void {
               latestInteractive:
                 item.latestInteractive && typeof item.latestInteractive === 'object'
                   ? (item.latestInteractive as TeamLatestInteractiveMeta)
+                  : null,
+              lastDeletedBatch:
+                item.lastDeletedBatch &&
+                typeof item.lastDeletedBatch === 'object' &&
+                Array.isArray(item.lastDeletedBatch.ids)
+                  ? {
+                      ids: item.lastDeletedBatch.ids.map(String),
+                      at: Number(item.lastDeletedBatch.at || 0)
+                    }
                   : null,
               createdByUid: String(item.createdByUid || ''),
               createdByName: String(item.createdByName || ''),
@@ -1263,8 +1277,19 @@ function normalizeMessage(id: string, topicId: string, raw: any): TeamChatMessag
     editedAt: raw?.editedAt ? Number(raw.editedAt) : null,
     updatedAt: raw?.updatedAt ? Number(raw.updatedAt) : null,
     deleted: Boolean(raw?.deleted),
+    hiddenFor:
+      raw?.hiddenFor && typeof raw.hiddenFor === 'object'
+        ? (raw.hiddenFor as Record<string, boolean>)
+        : undefined,
     createdAt: Number(raw?.createdAt || 0)
   }
+}
+
+export function isMessageHiddenForUser(
+  msg: Pick<TeamChatMessage, 'hiddenFor'> | null | undefined,
+  uid: string
+): boolean {
+  return Boolean(uid && msg?.hiddenFor?.[uid])
 }
 
 export async function fetchTopicMessageById(
@@ -1361,12 +1386,14 @@ export async function fetchAllTopicMessagesForVault(
 ): Promise<TeamChatMessage[]> {
   if (!topicId) return []
   try {
+    const myUid = useFirebaseAuth().user.value?.uid || ''
     const snap = await get(dbRef(getDb(), `team_chat/messages/${topicId}`))
     if (!snap.exists() || !snap.val()) return []
     const val = snap.val() as Record<string, any>
     return Object.entries(val)
       .filter(([, raw]) => raw && typeof raw === 'object')
       .map(([id, raw]) => normalizeMessage(id, topicId, raw))
+      .filter((m) => !isMessageHiddenForUser(m, myUid))
       .sort((a, b) => b.createdAt - a.createdAt)
   } catch {
     return []
@@ -2098,6 +2125,137 @@ export async function deleteTopicMessage(topicId: string, msgId: string): Promis
   })
 }
 
+function summarizeMessageForTopicPreview(msg: TeamChatMessage): string {
+  if (msg.deleted) return 'Tin nhắn đã được thu hồi'
+  const cleanText = (msg.text || '').trim()
+  const attachments = msg.attachments || []
+  const base =
+    cleanText ||
+    (msg.alarm
+      ? `Lịch hẹn báo thức ${msg.alarm.timeOfDay}: ${msg.alarm.title}`
+      : msg.location
+        ? `Vị trí: ${msg.location.label || `${msg.location.lat.toFixed(4)}, ${msg.location.lng.toFixed(4)}`}`
+        : msg.poll
+          ? `Bình chọn: ${msg.poll.question}`
+          : msg.todo
+            ? `Todo: ${msg.todo.title}`
+            : msg.diagram
+              ? `Sơ đồ: ${msg.diagram.title}`
+              : msg.sticker
+                ? `Nhãn dán: ${msg.sticker.label}`
+                : msg.type === 'voice'
+                  ? 'Tin nhắn ghi âm'
+                  : msg.type === 'image'
+                    ? `Đã gửi ${attachments.length || 1} hình ảnh`
+                    : msg.type === 'file'
+                      ? `${attachments[0]?.name || 'Tệp đính kèm'}`
+                      : 'Cuộc gọi')
+  return (msg.requireAck ? `[Cần xác nhận] ${base}` : base).slice(0, 180)
+}
+
+export async function deleteMessagesOneWay(topicId: string, msgIds: string[]): Promise<number> {
+  const { user } = useFirebaseAuth()
+  const myUid = user.value?.uid
+  if (!myUid || !topicId) return 0
+  const cleanIds = Array.from(new Set(msgIds.filter(Boolean)))
+  if (cleanIds.length === 0) return 0
+
+  const db = getDb()
+  const tasks: Promise<unknown>[] = []
+  for (const id of cleanIds) {
+    tasks.push(set(dbRef(db, `team_chat/messages/${topicId}/${id}/hiddenFor/${myUid}`), true))
+    tasks.push(remove(dbRef(db, `team_chat/unread_msgs/${myUid}/${topicId}/${id}`)).catch(() => {}))
+    tasks.push(remove(dbRef(db, `team_chat/unread_mentions/${myUid}/${topicId}/${id}`)).catch(() => {}))
+  }
+  await Promise.all(tasks)
+  return cleanIds.length
+}
+
+export async function deleteMessagesTwoWay(topicId: string, msgIds: string[]): Promise<number> {
+  if (!topicId) return 0
+  const cleanIds = Array.from(new Set(msgIds.filter(Boolean)))
+  if (cleanIds.length === 0) return 0
+
+  const db = getDb()
+  const deletedSet = new Set(cleanIds)
+  const userUids = chatState.users.map((u) => u.uid).filter(Boolean)
+
+  const tasks: Promise<unknown>[] = []
+  for (const id of cleanIds) {
+    tasks.push(remove(dbRef(db, `team_chat/messages/${topicId}/${id}`)))
+    tasks.push(remove(dbRef(db, `team_chat/topics/${topicId}/pinnedMessages/${id}`)).catch(() => {}))
+    for (const uid of userUids) {
+      tasks.push(remove(dbRef(db, `team_chat/unread_msgs/${uid}/${topicId}/${id}`)).catch(() => {}))
+      tasks.push(remove(dbRef(db, `team_chat/unread_mentions/${uid}/${topicId}/${id}`)).catch(() => {}))
+    }
+  }
+  await Promise.all(tasks)
+
+  // Recalculate topic preview from the latest remaining message & broadcast deleted IDs for realtime sync
+  const baseRef = dbRef(db, `team_chat/messages/${topicId}`)
+  let latestRemaining: TeamChatMessage | null = null
+  try {
+    if (isMockDbActive()) {
+      const snap = await get(baseRef)
+      if (snap.exists() && snap.val()) {
+        const all = Object.entries(snap.val() as Record<string, any>)
+          .filter(([id, raw]) => !deletedSet.has(id) && raw && typeof raw === 'object')
+          .map(([id, raw]) => normalizeMessage(id, topicId, raw))
+          .sort((a, b) => a.createdAt - b.createdAt)
+        latestRemaining = all.length > 0 ? all[all.length - 1] : null
+      }
+    } else {
+      const snap = await get(query(baseRef, orderByKey(), limitToLast(1)))
+      if (snap.exists()) {
+        snap.forEach((child) => {
+          const key = child.key || ''
+          if (key && !deletedSet.has(key)) {
+            latestRemaining = normalizeMessage(key, topicId, child.val())
+          }
+        })
+      }
+    }
+  } catch {
+    // Ignore preview recalc read errors
+  }
+
+  const topicObj = chatState.topics.find((t) => t.id === topicId)
+  const topicPatch: Record<string, unknown> = {
+    lastDeletedBatch: {
+      ids: cleanIds.slice(-80),
+      at: Date.now()
+    }
+  }
+
+  if (topicObj?.latestInteractive?.msgId && deletedSet.has(topicObj.latestInteractive.msgId)) {
+    topicPatch.latestInteractive = null
+  }
+
+  if (latestRemaining) {
+    topicPatch.lastMessageText = summarizeMessageForTopicPreview(latestRemaining)
+    topicPatch.lastMessageSender = latestRemaining.senderName || ''
+    topicPatch.lastMessageSenderUid = latestRemaining.senderUid || ''
+    topicPatch.lastMessageIsAgent = Boolean(latestRemaining.isAgent)
+    topicPatch.lastMessageType = latestRemaining.type || 'text'
+    topicPatch.lastMessageMentions =
+      latestRemaining.mentions && Object.keys(latestRemaining.mentions).length > 0
+        ? latestRemaining.mentions
+        : null
+    topicPatch.lastMessageAt = latestRemaining.updatedAt || latestRemaining.createdAt || 0
+  } else {
+    topicPatch.lastMessageText = 'Chưa có tin nhắn nào'
+    topicPatch.lastMessageSender = ''
+    topicPatch.lastMessageSenderUid = ''
+    topicPatch.lastMessageIsAgent = false
+    topicPatch.lastMessageType = 'text'
+    topicPatch.lastMessageMentions = null
+    topicPatch.latestInteractive = null
+  }
+
+  await update(dbRef(db, `team_chat/topics/${topicId}`), topicPatch).catch(() => {})
+  return cleanIds.length
+}
+
 export async function toggleMessageReaction(
   topicId: string,
   msg: TeamChatMessage,
@@ -2333,6 +2491,7 @@ export async function searchTeamChatMessages(opts: {
       const tTitle = getTopicDisplayName(topic, chatState.users, myUid)
       for (const m of msgs) {
         if (m.deleted || m.type === 'call') continue
+        if (isMessageHiddenForUser(m, myUid)) continue
         if (senderUid && m.senderUid !== senderUid) continue
         if (opts.dateFromMs && m.createdAt < opts.dateFromMs) continue
         if (opts.dateToMs && m.createdAt > opts.dateToMs) continue

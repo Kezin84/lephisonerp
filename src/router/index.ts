@@ -1,41 +1,42 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import Login from '../components/Login.vue'
-import ChangePassword from '../components/ChangePassword.vue'
-import Report from '../components/report.vue'
-import ReportFIREBASE from '../components/Firebase_change/reportFIREBASE.vue'
-import POPreview from '../components/POPreview.vue'
-import POPreviewFirebase from '../components/POPreviewFirebase.vue'
-import TraCuuMST from '../components/TraCuuMST.vue'
-import Customer from '../components/Customer.vue'
-import CustomerFirebase from '../components/CustomerFirebase.vue'
-import BaoGia from '../components/BaoGia.vue'
-import BaoGiaFirebase from '../components/baogiaFirebase.vue'
-import QuanLyBaoGia from '../components/QuanLyBaoGia.vue'
-import QuanLyBaoGiaFirebase from '../components/QuanLyBaoGiaFirebase.vue'
-import QuanLyDieuKhoan from '../components/QuanLyDieuKhoan.vue'
-import QuanLyDieuKhoanFirebase from '../components/QuanLyDieuKhoanFirebase.vue'
-import QuanLyHangHoa from '../components/QuanLyHangHoa.vue'
-import QuanLyHangHoaFirebase from '../components/QuanLyHangHoaFirebase.vue'
-import SaleReport from '../components/SaleReport.vue'
-import SaleReportFirebase from '../components/SaleReportFirebase.vue'
-import LicenseOldData from '../components/LicenseOldData.vue'
-import Dashboard from '../components/Dashboard.vue'
-import DashboardFirebase from '../components/DashboardFirebase.vue'
-import Pipeline from '../components/Pipeline.vue'
-import PipelineFirebase from '../components/PipelineFirebase.vue'
-import LicenseOldDataFirebase from '../components/LicenseOldDataFirebase.vue'
-import KhoLuuTru from '../components/KhoLuuTru.vue'
-import KhoLuuTruFirebase from '../components/KhoLuuTruFirebase.vue'
-import QuanLyFile from '../components/QuanLyFile.vue'
-import DatabaseViewer from '../components/DatabaseViewer.vue'
-import QuanLyMauInFirebase from '../components/QuanLyMauInFirebase.vue'
-import ZaloBotConfigFirebase from '../components/ZaloBotConfigFirebase.vue'
-import ZaloBotChatFirebase from '../components/ZaloBotChatFirebase.vue'
-import TeamChatFirebase from '../components/TeamChatFirebase.vue'
-import SystemConfig from '../components/SystemConfig.vue'
 import { isLocalDevHost } from '../services/systemConfig'
 import { waitForAuthReady } from '../services/firebaseAuth'
 import { resolveShortReportRedirect } from '../utils/zaloBotCore.js'
+
+const Login = () => import('../components/Login.vue')
+const ChangePassword = () => import('../components/ChangePassword.vue')
+const Report = () => import('../components/report.vue')
+const ReportFIREBASE = () => import('../components/Firebase_change/reportFIREBASE.vue')
+const POPreview = () => import('../components/POPreview.vue')
+const POPreviewFirebase = () => import('../components/POPreviewFirebase.vue')
+const TraCuuMST = () => import('../components/TraCuuMST.vue')
+const Customer = () => import('../components/Customer.vue')
+const CustomerFirebase = () => import('../components/CustomerFirebase.vue')
+const BaoGia = () => import('../components/BaoGia.vue')
+const BaoGiaFirebase = () => import('../components/baogiaFirebase.vue')
+const QuanLyBaoGia = () => import('../components/QuanLyBaoGia.vue')
+const QuanLyBaoGiaFirebase = () => import('../components/QuanLyBaoGiaFirebase.vue')
+const QuanLyDieuKhoan = () => import('../components/QuanLyDieuKhoan.vue')
+const QuanLyDieuKhoanFirebase = () => import('../components/QuanLyDieuKhoanFirebase.vue')
+const QuanLyHangHoa = () => import('../components/QuanLyHangHoa.vue')
+const QuanLyHangHoaFirebase = () => import('../components/QuanLyHangHoaFirebase.vue')
+const SaleReport = () => import('../components/SaleReport.vue')
+const SaleReportFirebase = () => import('../components/SaleReportFirebase.vue')
+const LicenseOldData = () => import('../components/LicenseOldData.vue')
+const Dashboard = () => import('../components/Dashboard.vue')
+const DashboardFirebase = () => import('../components/DashboardFirebase.vue')
+const Pipeline = () => import('../components/Pipeline.vue')
+const PipelineFirebase = () => import('../components/PipelineFirebase.vue')
+const LicenseOldDataFirebase = () => import('../components/LicenseOldDataFirebase.vue')
+const KhoLuuTru = () => import('../components/KhoLuuTru.vue')
+const KhoLuuTruFirebase = () => import('../components/KhoLuuTruFirebase.vue')
+const QuanLyFile = () => import('../components/QuanLyFile.vue')
+const DatabaseViewer = () => import('../components/DatabaseViewer.vue')
+const QuanLyMauInFirebase = () => import('../components/QuanLyMauInFirebase.vue')
+const ZaloBotConfigFirebase = () => import('../components/ZaloBotConfigFirebase.vue')
+const ZaloBotChatFirebase = () => import('../components/ZaloBotChatFirebase.vue')
+const TeamChatFirebase = () => import('../components/TeamChatFirebase.vue')
+const SystemConfig = () => import('../components/SystemConfig.vue')
 
 const routes = [
   {

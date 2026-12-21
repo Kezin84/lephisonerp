@@ -35,6 +35,10 @@ const globalThemeState = ref<AppThemeMode>(readInitialGlobalTheme())
 function syncDomAndStorage(mode: AppThemeMode): void {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.appTheme = mode
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) {
+      meta.setAttribute('content', mode === 'light' ? '#eef4fb' : '#0f172a')
+    }
   }
   if (typeof window === 'undefined') return
   const binary: BinaryThemeMode = mode === 'light' ? 'light' : 'dark'
@@ -59,6 +63,10 @@ if (typeof window !== 'undefined') {
         globalThemeState.value = next
         if (typeof document !== 'undefined') {
           document.documentElement.dataset.appTheme = next
+          const meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) {
+            meta.setAttribute('content', next === 'light' ? '#eef4fb' : '#0f172a')
+          }
         }
       }
     }
