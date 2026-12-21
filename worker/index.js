@@ -762,9 +762,445 @@ const processIncomingUpdates = async ({ rtdb, config, storage, items, loader }) 
   return { processed, replied }
 }
 
+const computeNextAlarmTriggerVn = (alarm, fromMs = Date.now()) => {
+  if (!alarm || alarm.repeat === 'once') return null
+  const [hRaw, mRaw] = String(alarm.timeOfDay || '08:00').split(':')
+  const hh = Math.max(0, Math.min(23, Number(hRaw) || 0))
+  const mm = Math.max(0, Math.min(59, Number(mRaw) || 0))
+
+  let allowedDays = null
+  if (alarm.repeat === 'weekdays') {
+    allowedDays = new Set([1, 2, 3, 4, 5])
+  } else if (alarm.repeat === 'weekly') {
+    const days = Array.isArray(alarm.daysOfWeek) ? alarm.daysOfWeek.map(Number) : []
+    allowedDays = days.length > 0 ? new Set(days) : new Set([1, 2, 3, 4, 5])
+  }
+
+  // Vietnam timezone is fixed UTC+7 (no DST)
+  const VN_OFFSET_MS = 7 * 60 * 60 * 1000
+  const vnNow = new Date(fromMs + VN_OFFSET_MS)
+  const baseYear = vnNow.getUTCFullYear()
+  const baseMonth = vnNow.getUTCMonth()
+  const baseDay = vnNow.getUTCDate()
+
+  for (let offset = 0; offset <= 14; offset++) {
+    const candUtcWall = Date.UTC(baseYear, baseMonth, baseDay + offset, hh, mm, 0, 0)
+    const candDayOfWeek = new Date(candUtcWall).getUTCDay()
+    if (allowedDays && !allowedDays.has(candDayOfWeek)) continue
+    const actualEpochMs = candUtcWall - VN_OFFSET_MS
+    if (actualEpochMs > fromMs + 15_000) {
+      return actualEpochMs
+    }
+  }
+  return fromMs + 24 * 60 * 60 * 1000
+}
+
+const buildVnOccKey = (ts) => {
+  const d = new Date(ts + 7 * 60 * 60 * 1000)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}_${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+}
+
+const sendAlarmFcmPush = async ({ rtdb, env, alarm, alarmId, title, body, targetUidFilter, tokensTree, userSettingsTree }) => {
+  const sa = parseServiceAccountFromEnv(env)
+  if (!sa || !tokensTree || typeof tokensTree !== 'object') return 0
+
+  const targets = []
+  for (const [uid, tokenMap] of Object.entries(tokensTree)) {
+    if (!tokenMap || typeof tokenMap !== 'object') continue
+    if (targetUidFilter) {
+      if (!targetUidFilter.has(uid)) continue
+    } else if (alarm.scope === 'self') {
+      if (uid !== alarm.createdByUid) continue
+    } else if (alarm.scope === 'members' || alarm.topicKind === 'dm') {
+      if (uid !== alarm.createdByUid && !alarm.targetUids?.[uid]) continue
+    }
+
+    const userNotif = userSettingsTree?.[uid]?.notifications || {}
+    if (userNotif.externalEnabled === false) continue
+
+    let effectiveTitle = title
+    let effectiveBody = body
+    const customLogo = String(userNotif.customLogoUrl || '').trim()
+    const effectiveIcon = /^https?:\/\//i.test(customLogo) ? customLogo : ''
+
+    if (userNotif.preset === 'private') {
+      effectiveTitle = String(userNotif.maskedTitle || userNotif.appNameLabel || 'Lịch nhắc').trim() || 'Lịch nhắc'
+      effectiveBody = String(userNotif.maskedBody || 'Bạn có lịch hẹn đến giờ').trim() || 'Bạn có lịch hẹn đến giờ'
+    }
+
+    for (const [tokenKey, tokenObj] of Object.entries(tokenMap)) {
+      const tok = typeof tokenObj === 'string' ? tokenObj : String(tokenObj?.token || '')
+      if (tok.length > 20) {
+        targets.push({ uid, tokenKey, token: tok, title: effectiveTitle, body: effectiveBody, icon: effectiveIcon })
+      }
+    }
+  }
+
+  if (targets.length === 0) return 0
+  const accessToken = await getGoogleFcmAccessToken(sa)
+  const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/messages:send`
+  const topicId = String(alarm.topicId || '')
+  const url = topicId
+    ? `/team-chat?topic=${encodeURIComponent(topicId)}&alarm=${encodeURIComponent(alarmId)}`
+    : `/team-chat?alarm=${encodeURIComponent(alarmId)}`
+
+  let sent = 0
+  await Promise.all(
+    targets.map(async (t) => {
+      try {
+        const res = await fetch(fcmUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: {
+              token: t.token,
+              data: {
+                title: t.title,
+                body: t.body,
+                icon: t.icon || '',
+                topicId,
+                alarmId,
+                tag: `alarm-${alarmId}`,
+                url,
+                sentAt: String(Date.now())
+              },
+              webpush: {
+                headers: {
+                  Urgency: 'high',
+                  TTL: '300'
+                }
+              }
+            }
+          })
+        })
+        if (res.ok) {
+          sent++
+          return
+        }
+        const errJson = await res.json().catch(() => ({}))
+        const errCode =
+          errJson?.error?.details?.[0]?.errorCode || errJson?.error?.status || String(res.status)
+        if (errCode === 'UNREGISTERED' || errCode === 'INVALID_ARGUMENT') {
+          await rtdb.set(`team_chat/fcm_tokens/${t.uid}/${t.tokenKey}`, null).catch(() => {})
+        }
+      } catch {
+        // Ignore single token push errors
+      }
+    })
+  )
+  return sent
+}
+
+const runTeamChatAlarmCron = async (rtdb, env) => {
+  const alarmsTree = await rtdb.get('team_chat/alarms').catch(() => null)
+  if (!alarmsTree || typeof alarmsTree !== 'object') return 0
+
+  const now = Date.now()
+  const ALARM_WINDOW_MS = 10 * 60 * 1000
+  let tokensTree = null
+  let userSettingsTree = null
+  let loadedPushMeta = false
+  let pushedCount = 0
+
+  const ensurePushMeta = async () => {
+    if (loadedPushMeta) return
+    loadedPushMeta = true
+    const [tok, settings] = await Promise.all([
+      rtdb.get('team_chat/fcm_tokens').catch(() => null),
+      rtdb.get('team_chat/user_settings').catch(() => null)
+    ])
+    tokensTree = tok
+    userSettingsTree = settings
+  }
+
+  for (const [alarmId, alarm] of Object.entries(alarmsTree)) {
+    if (!alarm || typeof alarm !== 'object') continue
+
+    // 1. Check user-specific snoozed alarms
+    if (alarm.snoozedByUser && typeof alarm.snoozedByUser === 'object') {
+      for (const [uid, snoozeAt] of Object.entries(alarm.snoozedByUser)) {
+        const sTs = Number(snoozeAt || 0)
+        if (!sTs || sTs > now || now - sTs > ALARM_WINDOW_MS) continue
+        const sOcc = buildVnOccKey(sTs)
+        const sLock = `team_chat/alarm_locks/${safeFirebaseKey(alarmId)}_snooze_${safeFirebaseKey(uid)}_${safeFirebaseKey(sOcc)}`
+        const claimed = await rtdb.claimLock(sLock, { claimedAt: now })
+        if (!claimed) continue
+
+        await ensurePushMeta()
+        pushedCount += await sendAlarmFcmPush({
+          rtdb,
+          env,
+          alarm,
+          alarmId,
+          title: `Báo lại: ${String(alarm.title || 'Lịch hẹn')}`,
+          body: `${alarm.timeOfDay || ''}${alarm.note ? ` · ${alarm.note}` : ''}`,
+          targetUidFilter: new Set([uid]),
+          tokensTree,
+          userSettingsTree
+        })
+      }
+    }
+
+    if (alarm.enabled === false) continue
+    const nextTriggerAt = Number(alarm.nextTriggerAt || 0)
+    if (!nextTriggerAt) continue
+
+    const mainOcc = buildVnOccKey(nextTriggerAt)
+
+    // 2. Check optional pre-alert window
+    const preMin = Number(alarm.remindBeforeMinutes || 0)
+    if (preMin > 0) {
+      const preAt = nextTriggerAt - preMin * 60 * 1000
+      if (preAt <= now && now < nextTriggerAt - 15_000 && now - preAt <= ALARM_WINDOW_MS) {
+        const preLock = `team_chat/alarm_locks/${safeFirebaseKey(alarmId)}_pre_${safeFirebaseKey(mainOcc)}`
+        const claimedPre = await rtdb.claimLock(preLock, { claimedAt: now })
+        if (claimedPre) {
+          await ensurePushMeta()
+          pushedCount += await sendAlarmFcmPush({
+            rtdb,
+            env,
+            alarm,
+            alarmId,
+            title: `Sắp tới giờ (${preMin}p): ${String(alarm.title || 'Lịch hẹn')}`,
+            body: `Lúc ${alarm.timeOfDay || ''}${alarm.topicName ? ` · #${alarm.topicName}` : ''}${alarm.note ? ` — ${alarm.note}` : ''}`,
+            targetUidFilter: null,
+            tokensTree,
+            userSettingsTree
+          })
+        }
+      }
+    }
+
+    // 3. Check primary alarm trigger
+    if (nextTriggerAt <= now && now - nextTriggerAt <= ALARM_WINDOW_MS) {
+      const mainLock = `team_chat/alarm_locks/${safeFirebaseKey(alarmId)}_main_${safeFirebaseKey(mainOcc)}`
+      const claimedMain = await rtdb.claimLock(mainLock, { claimedAt: now })
+      if (!claimedMain) continue
+
+      await ensurePushMeta()
+      pushedCount += await sendAlarmFcmPush({
+        rtdb,
+        env,
+        alarm,
+        alarmId,
+        title: `Báo thức (${alarm.timeOfDay || ''}): ${String(alarm.title || 'Lịch hẹn')}`,
+        body: `${alarm.note || 'Đã đến giờ lịch hẹn'}${alarm.topicName ? ` · #${alarm.topicName}` : ''}`,
+        targetUidFilter: null,
+        tokensTree,
+        userSettingsTree
+      })
+
+      // Optional auto-post reminder message into linked Team Chat topic
+      if (alarm.postToChat && alarm.topicId) {
+        const chatLock = `team_chat/alarm_chat_locks/${safeFirebaseKey(alarmId)}_${safeFirebaseKey(mainOcc)}`
+        const chatClaimed = await rtdb.claimLock(chatLock, { postedAt: now })
+        if (chatClaimed) {
+          const msgId = `alm_msg_${now}_${Math.random().toString(36).slice(2, 6)}`
+          const msgText = `Đến giờ lịch hẹn (${alarm.timeOfDay || ''}): **${alarm.title || 'Lịch hẹn'}**${alarm.note ? `\n${alarm.note}` : ''}`
+          await Promise.all([
+            rtdb
+              .set(`team_chat/messages/${alarm.topicId}/${msgId}`, {
+                id: msgId,
+                topicId: alarm.topicId,
+                senderUid: alarm.createdByUid || 'system',
+                senderName: alarm.createdByName || 'Lịch hẹn báo thức',
+                senderEmail: '',
+                senderAvatar: alarm.createdByAvatar || '',
+                isAgent: false,
+                type: 'text',
+                text: msgText,
+                attachments: [],
+                createdAt: now
+              })
+              .catch(() => {}),
+            rtdb
+              .patch(`team_chat/topics/${alarm.topicId}`, {
+                lastMessageText: `Báo thức ${alarm.timeOfDay || ''}: ${alarm.title || 'Lịch hẹn'}`.slice(0, 180),
+                lastMessageSender: alarm.createdByName || 'Lịch hẹn',
+                lastMessageType: 'text',
+                lastMessageAt: now
+              })
+              .catch(() => {})
+          ])
+        }
+      }
+
+      // Advance repeating alarm or disable one-time alarm (Wait 2 min grace if client still ringing? Advancing immediately ensures nextTriggerAt moves forward cleanly while client catches lastOccurrenceKey / active ring!)
+      const nextSlot = computeNextAlarmTriggerVn(alarm, Math.max(now, nextTriggerAt + 60_000))
+      const patch =
+        alarm.repeat === 'once'
+          ? {
+              lastTriggeredAt: now,
+              lastOccurrenceKey: mainOcc,
+              updatedAt: now
+            }
+          : {
+              lastTriggeredAt: now,
+              lastOccurrenceKey: mainOcc,
+              nextTriggerAt: nextSlot,
+              updatedAt: now
+            }
+      await rtdb.patch(`team_chat/alarms/${alarmId}`, patch).catch(() => {})
+
+      // Keep linked alarm card message synced & bumped to latest when alarm fires on cron
+      if (alarm.topicId && alarm.cardMsgId) {
+        const cardActivity = `Đã đến giờ báo thức ${alarm.timeOfDay || ''} — ${alarm.title || 'Lịch hẹn'}`.slice(0, 180)
+        const cardPatch = {
+          updatedAt: now,
+          'alarm/updatedAt': now,
+          'alarm/lastActivityText': cardActivity,
+          'alarm/lastActivityBy': 'Hệ thống'
+        }
+        if (alarm.repeat !== 'once') {
+          cardPatch['alarm/nextTriggerAt'] = nextSlot
+        }
+        await Promise.all([
+          rtdb.patch(`team_chat/messages/${alarm.topicId}/${alarm.cardMsgId}`, cardPatch).catch(() => {}),
+          rtdb
+            .patch(`team_chat/topics/${alarm.topicId}`, {
+              lastMessageText: cardActivity,
+              lastMessageSender: alarm.createdByName || 'Lịch hẹn',
+              lastMessageType: 'alarm',
+              lastMessageAt: now,
+              latestInteractive: {
+                msgId: String(alarm.cardMsgId),
+                kind: 'alarm',
+                title: String(alarm.title || 'Lịch hẹn báo thức'),
+                updatedAt: now,
+                lastActivityText: cardActivity,
+                lastActivityBy: 'Hệ thống'
+              }
+            })
+            .catch(() => {})
+        ])
+      }
+    }
+  }
+
+  return pushedCount
+}
+
+const runTeamChatScheduledMsgCron = async (rtdb, env) => {
+  const schedTree = await rtdb.get('team_chat/scheduled_messages').catch(() => null)
+  if (!schedTree || typeof schedTree !== 'object') return 0
+
+  const now = Date.now()
+  const MAX_STALE_MS = 24 * 60 * 60 * 1000
+  let sentCount = 0
+
+  for (const [schedId, item] of Object.entries(schedTree)) {
+    if (!item || typeof item !== 'object') continue
+    if (item.status !== 'pending') continue
+    const scheduledAt = Number(item.scheduledAt || 0)
+    if (!scheduledAt || scheduledAt > now || now - scheduledAt > MAX_STALE_MS) continue
+    if (!item.topicId) continue
+
+    const lockPath = `team_chat/scheduled_locks/${safeFirebaseKey(schedId)}`
+    const claimed = await rtdb.claimLock(lockPath, { claimedAt: now, source: 'worker' })
+    if (!claimed) continue
+
+    const msgId = `sched_msg_${now}_${Math.random().toString(36).slice(2, 6)}`
+    const attachments = Array.isArray(item.attachments) ? item.attachments : []
+    const text = String(item.text || '').trim()
+    const inferredType = attachments.some((a) => a && a.kind === 'image')
+      ? 'image'
+      : attachments.length > 0
+        ? 'file'
+        : 'text'
+    const mentions =
+      item.mentions && typeof item.mentions === 'object' && Object.keys(item.mentions).length > 0
+        ? item.mentions
+        : null
+
+    const msgObj = {
+      id: msgId,
+      topicId: String(item.topicId),
+      senderUid: String(item.createdByUid || ''),
+      senderName: String(item.createdByName || 'Thành viên'),
+      senderEmail: String(item.createdByEmail || ''),
+      senderAvatar: String(item.createdByAvatar || ''),
+      isAgent: Boolean(item.isAgent),
+      agentLabel: item.isAgent ? 'Agent AI' : '',
+      type: inferredType,
+      text,
+      attachments,
+      ...(mentions ? { mentions } : {}),
+      ...(item.requireAck ? { requireAck: true } : {}),
+      scheduledId: schedId,
+      createdAt: now
+    }
+
+    const snippet =
+      text ||
+      (inferredType === 'image'
+        ? `Đã gửi ${attachments.length} hình ảnh`
+        : attachments[0]?.name || 'Tin nhắn hẹn giờ')
+
+    await Promise.all([
+      rtdb.set(`team_chat/messages/${item.topicId}/${msgId}`, msgObj),
+      rtdb.patch(`team_chat/topics/${item.topicId}`, {
+        lastMessageText: (item.requireAck ? `[Cần xác nhận] ${snippet}` : snippet).slice(0, 180),
+        lastMessageSender: msgObj.senderName,
+        lastMessageSenderUid: msgObj.senderUid,
+        lastMessageIsAgent: msgObj.isAgent,
+        lastMessageType: inferredType,
+        lastMessageMentions: mentions,
+        lastMessageAt: now
+      }),
+      rtdb.patch(`team_chat/scheduled_messages/${schedId}`, {
+        status: 'sent',
+        sentAt: now,
+        sentMessageId: msgId,
+        errorMessage: null,
+        updatedAt: now
+      })
+    ]).catch(() => {})
+
+    try {
+      const [tokensTree, userSettingsTree] = await Promise.all([
+        rtdb.get('team_chat/fcm_tokens').catch(() => null),
+        rtdb.get('team_chat/user_settings').catch(() => null)
+      ])
+      if (tokensTree && typeof tokensTree === 'object') {
+        await sendAlarmFcmPush({
+          rtdb,
+          env,
+          alarm: {
+            topicId: item.topicId,
+            topicName: item.topicName || 'Nhóm',
+            scope: 'topic',
+            createdByUid: item.createdByUid || ''
+          },
+          alarmId: '',
+          title: `${msgObj.senderName}${item.topicName ? ` · #${item.topicName}` : ''}`,
+          body: snippet.slice(0, 140),
+          targetUidFilter: null,
+          tokensTree,
+          userSettingsTree
+        }).catch(() => {})
+      }
+    } catch {}
+
+    sentCount++
+  }
+
+  return sentCount
+}
+
 const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
   const rtdb = createRtdbClient(env)
   const vnNow = getVietnamDateParts(new Date())
+
+  // Always check Team Chat scheduled alarms & scheduled messages 24/7 regardless of Zalo Bot enabled state
+  const [teamChatAlarmsPushed, teamChatScheduledSent] = await Promise.all([
+    runTeamChatAlarmCron(rtdb, env).catch(() => 0),
+    runTeamChatScheduledMsgCron(rtdb, env).catch(() => 0)
+  ])
+
   const { config, storage, rawExists, needsMigration } = await loadResolvedBotConfig(rtdb, env)
 
   await rtdb
@@ -774,6 +1210,8 @@ const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
       vnTime: vnNow.timeStr,
       cron: cronExpr,
       status: config.enabled ? 'active' : 'paused',
+      teamChatAlarmsPushed,
+      teamChatScheduledSent,
       source: 'cloudflare_worker'
     })
     .catch(() => {})
@@ -787,6 +1225,7 @@ const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
       ok: true,
       paused: true,
       vnTime: `${vnNow.dateStr} ${vnNow.timeStr}`,
+      teamChatAlarmsPushed,
       schedulesSent: 0,
       commandsReplied: 0
     }

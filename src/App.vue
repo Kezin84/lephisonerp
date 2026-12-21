@@ -656,9 +656,10 @@
       </button>
     </div>
 
-    <!-- Global Team Chat In-App Notification Banner & WebRTC Call Overlay -->
+    <!-- Global Team Chat In-App Notification Banner, WebRTC Call & Alarm Overlays -->
     <TeamChatNotificationBanner />
     <TeamChatCallOverlay />
+    <TeamChatAlarmOverlay />
   </div>
 </template>
 
@@ -696,8 +697,17 @@ import {
   stopCallGlobalWatcher,
   useTeamChatCall
 } from './services/teamChatCallService'
+import {
+  startAlarmGlobalWatcher,
+  stopAlarmGlobalWatcher
+} from './services/teamChatAlarmService'
+import {
+  startScheduledMessagesWatcher,
+  stopScheduledMessagesWatcher
+} from './services/teamChatScheduleService'
 import TeamChatNotificationBanner from './components/TeamChatNotificationBanner.vue'
 import TeamChatCallOverlay from './components/TeamChatCallOverlay.vue'
+import TeamChatAlarmOverlay from './components/TeamChatAlarmOverlay.vue'
 
 const firebaseConfig = {
   apiKey: "AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8",
@@ -853,6 +863,8 @@ const handleLogout = async () => {
   stopZaloInboxUnreadListener()
   stopTeamChatGlobalWatchers()
   stopCallGlobalWatcher()
+  stopAlarmGlobalWatcher()
+  stopScheduledMessagesWatcher()
   stopNotifSettingsSync()
   await logoutFirebase()
   isMobileDrawerOpen.value = false
@@ -928,7 +940,7 @@ const isBaoGiaFirebaseRoute = computed(() => route.path === '/baogiafirebase' ||
 const hasGlobalOpenModal = ref(false)
 
 const GLOBAL_MODAL_SELECTORS =
-  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet, .tc-modal-overlay, .tc-lightbox, .tcx-overlay, .tcx-ctx-backdrop'
+  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet, .tc-modal-overlay, .tc-lightbox, .tcx-overlay, .tcx-ctx-backdrop, .tca-overlay, .tca-ring-backdrop, .tcf-overlay, .tcs-overlay, .tcsr-overlay, .tcq-overlay, .tcsel-backdrop'
 
 const EXCLUDED_SCROLL_SELECTORS =
   `${GLOBAL_MODAL_SELECTORS}, .quote-col-setting-dropdown, .mobile-drawer, .sidebar`
@@ -1356,6 +1368,8 @@ const syncAuthenticatedBackgroundServices = () => {
     startNotifSettingsSync()
     startTeamChatGlobalWatchers()
     startCallGlobalWatcher()
+    startAlarmGlobalWatcher()
+    startScheduledMessagesWatcher()
   } else if (hasAuthSession()) {
     syncSystemConfigWithCloud()
     fetchIncompleteTasks()
@@ -1365,6 +1379,8 @@ const syncAuthenticatedBackgroundServices = () => {
   } else {
     stopTeamChatGlobalWatchers()
     stopCallGlobalWatcher()
+    stopAlarmGlobalWatcher()
+    stopScheduledMessagesWatcher()
     stopNotifSettingsSync()
   }
 }
@@ -1425,6 +1441,8 @@ onUnmounted(() => {
   stopZaloInboxUnreadListener()
   stopTeamChatGlobalWatchers()
   stopCallGlobalWatcher()
+  stopAlarmGlobalWatcher()
+  stopScheduledMessagesWatcher()
   stopNotifSettingsSync()
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)

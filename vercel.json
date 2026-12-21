@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/zalo-bot-api/(.*)", "destination": "https://bot-api.zaloplatforms.com/$1" },
+    { "source": "/api/team-chat/(.*)", "destination": "https://sonai.tech/api/team-chat/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

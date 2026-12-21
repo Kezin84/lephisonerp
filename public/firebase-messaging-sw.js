@@ -85,16 +85,27 @@ messaging.onBackgroundMessage((payload) => {
   const body = data.body || 'Bạn có tin nhắn mới';
   const topicId = data.topicId || '';
   const callId = data.callId || '';
+  const alarmId = data.alarmId || '';
   const isCall = Boolean(callId);
+  const isAlarm = Boolean(alarmId);
   const tag =
-    data.tag || (isCall ? `call-${callId}` : topicId ? `topic-${topicId}` : 'sonai-team-chat');
+    data.tag ||
+    (isAlarm
+      ? `alarm-${alarmId}`
+      : isCall
+        ? `call-${callId}`
+        : topicId
+          ? `topic-${topicId}`
+          : 'sonai-team-chat');
   const targetUrl =
     data.url ||
-    (isCall
-      ? `/team-chat?topic=${encodeURIComponent(topicId)}&call=${encodeURIComponent(callId)}`
-      : topicId
-        ? `/team-chat?topic=${encodeURIComponent(topicId)}`
-        : '/team-chat');
+    (isAlarm
+      ? `/team-chat?topic=${encodeURIComponent(topicId)}&alarm=${encodeURIComponent(alarmId)}`
+      : isCall
+        ? `/team-chat?topic=${encodeURIComponent(topicId)}&call=${encodeURIComponent(callId)}`
+        : topicId
+          ? `/team-chat?topic=${encodeURIComponent(topicId)}`
+          : '/team-chat');
 
   const iconUrl =
     data.icon && /^https?:\/\/|^\//i.test(data.icon) ? data.icon : '/android-chrome-192x192.png';
@@ -105,11 +116,16 @@ messaging.onBackgroundMessage((payload) => {
     badge: '/android-chrome-192x192.png',
     tag,
     renotify: true,
-    requireInteraction: isCall,
-    vibrate: isCall ? [260, 120, 260, 120, 260] : [120, 60, 120],
+    requireInteraction: isCall || isAlarm,
+    vibrate: isAlarm
+      ? [360, 140, 360, 140, 500]
+      : isCall
+        ? [260, 120, 260, 120, 260]
+        : [120, 60, 120],
     data: {
       topicId,
       callId,
+      alarmId,
       url: targetUrl
     }
   });
@@ -120,19 +136,22 @@ self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {};
   const topicId = data.topicId || data.FCM_MSG?.data?.topicId || '';
   const callId = data.callId || data.FCM_MSG?.data?.callId || '';
+  const alarmId = data.alarmId || data.FCM_MSG?.data?.alarmId || '';
   const targetUrl =
     data.url ||
-    (callId
-      ? `/team-chat?topic=${encodeURIComponent(topicId)}&call=${encodeURIComponent(callId)}`
-      : topicId
-        ? `/team-chat?topic=${encodeURIComponent(topicId)}`
-        : '/team-chat');
+    (alarmId
+      ? `/team-chat?topic=${encodeURIComponent(topicId)}&alarm=${encodeURIComponent(alarmId)}`
+      : callId
+        ? `/team-chat?topic=${encodeURIComponent(topicId)}&call=${encodeURIComponent(callId)}`
+        : topicId
+          ? `/team-chat?topic=${encodeURIComponent(topicId)}`
+          : '/team-chat');
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
         if ('focus' in client) {
-          client.postMessage({ type: 'OPEN_TEAM_CHAT', topicId, callId, url: targetUrl });
+          client.postMessage({ type: 'OPEN_TEAM_CHAT', topicId, callId, alarmId, url: targetUrl });
           if ('navigate' in client && !client.url.includes('/team-chat')) {
             return client.navigate(targetUrl).then((nav) => nav?.focus() || client.focus());
           }

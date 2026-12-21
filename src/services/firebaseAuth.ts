@@ -28,6 +28,9 @@ export interface AuthUserProfile {
   uid: string
   email: string
   displayName: string
+  nickname?: string
+  roleTitle?: string
+  roleColor?: string
   photoURL: string
   providerId: string
   isGoogle: boolean
@@ -175,9 +178,15 @@ export async function syncUserPresence(profile: AuthUserProfile | null, online: 
         const savedColor = String(saved.color || '').trim()
         const savedNameColor = String(saved.nameColor || '').trim()
         const savedName = String(saved.displayName || '').trim()
+        const savedNickname = String(saved.nickname || '').trim()
+        const savedRoleTitle = String(saved.roleTitle || '').trim()
+        const savedRoleColor = String(saved.roleColor || '').trim()
         if (savedPhoto && !profile.photoURL) profile.photoURL = savedPhoto
         if (savedColor) profile.avatarColor = savedColor
         if (savedNameColor) profile.nameColor = savedNameColor
+        if (savedNickname) profile.nickname = savedNickname
+        if (savedRoleTitle) profile.roleTitle = savedRoleTitle
+        if (savedRoleColor) profile.roleColor = savedRoleColor
         if (savedName && profile.displayName === profile.email.split('@')[0]) {
           profile.displayName = savedName
         }
@@ -448,6 +457,9 @@ export async function updateFirebaseAccountPassword(
 
 export async function updateCurrentUserProfile(patch: {
   displayName?: string
+  nickname?: string
+  roleTitle?: string
+  roleColor?: string
   photoURL?: string | null
   avatarColor?: string
   nameColor?: string
@@ -472,6 +484,18 @@ export async function updateCurrentUserProfile(patch: {
     patch.nameColor ||
     state.user?.nameColor ||
     nextColor
+  const nextNickname =
+    patch.nickname !== undefined
+      ? patch.nickname.trim().slice(0, 40)
+      : state.user?.nickname || ''
+  const nextRoleTitle =
+    patch.roleTitle !== undefined
+      ? patch.roleTitle.trim().slice(0, 32)
+      : state.user?.roleTitle || ''
+  const nextRoleColor =
+    patch.roleColor !== undefined
+      ? (patch.roleColor || '').trim() || '#8b5cf6'
+      : state.user?.roleColor || '#8b5cf6'
 
   await updateProfile(cur, {
     displayName: nextName,
@@ -484,9 +508,26 @@ export async function updateCurrentUserProfile(patch: {
     mapped.photoURL = nextPhoto
     mapped.avatarColor = nextColor
     mapped.nameColor = nextNameColor
+    mapped.nickname = nextNickname
+    mapped.roleTitle = nextRoleTitle
+    mapped.roleColor = nextRoleColor
     state.user = mapped
     syncLegacyAuthStorage(mapped)
     await syncUserPresence(mapped, true)
+
+    // Persist explicit role/nickname edits separately so periodic presence heartbeats never overwrite admin role assignments
+    if (
+      patch.nickname !== undefined ||
+      patch.roleTitle !== undefined ||
+      patch.roleColor !== undefined
+    ) {
+      const db = getDatabase(getSharedFirebaseApp())
+      const rolePatch: Record<string, unknown> = {}
+      if (patch.nickname !== undefined) rolePatch.nickname = nextNickname
+      if (patch.roleTitle !== undefined) rolePatch.roleTitle = nextRoleTitle
+      if (patch.roleColor !== undefined) rolePatch.roleColor = nextRoleColor
+      await update(dbRef(db, `team_chat/users/${cur.uid}`), rolePatch).catch(() => {})
+    }
     return mapped
   }
   return null

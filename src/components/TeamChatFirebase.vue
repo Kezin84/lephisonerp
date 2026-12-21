@@ -3,9 +3,10 @@
     class="tc-shell"
     :class="{
       'tc-mobile-chat-open': mobileShowChat,
-      'theme-light-blue': uiTheme === 'light'
+      'theme-light-blue': uiTheme === 'light',
+      'is-vault-open': vaultOpen && Boolean(activeTopic) && !isActiveTopicLocked
     }"
-    @click="activePopover = ''; headerMenuOpen = false"
+    @click="activePopover = ''; headerMenuOpen = false; quickReactMsgId = null; reactionDetailMsgId = null"
   >
     <!-- CỘT TRÁI: DANH SÁCH CUỘC TRÒ CHUYỆN TỐI GIẢN (KÉO THẢ + CHUỘT PHẢI/NHẤN GIỮ + LAZY LOAD) -->
     <aside class="tc-sidebar" :class="{ 'tc-mobile-hidden': mobileShowChat }">
@@ -39,6 +40,18 @@
             </button>
             <button
               type="button"
+              class="tc-ghost-btn tc-alarm-head-btn"
+              :class="{ 'has-active-alarm': alarmsApi.enabledAlarmsCount.value > 0 }"
+              title="Lịch hẹn & Báo thức"
+              @click="openAlarmManagerModal('all')"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg>
+              <span v-if="alarmsApi.enabledAlarmsCount.value > 0" class="tc-alarm-mini-badge">
+                {{ alarmsApi.enabledAlarmsCount.value > 9 ? '9+' : alarmsApi.enabledAlarmsCount.value }}
+              </span>
+            </button>
+            <button
+              type="button"
               class="tc-ghost-btn"
               title="Cài đặt thông báo & Ngụy trang"
               @click="openNotifModal"
@@ -48,8 +61,8 @@
             <button
               type="button"
               class="tc-ghost-btn"
-              title="Thành viên, trạng thái hoạt động & Chat 1-1"
-              @click="dmModalOpen = true"
+              title="Thành viên, Role / Biệt danh & Chat 1-1"
+              @click="openMembersRoleModal()"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
             </button>
@@ -78,6 +91,12 @@
           <button type="button" class="tc-filter-pill" :class="{ active: topicFilter === 'unread' }" @click="topicFilter = 'unread'">
             Chưa đọc
             <span v-if="chatState.unreadTopicsCount.value > 0" class="tc-pill-count">{{ chatState.unreadTopicsCount.value }}</span>
+          </button>
+          <button type="button" class="tc-filter-pill is-mention-pill" :class="{ active: topicFilter === 'mentions' }" @click="topicFilter = 'mentions'">
+            Nhắc tôi
+            <span v-if="chatState.totalUnreadMentionsCount.value > 0" class="tc-pill-count is-mention-cnt">
+              {{ chatState.totalUnreadMentionsCount.value }}
+            </span>
           </button>
           <button type="button" class="tc-filter-pill" :class="{ active: topicFilter === 'dm' }" @click="topicFilter = 'dm'">Cá nhân</button>
           <button type="button" class="tc-filter-pill" :class="{ active: topicFilter === 'group' }" @click="topicFilter = 'group'">Nhóm</button>
@@ -133,8 +152,9 @@
               {{ getUserActivity(getDmPeer(topic)).shortBadge }}
             </span>
           </div>
-          <div v-else class="tc-topic-avatar" :style="getTopicAvatarStyle(topic.color)">
-            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(topic.emoji)"></svg>
+          <div v-else class="tc-topic-avatar" :class="{ 'has-img': Boolean(topic.avatarUrl) }" :style="topic.avatarUrl ? undefined : getTopicAvatarStyle(topic.color)">
+            <img v-if="topic.avatarUrl" :src="topic.avatarUrl" class="tc-topic-ava-img" alt="" />
+            <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(topic.emoji)"></svg>
           </div>
 
           <div class="tc-topic-main">
@@ -143,6 +163,12 @@
                 <svg v-if="topic.pinned" class="tc-inline-ico is-pin" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
                 <svg v-if="topic.isLocked" class="tc-inline-ico is-lock" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                 <span class="tc-topic-name-text">{{ resolveTopicTitle(topic) }}</span>
+                <span
+                  v-if="topic.kind === 'dm' && getDmPeerIdentity(topic)?.roleTitle"
+                  class="tc-role-inline-sub"
+                >
+                  · {{ getDmPeerIdentity(topic)?.roleTitle }}
+                </span>
                 <svg v-if="isTopicMuted(topic.id)" class="tc-inline-ico is-muted" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"></path><path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path><path d="M18 8a6 6 0 0 0-9.33-5"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
               </span>
               <div class="tc-topic-top-right">
@@ -172,11 +198,27 @@
                   {{ topic.lastMessageText || 'Chưa có tin nhắn' }}
                 </template>
               </span>
-              <span v-if="chatState.getTopicUnreadCount(topic) > 0" class="tc-unread-badge">
-                {{ chatState.getTopicUnreadCount(topic) > 99 ? '99+' : chatState.getTopicUnreadCount(topic) }}
-              </span>
+              <div class="tc-topic-badges-right">
+                <span
+                  v-if="chatState.getTopicUnreadMentionsCount(topic.id) > 0"
+                  class="tc-mention-badge"
+                  title="Có tin nhắn nhắc đến bạn"
+                >
+                  @{{ chatState.getTopicUnreadMentionsCount(topic.id) > 9 ? '9+' : chatState.getTopicUnreadMentionsCount(topic.id) }}
+                </span>
+                <span v-if="chatState.getTopicUnreadCount(topic) > 0" class="tc-unread-badge">
+                  {{ chatState.getTopicUnreadCount(topic) > 99 ? '99+' : chatState.getTopicUnreadCount(topic) }}
+                </span>
+              </div>
             </div>
           </div>
+        </div>
+
+        <div v-if="topicFilter === 'mentions' && filteredTopics.length === 0" class="tc-empty-topics">
+          <div>Không có phòng nào đang có @nhắc chưa đọc.</div>
+          <button type="button" class="tc-older-btn" style="margin-top: 8px" @click="openSearchModal('mention')">
+            Xem toàn bộ lịch sử @Nhắc đến tôi
+          </button>
         </div>
 
         <div v-if="hasMoreTopics" class="tc-load-more-topics">
@@ -192,17 +234,26 @@
 
       <!-- Footer Hồ sơ cá nhân gọn gàng -->
       <div class="tc-side-foot">
-        <button type="button" class="tc-me-profile-btn" title="Đổi ảnh đại diện, tên hiển thị & màu tên" @click="openProfileModal">
+        <button type="button" class="tc-me-profile-btn" title="Đổi ảnh đại diện, tên, Role & biệt danh" @click="openProfileModal">
           <span class="tc-me-ava-wrap">
             <img v-if="currentUserAvatar" :src="currentUserAvatar" class="tc-me-avatar-img" alt="" />
             <span v-else class="tc-me-avatar-fb" :style="{ background: getAvatarGradient(currentUserColor) }">
-              {{ getInitials(auth.user.value?.displayName || 'U') }}
+              {{ getInitials(currentUserDisplayLabel) }}
             </span>
             <span class="tc-me-online-ring"></span>
           </span>
           <div class="tc-me-meta">
-            <div class="tc-me-name" :style="{ color: getSafeDisplayColor(currentUserNameColor) }">
-              {{ auth.user.value?.displayName || 'Thành viên' }}
+            <div class="tc-me-name-row">
+              <span class="tc-me-name" :style="{ color: getSafeDisplayColor(currentUserNameColor) }">
+                {{ currentUserDisplayLabel }}
+              </span>
+              <span
+                v-if="currentUserRoleTitle"
+                class="tc-role-badge is-xs"
+                :style="getRoleBadgeStyle(currentUserRoleColor)"
+              >
+                {{ currentUserRoleTitle }}
+              </span>
             </div>
             <div class="tc-me-email">
               Đang hoạt động · {{ onlineUsersCount }}/{{ chatState.users.value.length || 1 }} online
@@ -252,8 +303,8 @@
             <button
               type="button"
               class="tc-chat-head-trigger"
-              :title="activeTopic.kind === 'group' ? 'Xem danh sách thành viên & trạng thái hoạt động' : 'Cài đặt cuộc trò chuyện'"
-              @click="activeTopic.kind === 'group' ? (dmModalOpen = true) : openEditTopicModal()"
+              :title="activeTopic.kind === 'group' ? 'Xem danh sách thành viên, Role & biệt danh' : 'Cài đặt cuộc trò chuyện'"
+              @click="activeTopic.kind === 'group' ? openMembersRoleModal() : openEditTopicModal()"
             >
               <div v-if="activeTopic.kind === 'dm'" class="tc-conv-ava-wrap is-lg">
                 <img v-if="getDmPeer(activeTopic)?.photoURL" :src="getDmPeer(activeTopic)!.photoURL" class="tc-conv-ava-img" alt="" />
@@ -262,13 +313,21 @@
                 </div>
                 <span v-if="activeDmActivity.isOnline" class="tc-conv-online-dot is-online"></span>
               </div>
-              <div v-else class="tc-topic-avatar is-lg" :style="getTopicAvatarStyle(activeTopic.color)">
-                <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(activeTopic.emoji)"></svg>
+              <div v-else class="tc-topic-avatar is-lg" :class="{ 'has-img': Boolean(activeTopic.avatarUrl) }" :style="activeTopic.avatarUrl ? undefined : getTopicAvatarStyle(activeTopic.color)">
+                <img v-if="activeTopic.avatarUrl" :src="activeTopic.avatarUrl" class="tc-topic-ava-img" alt="" />
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(activeTopic.emoji)"></svg>
               </div>
 
               <div class="tc-chat-head-info">
                 <div class="tc-chat-head-name-row">
                   <h2 class="tc-chat-head-name">{{ resolveTopicTitle(activeTopic) }}</h2>
+                  <span
+                    v-if="activeTopic.kind === 'dm' && getDmPeerIdentity(activeTopic)?.roleTitle"
+                    class="tc-role-badge"
+                    :style="getRoleBadgeStyle(getDmPeerIdentity(activeTopic)?.roleColor)"
+                  >
+                    {{ getDmPeerIdentity(activeTopic)?.roleTitle }}
+                  </span>
                   <svg v-if="activeTopic.isLocked" class="tc-inline-ico is-lock" title="Đang khoá mật khẩu" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                   <svg v-if="isTopicMuted(activeTopic.id)" class="tc-inline-ico is-muted" title="Đã tắt thông báo" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"></path><path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path><path d="M18 8a6 6 0 0 0-9.33-5"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
                 </div>
@@ -286,6 +345,30 @@
           </div>
 
           <div class="tc-chat-head-right" @click.stop>
+            <button
+              v-if="!isActiveTopicLocked"
+              type="button"
+              class="tc-ghost-btn"
+              title="Tìm kiếm tin nhắn (Ctrl+K)"
+              @click="openSearchModal('all')"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            </button>
+
+            <button
+              v-if="!isActiveTopicLocked"
+              type="button"
+              class="tc-ghost-btn tc-alarm-head-btn"
+              :class="{ 'has-active-alarm': activeTopicEnabledAlarmsCount > 0 }"
+              title="Lịch hẹn báo thức của cuộc trò chuyện này"
+              @click="openAlarmManagerModal('topic')"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg>
+              <span v-if="activeTopicEnabledAlarmsCount > 0" class="tc-alarm-mini-badge">
+                {{ activeTopicEnabledAlarmsCount > 9 ? '9+' : activeTopicEnabledAlarmsCount }}
+              </span>
+            </button>
+
             <button
               v-if="!isActiveTopicLocked"
               type="button"
@@ -319,6 +402,17 @@
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path></svg>
             </button>
 
+            <button
+              v-if="!isActiveTopicLocked"
+              type="button"
+              class="tc-ghost-btn tc-vault-head-btn"
+              :class="{ active: vaultOpen }"
+              :title="vaultOpen ? 'Ẩn kho Media, File & Link' : 'Mở kho Media, File & Link đã chia sẻ'"
+              @click="toggleVaultSidebar"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="15" y1="3" x2="15" y2="21"></line></svg>
+            </button>
+
             <!-- Menu ⋮ gọn gàng cho tất cả thao tác phụ -->
             <div class="tc-head-menu-wrap">
               <button
@@ -332,9 +426,48 @@
               </button>
 
               <div v-if="headerMenuOpen" class="tc-head-dropdown">
-                <button type="button" class="tc-dd-item" @click="headerMenuOpen = false; dmModalOpen = true">
+                <button type="button" class="tc-dd-item" @click="headerMenuOpen = false; openMembersRoleModal()">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                   <span>Thành viên &amp; Hoạt động</span>
+                </button>
+                <button type="button" class="tc-dd-item" @click="headerMenuOpen = false; openMembersRoleModal(true)">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
+                  <span>Set up Role &amp; Biệt danh</span>
+                </button>
+                <button
+                  v-if="!isActiveTopicLocked"
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; toggleVaultSidebar()"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                  <span>{{ vaultOpen ? 'Ẩn kho Media, File & Link' : 'Kho Media, File & Link' }}</span>
+                </button>
+                <button
+                  v-if="!isActiveTopicLocked"
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; openSearchModal('all')"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                  <span>Tìm kiếm tin nhắn (Ctrl+K)</span>
+                </button>
+                <button
+                  v-if="!isActiveTopicLocked"
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; openScheduleModal('list')"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                  <span>Tin nhắn hẹn giờ ({{ activeTopicPendingSchedules.length }})</span>
+                </button>
+                <button
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; quickTemplatesModalOpen = true"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                  <span>Mẫu tin nhanh (/...)</span>
                 </button>
                 <button type="button" class="tc-dd-item" @click="headerMenuOpen = false; handleQuickTogglePin()">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
@@ -435,6 +568,61 @@
             </div>
           </div>
 
+          <!-- Thanh lịch hẹn báo thức sắp đến của cuộc trò chuyện -->
+          <div
+            v-if="nextActiveTopicAlarm"
+            class="tc-upcoming-alarm-bar"
+            role="button"
+            tabindex="0"
+            @click="openAlarmEditById(nextActiveTopicAlarm.id)"
+            @keydown.enter.prevent="openAlarmEditById(nextActiveTopicAlarm.id)"
+          >
+            <span class="tc-upcoming-alarm-ico">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg>
+            </span>
+            <div class="tc-upcoming-alarm-body">
+              <div class="tc-upcoming-alarm-top">
+                <strong class="tc-upcoming-alarm-time">{{ nextActiveTopicAlarm.timeOfDay }}</strong>
+                <span class="tc-upcoming-alarm-title">{{ nextActiveTopicAlarm.title }}</span>
+              </div>
+              <div class="tc-upcoming-alarm-sub">
+                {{ formatAlarmRepeatSummary(nextActiveTopicAlarm) }} ·
+                {{ formatAlarmCountdown(nextActiveTopicAlarm.nextTriggerAt, alarmsApi.nowTick.value) }}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="tc-upcoming-alarm-btn"
+              @click.stop="openAlarmManagerModal('topic')"
+            >
+              Xem ({{ activeTopicEnabledAlarmsCount }})
+            </button>
+          </div>
+
+          <!-- Thanh tin nhắn hẹn giờ sắp gửi của cuộc trò chuyện -->
+          <div
+            v-if="activeTopicPendingSchedules.length > 0"
+            class="tc-upcoming-sched-bar"
+            role="button"
+            tabindex="0"
+            @click="openScheduleModal('list')"
+            @keydown.enter.prevent="openScheduleModal('list')"
+          >
+            <span class="tc-upcoming-sched-ico">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+            </span>
+            <div class="tc-upcoming-sched-body">
+              <strong>{{ activeTopicPendingSchedules.length }} tin nhắn hẹn giờ</strong>
+              <span>
+                · Kế tiếp: {{ formatScheduledCountdown(activeTopicPendingSchedules[0].scheduledAt, schedApi.nowTick.value) }}
+                — "{{ (activeTopicPendingSchedules[0].text || 'Tệp đính kèm').slice(0, 48) }}"
+              </span>
+            </div>
+            <button type="button" class="tc-upcoming-sched-btn" @click.stop="openScheduleModal('list')">
+              Quản lý
+            </button>
+          </div>
+
           <!-- Thanh cuộc gọi đang diễn ra -->
           <div
             v-if="activeTopicOngoingCall && call.currentCall.value?.id !== activeTopicOngoingCall.id"
@@ -490,7 +678,9 @@
                   'is-cluster-first': row.isFirstInCluster,
                   'is-cluster-last': row.isLastInCluster,
                   'is-cluster-mid': !row.isFirstInCluster && !row.isLastInCluster,
-                  'is-highlighted': highlightedMsgId === row.msg.id
+                  'is-highlighted': highlightedMsgId === row.msg.id,
+                  'is-react-open': quickReactMsgId === row.msg.id || reactionDetailMsgId === row.msg.id,
+                  'has-reactions': !row.msg.deleted && getReactionTotalCount(row.msg) > 0
                 }"
               >
                 <!-- Call log -->
@@ -509,6 +699,18 @@
 
                 <!-- Tin nhắn -->
                 <template v-else>
+                  <!-- Checkbox chọn nhiều tin nhắn (để Chuyển tiếp hàng loạt) -->
+                  <button
+                    v-if="selectionMode && !row.msg.deleted"
+                    type="button"
+                    class="tc-select-check-btn"
+                    :class="{ checked: selectedMsgIds.includes(row.msg.id) }"
+                    :title="selectedMsgIds.includes(row.msg.id) ? 'Bỏ chọn tin này' : 'Chọn tin này'"
+                    @click.stop="toggleSelectMessage(row.msg.id)"
+                  >
+                    <svg v-if="selectedMsgIds.includes(row.msg.id)" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+
                   <!-- Avatar tròn bên trái -->
                   <div v-if="!row.isMine" class="tc-msg-ava-col">
                     <template v-if="row.isLastInCluster">
@@ -527,9 +729,13 @@
                   </div>
 
                   <div class="tc-msg-content-col">
-                    <!-- Tên người gửi với MÀU TÊN TUỲ Ý -->
+                    <!-- Tên người gửi + Role / Biệt danh với MÀU TUỲ Ý -->
                     <div
-                      v-if="!row.isMine && row.isFirstInCluster && (activeTopic.kind === 'group' || row.msg.isAgent)"
+                      v-if="
+                        !row.isMine &&
+                        row.isFirstInCluster &&
+                        (activeTopic.kind === 'group' || row.msg.isAgent || Boolean(resolveSenderRole(row.msg)))
+                      "
                       class="tc-cluster-sender"
                     >
                       <span v-if="row.msg.isAgent" class="tc-agent-pill-sm">
@@ -542,32 +748,173 @@
                       >
                         {{ row.msg.isAgent ? `qua ${resolveSenderName(row.msg)}` : resolveSenderName(row.msg) }}
                       </span>
+                      <span
+                        v-if="!row.msg.isAgent && resolveSenderRole(row.msg)"
+                        class="tc-role-badge"
+                        :style="getRoleBadgeStyle(resolveSenderRole(row.msg)?.color)"
+                      >
+                        {{ resolveSenderRole(row.msg)?.title }}
+                      </span>
                     </div>
 
                     <!-- Bong bóng + Bắt sự kiện Chuột phải / Nhấn giữ -->
                     <div class="tc-bubble-and-actions">
-                      <!-- STICKER KHÔNG VIỀN CHUẨN APP -->
+                      <!-- STICKER KHÔNG VIỀN CHUẨN ZALO / TELEGRAM / WHATSAPP -->
                       <div
                         v-if="row.msg.type === 'sticker' && row.msg.sticker && !row.msg.deleted"
                         class="tc-sticker-msg"
+                        :class="{ 'is-in': !row.isMine, 'is-out': row.isMine }"
+                        @click.stop="openStickerPreview(row.msg.sticker)"
                         @contextmenu.prevent="openMsgContextMenu($event, row.msg)"
                         @touchstart.passive="startLongPress($event, (x, y) => openMsgContextMenuAt(x, y, row.msg))"
                         @touchmove.passive="cancelLongPress"
                         @touchend="cancelLongPress"
                       >
-                        <img v-if="row.msg.sticker.url" :src="row.msg.sticker.url" :alt="row.msg.sticker.label" class="tc-sticker-custom-img" />
-                        <div v-else class="tc-sticker-art" :style="{ background: row.msg.sticker.bg }">
+                        <div class="tc-sticker-stage">
                           <img
-                            :src="emojiToAppleUrl(row.msg.sticker.emoji)"
-                            :alt="row.msg.sticker.emoji"
-                            class="tc-sticker-apple-img"
-                            @error="onAppleImgError($event, row.msg.sticker!.emoji)"
+                            v-if="row.msg.sticker.url"
+                            :src="row.msg.sticker.url"
+                            :alt="row.msg.sticker.label"
+                            class="tc-sticker-media-img"
+                            :class="{ 'is-animated': row.msg.sticker.animated }"
+                            loading="lazy"
+                            @error="onStickerImgError($event, row.msg.sticker?.emoji)"
                           />
-                          <span class="tc-sticker-cap" :style="{ color: row.msg.sticker.accent }">
-                            {{ row.msg.sticker.caption }}
-                          </span>
+                          <div v-else class="tc-sticker-art" :style="{ background: row.msg.sticker.bg }">
+                            <img
+                              :src="emojiToAppleUrl(row.msg.sticker.emoji)"
+                              :alt="row.msg.sticker.emoji"
+                              class="tc-sticker-apple-img"
+                              @error="onAppleImgError($event, row.msg.sticker!.emoji)"
+                            />
+                            <span class="tc-sticker-cap" :style="{ color: row.msg.sticker.accent }">
+                              {{ row.msg.sticker.caption }}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            class="tc-sticker-quick-fav"
+                            :class="{ 'is-fav': stickersApi.isStickerFavorite(row.msg.sticker) }"
+                            :title="stickersApi.isStickerFavorite(row.msg.sticker) ? 'Đã lưu trong Yêu thích (bấm để bỏ)' : 'Lưu vào Nhãn dán yêu thích'"
+                            @click.stop="handleToggleFavoriteSticker(row.msg.sticker)"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" :fill="stickersApi.isStickerFavorite(row.msg.sticker) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                          </button>
+
+                          <!-- Cụm React góc dưới phải chuẩn Zalo (chưa chọn / đã chọn + tổng số / thanh 6 icon + nút X hủy chọn) -->
+                          <div
+                            class="tc-zalo-react-anchor"
+                            :class="{
+                              'is-open': quickReactMsgId === row.msg.id,
+                              'is-detail-open': reactionDetailMsgId === row.msg.id,
+                              'is-out-side': row.isMine,
+                              'is-in-side': !row.isMine
+                            }"
+                            @mouseenter="adjustZaloTrayPosition"
+                            @pointerdown="adjustZaloTrayPosition"
+                            @click.stop
+                          >
+                            <div class="tc-zalo-react-tray" :class="{ 'is-open': quickReactMsgId === row.msg.id }">
+                              <button
+                                v-for="em in ZALO_QUICK_REACTIONS"
+                                :key="em"
+                                type="button"
+                                class="tc-zalo-react-opt"
+                                :class="{ 'is-mine': getMyReactionEmoji(row.msg) === em }"
+                                @click.stop="handleSelectZaloReaction(row.msg, em)"
+                              >
+                                <img :src="emojiToAppleUrl(em)" :alt="em" class="tc-apple-22" @error="onAppleImgError($event, em)" />
+                              </button>
+                              <button
+                                v-if="getMyReactionEmoji(row.msg)"
+                                type="button"
+                                class="tc-zalo-react-clear"
+                                title="Hủy biểu cảm"
+                                @click.stop="handleClearZaloReaction(row.msg)"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                              </button>
+                            </div>
+
+                            <div v-if="reactionDetailMsgId === row.msg.id" class="tc-zalo-detail-pop" @click.stop>
+                              <div v-for="r in getReactionEntries(row.msg)" :key="r.emoji" class="tc-zalo-detail-row">
+                                <img :src="emojiToAppleUrl(r.emoji)" :alt="r.emoji" class="tc-apple-16" @error="onAppleImgError($event, r.emoji)" />
+                                <span class="tc-zalo-detail-names">{{ r.names.join(', ') }}</span>
+                              </div>
+                            </div>
+
+                            <div class="tc-zalo-corner-group">
+                              <button
+                                v-if="getReactionTotalCount(row.msg) > 0"
+                                type="button"
+                                class="tc-zalo-summary-pill"
+                                :title="getReactionTooltip(row.msg)"
+                                @click.stop="toggleReactionDetail(row.msg.id)"
+                              >
+                                <span class="tc-zalo-sum-icons">
+                                  <img
+                                    v-for="r in getReactionEntries(row.msg).slice(0, 3)"
+                                    :key="r.emoji"
+                                    :src="emojiToAppleUrl(r.emoji)"
+                                    :alt="r.emoji"
+                                    class="tc-apple-15"
+                                    @error="onAppleImgError($event, r.emoji)"
+                                  />
+                                </span>
+                                <span class="tc-zalo-sum-count">{{ getReactionTotalCount(row.msg) }}</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="tc-zalo-react-btn"
+                                :class="{ 'has-mine': Boolean(getMyReactionEmoji(row.msg)), 'is-open': quickReactMsgId === row.msg.id }"
+                                :title="getMyReactionEmoji(row.msg) ? 'Đổi hoặc hủy biểu cảm' : 'Thả biểu cảm'"
+                                @click.stop="handleCornerReactBtnClick(row.msg)"
+                              >
+                                <img
+                                  v-if="getMyReactionEmoji(row.msg)"
+                                  :src="emojiToAppleUrl(getMyReactionEmoji(row.msg)!)"
+                                  :alt="getMyReactionEmoji(row.msg)!"
+                                  class="tc-apple-16"
+                                  @error="onAppleImgError($event, getMyReactionEmoji(row.msg)!)"
+                                />
+                                <svg v-else xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <span class="tc-sticker-time">{{ formatFullTime(row.msg.createdAt) }}</span>
+                        <span class="tc-sticker-time">
+                          <span>{{ formatFullTime(row.msg.createdAt) }}</span>
+                          <span
+                            v-if="row.isMine"
+                            class="tc-seen-ticks"
+                            :class="`is-${row.deliveryState}`"
+                          >
+                            <svg
+                              v-if="row.deliveryState === 'sent'"
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2.6"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            ><polyline points="20 6 9 17 4 12"></polyline></svg>
+                            <svg
+                              v-else
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="13"
+                              height="13"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            ><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                          </span>
+                        </span>
                       </div>
 
                       <!-- BONG BÓNG TIN NHẮN THƯỜNG & RICH CARDS -->
@@ -580,14 +927,34 @@
                           'is-agent': row.msg.isAgent,
                           'is-deleted': row.msg.deleted,
                           'is-pinned-msg': isMsgPinned(row.msg.id),
-                          'has-rich-card': Boolean(row.msg.poll || row.msg.todo || row.msg.diagram || row.msg.location),
-                          'is-rich-surface': Boolean(row.msg.poll || row.msg.todo || row.msg.diagram || row.msg.location) && !row.msg.deleted
+                          'is-ack-msg': Boolean(row.msg.requireAck) && !row.msg.deleted,
+                          'is-selected-msg': selectionMode && selectedMsgIds.includes(row.msg.id),
+                          'is-media-only': isPureImageMessage(row.msg),
+                          'is-media-captioned': !isPureImageMessage(row.msg) && getAttachmentsByKind(row.msg, 'image').length > 0 && !row.msg.replyTo && !row.msg.forwardedFrom && !row.msg.requireAck,
+                          'has-rich-card': Boolean(row.msg.poll || row.msg.todo || row.msg.diagram || row.msg.location || row.msg.alarm),
+                          'is-rich-surface': Boolean(row.msg.poll || row.msg.todo || row.msg.diagram || row.msg.location || row.msg.alarm) && !row.msg.deleted
                         }"
+                        @click="selectionMode && !row.msg.deleted && toggleSelectMessage(row.msg.id)"
                         @contextmenu.prevent="openMsgContextMenu($event, row.msg)"
                         @touchstart.passive="startLongPress($event, (x, y) => openMsgContextMenuAt(x, y, row.msg))"
                         @touchmove.passive="cancelLongPress"
                         @touchend="cancelLongPress"
                       >
+                        <!-- Nhãn Chuyển tiếp (Forwarded) -->
+                        <div v-if="row.msg.forwardedFrom && !row.msg.deleted" class="tc-fwd-tag">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"></polyline><path d="M4 18v-2a4 4 0 0 1 4-4h12"></path></svg>
+                          <span>
+                            Chuyển tiếp từ <strong>{{ row.msg.forwardedFrom.senderName }}</strong>
+                            <template v-if="row.msg.forwardedFrom.topicName"> · {{ row.msg.forwardedFrom.topicName }}</template>
+                          </span>
+                        </div>
+
+                        <!-- Nhãn Tin yêu cầu xác nhận (Khẩn cấp) -->
+                        <div v-if="row.msg.requireAck && !row.msg.deleted" class="tc-ack-head-pill">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                          <span>Yêu cầu xác nhận đã nhận</span>
+                        </div>
+
                         <!-- Trích dẫn trả lời -->
                         <div
                           v-if="row.msg.replyTo && !row.msg.deleted"
@@ -617,6 +984,72 @@
                           </div>
 
                           <template v-else>
+                            <!-- 0. THẺ LỊCH HẸN BÁO THỨC (INTERACTIVE ALARM CARD) -->
+                            <div v-if="row.msg.alarm" class="tc-alarm-msg-card" @click.stop>
+                              <div class="tc-alarm-msg-head">
+                                <span class="tc-alarm-msg-badge">
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg>
+                                  <span>Lịch hẹn báo thức</span>
+                                </span>
+                                <span
+                                  class="tc-alarm-msg-state"
+                                  :class="{ 'is-off': !resolveLiveAlarmForCard(row.msg.alarm).enabled }"
+                                >
+                                  {{
+                                    resolveLiveAlarmForCard(row.msg.alarm).enabled
+                                      ? formatAlarmCountdown(
+                                          resolveLiveAlarmForCard(row.msg.alarm).nextTriggerAt,
+                                          alarmsApi.nowTick.value
+                                        ) || 'Đang bật'
+                                      : 'Đã tắt'
+                                  }}
+                                </span>
+                              </div>
+
+                              <div class="tc-alarm-msg-main">
+                                <div class="tc-alarm-msg-clock">
+                                  {{ resolveLiveAlarmForCard(row.msg.alarm).timeOfDay }}
+                                </div>
+                                <div class="tc-alarm-msg-info">
+                                  <div class="tc-alarm-msg-title">
+                                    {{ resolveLiveAlarmForCard(row.msg.alarm).title }}
+                                  </div>
+                                  <div class="tc-alarm-msg-sub">
+                                    {{ formatAlarmRepeatSummary(resolveLiveAlarmForCard(row.msg.alarm)) }}
+                                  </div>
+                                </div>
+                                <button
+                                  v-if="alarmsApi.getAlarmById(row.msg.alarm.alarmId)"
+                                  type="button"
+                                  class="tc-alarm-card-switch"
+                                  :class="{ 'is-on': resolveLiveAlarmForCard(row.msg.alarm).enabled }"
+                                  :title="resolveLiveAlarmForCard(row.msg.alarm).enabled ? 'Tắt báo thức' : 'Bật lại báo thức'"
+                                  @click.stop="handleToggleAlarmFromCard(row.msg.alarm.alarmId, row.msg.id)"
+                                >
+                                  <span class="tc-alarm-card-thumb"></span>
+                                </button>
+                              </div>
+
+                              <p v-if="resolveLiveAlarmForCard(row.msg.alarm).note" class="tc-alarm-msg-note">
+                                {{ resolveLiveAlarmForCard(row.msg.alarm).note }}
+                              </p>
+
+                              <div class="tc-alarm-msg-foot">
+                                <button
+                                  type="button"
+                                  class="tc-alarm-msg-edit-btn"
+                                  @click.stop="openAlarmEditById(row.msg.alarm.alarmId)"
+                                >
+                                  Mở cài đặt báo thức
+                                </button>
+                              </div>
+
+                              <div v-if="row.msg.alarm.updatedAt && row.msg.alarm.lastActivityText" class="tc-card-upd-bar is-alarm">
+                                <span class="tc-upd-dot"></span>
+                                <span>Mới cập nhật {{ formatFullTime(row.msg.alarm.updatedAt) }} · {{ row.msg.alarm.lastActivityText }}</span>
+                              </div>
+                            </div>
+
                             <!-- 1. THẺ VỊ TRÍ (LOCATION CARD) -->
                             <div v-if="row.msg.location" class="tc-loc-card">
                               <iframe
@@ -729,20 +1162,22 @@
                                   </button>
 
                                   <div class="tc-todo-item-meta">
-                                    <label class="tc-todo-assignee-wrap" title="Người được phân việc (bấm để đổi)">
-                                      <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                                      <select
-                                        class="tc-todo-assignee-sel"
-                                        :value="item.assigneeUid || ''"
-                                        @change="handleAssignTodoItem(row.msg, item.id, ($event.target as HTMLSelectElement).value)"
+                                    <div class="tc-todo-assignee-picker">
+                                      <TeamChatSelect
+                                        :model-value="item.assigneeUid || ''"
+                                        :options="inlineTodoAssigneeOptions"
+                                        :light="uiTheme === 'light'"
+                                        size="xs"
+                                        variant="pill"
+                                        title="Người được phân việc"
+                                        placeholder="Chưa phân việc"
+                                        @change="handleAssignTodoItem(row.msg, item.id, String($event || ''))"
                                       >
-                                        <option value="">Chưa phân việc</option>
-                                        <option value="__ALL__">Phân việc: Cả nhóm</option>
-                                        <option v-for="u in chatState.users.value" :key="u.uid" :value="u.uid">
-                                          Phân việc: {{ u.displayName }}
-                                        </option>
-                                      </select>
-                                    </label>
+                                        <template #prefix>
+                                          <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                                        </template>
+                                      </TeamChatSelect>
+                                    </div>
 
                                     <span v-if="item.done && item.doneByName" class="tc-todo-done-stamp">
                                       ✓ {{ item.doneByName }} · {{ formatFullTime(item.doneAt || 0) }}
@@ -759,17 +1194,17 @@
                                   class="tc-todo-add-input"
                                   placeholder="+ Thêm đầu việc..."
                                 />
-                                <select
-                                  v-model="inlineTodoAssignees[row.msg.id]"
-                                  class="tc-todo-add-sel"
-                                  title="Phân việc cho"
-                                >
-                                  <option value="">Phân việc</option>
-                                  <option value="__ALL__">Cả nhóm</option>
-                                  <option v-for="u in chatState.users.value" :key="u.uid" :value="u.uid">
-                                    {{ u.displayName }}
-                                  </option>
-                                </select>
+                                <div class="tc-todo-add-sel-wrap">
+                                  <TeamChatSelect
+                                    :model-value="inlineTodoAssignees[row.msg.id] || ''"
+                                    :options="inlineTodoAddOptions"
+                                    :light="uiTheme === 'light'"
+                                    size="sm"
+                                    title="Phân việc cho"
+                                    placeholder="Phân việc"
+                                    @update:model-value="inlineTodoAssignees[row.msg.id] = String($event || '')"
+                                  />
+                                </div>
                                 <button
                                   type="submit"
                                   class="tc-todo-add-btn"
@@ -811,17 +1246,82 @@
                               </div>
                             </div>
 
-                            <!-- 5. ẢNH ĐÍNH KÈM -->
-                            <div v-if="getAttachmentsByKind(row.msg, 'image').length > 0" class="tc-img-grid">
-                              <a
-                                v-for="att in getAttachmentsByKind(row.msg, 'image')"
-                                :key="att.id"
-                                href="#"
-                                class="tc-img-thumb"
-                                @click.prevent.stop="lightboxImage = att"
+                            <!-- 5. ẢNH ĐÍNH KÈM — BỐ CỤC ALBUM CHUẨN TELEGRAM KHÔNG ĐÓNG KHUNG -->
+                            <div
+                              v-if="getAttachmentsByKind(row.msg, 'image').length > 0"
+                              class="tc-media-album-wrap"
+                              :class="{ 'is-pure': isPureImageMessage(row.msg) }"
+                            >
+                              <div
+                                class="tc-img-grid"
+                                :class="getImageGridClass(getAttachmentsByKind(row.msg, 'image').length)"
                               >
-                                <img :src="att.url" :alt="att.name" loading="lazy" />
-                              </a>
+                                <a
+                                  v-for="(att, imgIdx) in getAttachmentsByKind(row.msg, 'image').slice(0, 9)"
+                                  :key="att.id"
+                                  href="#"
+                                  class="tc-img-thumb"
+                                  @click.prevent.stop="openLightboxGallery(getAttachmentsByKind(row.msg, 'image'), imgIdx)"
+                                >
+                                  <img :src="att.url" :alt="att.name" loading="lazy" />
+                                  <span
+                                    v-if="imgIdx === 8 && getAttachmentsByKind(row.msg, 'image').length > 9"
+                                    class="tc-img-more-overlay"
+                                  >
+                                    +{{ getAttachmentsByKind(row.msg, 'image').length - 9 }}
+                                  </span>
+                                </a>
+                              </div>
+
+                              <!-- Giờ gửi & trạng thái nổi góc dưới ảnh kiểu Telegram (khi chỉ gửi ảnh) -->
+                              <span v-if="isPureImageMessage(row.msg)" class="tc-media-float-meta">
+                                <svg v-if="isMsgPinned(row.msg.id)" class="tc-pin-mini-ico" title="Tin đã ghim" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
+                                <span>{{ formatFullTime(row.msg.createdAt) }}</span>
+                                <template v-if="row.isMine">
+                                  <svg
+                                    v-if="row.deliveryState === 'sent'"
+                                    class="tc-seen-ticks is-sent"
+                                    title="Đã gửi"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.4"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                  <svg
+                                    v-else-if="row.deliveryState === 'delivered'"
+                                    class="tc-seen-ticks is-delivered"
+                                    title="Đã nhận"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.4"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                                  <svg
+                                    v-else
+                                    class="tc-seen-ticks is-seen"
+                                    title="Đã xem"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.5"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                                </template>
+                              </span>
                             </div>
 
                             <!-- 6. GHI ÂM -->
@@ -855,22 +1355,198 @@
                               </a>
                             </div>
 
-                            <!-- 8. VĂN BẢN RICH TEXT + IPHONE EMOJI + GIỜ GỬI -->
-                            <div class="tc-msg-body-line">
+                            <!-- 8. VĂN BẢN RICH TEXT + MENTION + IPHONE EMOJI + GIỜ GỬI + TRẠNG THÁI ĐÃ GỬI/ĐÃ NHẬN/ĐÃ XEM -->
+                            <div v-if="!isPureImageMessage(row.msg)" class="tc-msg-body-line">
                               <div
                                 v-if="row.msg.text"
                                 class="tc-msg-text tc-rich-html"
-                                v-html="renderFormattedChatHtml(row.msg.text)"
+                                v-html="renderFormattedChatHtml(row.msg.text, { myNameHints: myMentionNameHints })"
                               ></div>
                               <span class="tc-inline-meta">
                                 <svg v-if="isMsgPinned(row.msg.id)" class="tc-pin-mini-ico" title="Tin đã ghim" xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
                                 <span v-if="row.msg.editedAt" class="tc-edited-flag">đã sửa</span>
                                 <span>{{ formatFullTime(row.msg.createdAt) }}</span>
-                                <svg v-if="row.isMine" class="tc-seen-ticks" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                                <template v-if="row.isMine">
+                                  <!-- Đã gửi: 1 tick -->
+                                  <svg
+                                    v-if="row.deliveryState === 'sent'"
+                                    class="tc-seen-ticks is-sent"
+                                    title="Đã gửi"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.4"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                  <!-- Đã nhận: 2 tick thường -->
+                                  <svg
+                                    v-else-if="row.deliveryState === 'delivered'"
+                                    class="tc-seen-ticks is-delivered"
+                                    title="Đã nhận"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.4"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                                  <!-- Đã xem: 2 tick nổi bật -->
+                                  <svg
+                                    v-else
+                                    class="tc-seen-ticks is-seen"
+                                    title="Đã xem"
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    stroke-width="2.5"
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                  ><polyline points="18 6 7 17 2 12"></polyline><polyline points="22 10 13.5 18.5 11.5 16.5"></polyline></svg>
+                                </template>
                               </span>
+                            </div>
+
+                            <!-- THANH XÁC NHẬN "ĐÃ NHẬN" CHO TIN YÊU CẦU XÁC NHẬN -->
+                            <div v-if="row.msg.requireAck" class="tc-ack-bar" @click.stop>
+                              <button
+                                v-if="!row.isMine"
+                                type="button"
+                                class="tc-ack-confirm-btn"
+                                :class="{ 'is-done': hasUserAcked(row.msg) }"
+                                @click="handleToggleMessageAck(row.msg)"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                                <span>{{ hasUserAcked(row.msg) ? 'Đã xác nhận' : 'Xác nhận đã nhận' }}</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="tc-ack-stat-btn"
+                                @click="toggleAckDetail(row.msg.id)"
+                              >
+                                Đã xác nhận {{ getAckSummary(row.msg).acked.length }}/{{ getAckSummary(row.msg).expectedTotal }}
+                              </button>
+                            </div>
+                            <div
+                              v-if="row.msg.requireAck && expandedAckMsgId === row.msg.id"
+                              class="tc-ack-detail-box"
+                              @click.stop
+                            >
+                              <div class="tc-ack-detail-row">
+                                <strong>Đã xác nhận ({{ getAckSummary(row.msg).acked.length }}):</strong>
+                                <span>
+                                  {{
+                                    getAckSummary(row.msg).acked.length > 0
+                                      ? getAckSummary(row.msg).acked.map((a) => `${a.name} (${formatFullTime(a.at)})`).join(', ')
+                                      : 'Chưa có ai'
+                                  }}
+                                </span>
+                              </div>
+                              <div v-if="getAckSummary(row.msg).pendingNames.length > 0" class="tc-ack-detail-row is-pending">
+                                <strong>Chưa xác nhận ({{ getAckSummary(row.msg).pendingNames.length }}):</strong>
+                                <span>{{ getAckSummary(row.msg).pendingNames.join(', ') }}</span>
+                              </div>
+                            </div>
+                            <div
+                              v-if="row.msg.requireAck && row.msg.ackUpdatedAt && row.msg.ackLastActivityText"
+                              class="tc-card-upd-bar is-ack"
+                            >
+                              <span class="tc-upd-dot"></span>
+                              <span>Mới cập nhật {{ formatFullTime(row.msg.ackUpdatedAt) }} · {{ row.msg.ackLastActivityText }}</span>
                             </div>
                           </template>
                         </template>
+
+                        <!-- Cụm React góc dưới phải chuẩn Zalo (chưa chọn / đã chọn + tổng số / thanh 6 icon + nút X hủy chọn) -->
+                        <div
+                          v-if="!row.msg.deleted"
+                          class="tc-zalo-react-anchor"
+                          :class="{
+                            'is-open': quickReactMsgId === row.msg.id,
+                            'is-detail-open': reactionDetailMsgId === row.msg.id,
+                            'is-out-side': row.isMine,
+                            'is-in-side': !row.isMine
+                          }"
+                          @mouseenter="adjustZaloTrayPosition"
+                          @pointerdown="adjustZaloTrayPosition"
+                          @click.stop
+                        >
+                          <div class="tc-zalo-react-tray" :class="{ 'is-open': quickReactMsgId === row.msg.id }">
+                            <button
+                              v-for="em in ZALO_QUICK_REACTIONS"
+                              :key="em"
+                              type="button"
+                              class="tc-zalo-react-opt"
+                              :class="{ 'is-mine': getMyReactionEmoji(row.msg) === em }"
+                              @click.stop="handleSelectZaloReaction(row.msg, em)"
+                            >
+                              <img :src="emojiToAppleUrl(em)" :alt="em" class="tc-apple-22" @error="onAppleImgError($event, em)" />
+                            </button>
+                            <button
+                              v-if="getMyReactionEmoji(row.msg)"
+                              type="button"
+                              class="tc-zalo-react-clear"
+                              title="Hủy biểu cảm"
+                              @click.stop="handleClearZaloReaction(row.msg)"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
+                          </div>
+
+                          <div v-if="reactionDetailMsgId === row.msg.id" class="tc-zalo-detail-pop" @click.stop>
+                            <div v-for="r in getReactionEntries(row.msg)" :key="r.emoji" class="tc-zalo-detail-row">
+                              <img :src="emojiToAppleUrl(r.emoji)" :alt="r.emoji" class="tc-apple-16" @error="onAppleImgError($event, r.emoji)" />
+                              <span class="tc-zalo-detail-names">{{ r.names.join(', ') }}</span>
+                            </div>
+                          </div>
+
+                          <div class="tc-zalo-corner-group">
+                            <button
+                              v-if="getReactionTotalCount(row.msg) > 0"
+                              type="button"
+                              class="tc-zalo-summary-pill"
+                              :title="getReactionTooltip(row.msg)"
+                              @click.stop="toggleReactionDetail(row.msg.id)"
+                            >
+                              <span class="tc-zalo-sum-icons">
+                                <img
+                                  v-for="r in getReactionEntries(row.msg).slice(0, 3)"
+                                  :key="r.emoji"
+                                  :src="emojiToAppleUrl(r.emoji)"
+                                  :alt="r.emoji"
+                                  class="tc-apple-15"
+                                  @error="onAppleImgError($event, r.emoji)"
+                                />
+                              </span>
+                              <span class="tc-zalo-sum-count">{{ getReactionTotalCount(row.msg) }}</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="tc-zalo-react-btn"
+                              :class="{ 'has-mine': Boolean(getMyReactionEmoji(row.msg)), 'is-open': quickReactMsgId === row.msg.id }"
+                              :title="getMyReactionEmoji(row.msg) ? 'Đổi hoặc hủy biểu cảm' : 'Thả biểu cảm'"
+                              @click.stop="handleCornerReactBtnClick(row.msg)"
+                            >
+                              <img
+                                v-if="getMyReactionEmoji(row.msg)"
+                                :src="emojiToAppleUrl(getMyReactionEmoji(row.msg)!)"
+                                :alt="getMyReactionEmoji(row.msg)!"
+                                class="tc-apple-16"
+                                @error="onAppleImgError($event, getMyReactionEmoji(row.msg)!)"
+                              />
+                              <svg v-else xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>
+                            </button>
+                          </div>
+                        </div>
                       </div>
 
                       <!-- Nút mở nhanh Context Panel bên ngoài bong bóng -->
@@ -882,21 +1558,6 @@
                         @click.stop="openMsgContextMenu($event, row.msg)"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
-                      </button>
-                    </div>
-
-                    <!-- Chip cảm xúc dùng ICON IPHONE (APPLE EMOJI) -->
-                    <div v-if="!row.msg.deleted && getReactionEntries(row.msg).length > 0" class="tc-reactions-bar">
-                      <button
-                        v-for="r in getReactionEntries(row.msg)"
-                        :key="r.emoji"
-                        type="button"
-                        class="tc-react-chip"
-                        :class="{ 'is-reacted': r.mine }"
-                        @click.stop="handleToggleReaction(row.msg, r.emoji)"
-                      >
-                        <img :src="emojiToAppleUrl(r.emoji)" :alt="r.emoji" class="tc-apple-15" @error="onAppleImgError($event, r.emoji)" />
-                        <span>{{ r.count }}</span>
                       </button>
                     </div>
 
@@ -949,8 +1610,89 @@
             {{ typingUsers.map((u) => (u.isAgent ? `Agent AI (${u.name})` : u.name)).join(', ') }} đang nhập...
           </div>
 
+          <!-- THANH HÀNH ĐỘNG CHỌN NHIỀU TIN NHẮN (CHUYỂN TIẾP HÀNG LOẠT) -->
+          <div v-if="selectionMode" class="tc-multi-select-bar" @click.stop>
+            <div class="tc-ms-info">
+              <strong>Đã chọn {{ selectedMsgIds.length }} tin nhắn</strong>
+            </div>
+            <div class="tc-ms-acts">
+              <button type="button" class="tc-secondary-btn" @click="exitSelectionMode">Huỷ</button>
+              <button
+                type="button"
+                class="tc-primary-btn"
+                :disabled="selectedMsgIds.length === 0"
+                @click="openForwardSelectedMessages"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"></polyline><path d="M4 18v-2a4 4 0 0 1 4-4h12"></path></svg>
+                <span>Chuyển tiếp ({{ selectedMsgIds.length }})</span>
+              </button>
+            </div>
+          </div>
+
           <!-- KHUNG SOẠN TIN DẠNG CAPSULE TỐI GIẢN GIỐNG MARKETINGTOOL / TELEGRAM -->
           <footer class="tc-composer-wrap" :class="{ 'is-agent-active': agentMode }" @click.stop>
+            <!-- POPOVER @MENTION THÔNG MINH -->
+            <div v-if="mentionMenu.open && mentionSuggestions.length > 0" class="tc-ac-popover">
+              <div class="tc-ac-head">Nhắc thành viên (@) · ↑↓ chọn, Enter chèn</div>
+              <button
+                v-for="(item, idx) in mentionSuggestions"
+                :key="item.uid"
+                type="button"
+                class="tc-ac-item"
+                :class="{ active: idx === mentionMenu.activeIndex }"
+                @mousedown.prevent="selectMentionSuggestion(item)"
+              >
+                <span v-if="item.isAll" class="tc-ac-ava is-all">@</span>
+                <img v-else-if="item.photoURL" :src="item.photoURL" class="tc-ac-ava-img" alt="" />
+                <span v-else class="tc-ac-ava" :style="{ background: getAvatarGradient(item.color) }">
+                  {{ getInitials(item.displayName) }}
+                </span>
+                <div class="tc-ac-meta">
+                  <div class="tc-ac-name-row">
+                    <span class="tc-ac-name">{{ item.isAll ? '@all · Cả nhóm' : item.displayName }}</span>
+                    <span
+                      v-if="item.roleTitle"
+                      class="tc-role-badge is-xs"
+                      :style="getRoleBadgeStyle(item.roleColor)"
+                    >
+                      {{ item.roleTitle }}
+                    </span>
+                  </div>
+                  <div v-if="item.sub" class="tc-ac-sub">{{ item.sub }}</div>
+                </div>
+              </button>
+            </div>
+
+            <!-- POPOVER MẪU TIN NHANH (/...) -->
+            <div v-if="slashMenu.open" class="tc-ac-popover">
+              <div class="tc-ac-head">
+                <span>Mẫu tin nhanh (/) · ↑↓ chọn, Enter chèn</span>
+                <button
+                  type="button"
+                  class="tc-ac-manage-btn"
+                  @mousedown.prevent="slashMenu.open = false; quickTemplatesModalOpen = true"
+                >
+                  Quản lý mẫu
+                </button>
+              </div>
+              <div v-if="slashSuggestions.length === 0" class="tc-ac-empty">
+                Không có mẫu nào khớp "/{{ slashMenu.query }}".
+              </div>
+              <button
+                v-for="(tpl, idx) in slashSuggestions"
+                :key="`${tpl.scope}_${tpl.id}`"
+                type="button"
+                class="tc-ac-item"
+                :class="{ active: idx === slashMenu.activeIndex }"
+                @mousedown.prevent="applySlashTemplate(tpl)"
+              >
+                <span class="tc-ac-slash-code">/{{ tpl.shortcut }}</span>
+                <div class="tc-ac-meta">
+                  <div class="tc-ac-name">{{ tpl.title }}</div>
+                  <div class="tc-ac-sub">{{ tpl.body }}</div>
+                </div>
+              </button>
+            </div>
             <!-- POPOVER TIỆN ÍCH (+) -->
             <div v-if="activePopover === 'plus'" class="tc-plus-popover">
               <button type="button" class="tc-plus-item" @click="activePopover = ''; imageInputRef?.click()">
@@ -977,10 +1719,53 @@
                 <span class="tc-plus-ico is-purple"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="8.5" y="14" width="7" height="7" rx="1"></rect><path d="M6.5 10v2a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2"></path></svg></span>
                 <span>Diagram</span>
               </button>
+              <button type="button" class="tc-plus-item" @click="activePopover = ''; openAlarmCreateModal()">
+                <span class="tc-plus-ico is-orange"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg></span>
+                <span>Lịch hẹn / Báo thức</span>
+              </button>
+              <button type="button" class="tc-plus-item" @click="activePopover = ''; openScheduleModal('create')">
+                <span class="tc-plus-ico is-sky"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></span>
+                <span>Hẹn giờ gửi tin</span>
+              </button>
+              <button type="button" class="tc-plus-item" @click="activePopover = ''; quickTemplatesModalOpen = true">
+                <span class="tc-plus-ico is-emerald"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>
+                <span>Mẫu tin nhanh (/...)</span>
+              </button>
+              <button
+                type="button"
+                class="tc-plus-item tc-plus-mobile-only"
+                :class="{ 'is-active is-ack': requireAckMode }"
+                @click="requireAckMode = !requireAckMode; activePopover = ''"
+              >
+                <span class="tc-plus-ico is-amber"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg></span>
+                <span>{{ requireAckMode ? 'Tắt xác nhận' : 'Cần xác nhận' }}</span>
+              </button>
+              <button
+                type="button"
+                class="tc-plus-item tc-plus-mobile-only"
+                :class="{ 'is-active is-agent': agentMode }"
+                @click="agentMode = !agentMode; activePopover = ''"
+              >
+                <span class="tc-plus-ico is-purple"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path></svg></span>
+                <span>{{ agentMode ? 'Tắt Agent AI' : 'Chế độ Agent AI' }}</span>
+              </button>
+              <button
+                type="button"
+                class="tc-plus-item tc-plus-mobile-only"
+                :class="{ 'is-active': showFormatToolkit }"
+                @click="showFormatToolkit = !showFormatToolkit; activePopover = ''"
+              >
+                <span class="tc-plus-ico is-indigo"><span class="tc-plus-aa">Aa</span></span>
+                <span>{{ showFormatToolkit ? 'Ẩn định dạng' : 'Định dạng chữ' }}</span>
+              </button>
             </div>
 
-            <!-- POPOVER HỢP NHẤT: EMOJI IPHONE & NHÃN DÁN -->
-            <div v-if="activePopover === 'emoji' || activePopover === 'sticker'" class="tc-picker-popover tc-picker-right">
+            <!-- POPOVER HỢP NHẤT: EMOJI IPHONE & KHO NHÃN DÁN CHUẨN ZALO / TELEGRAM -->
+            <div
+              v-if="activePopover === 'emoji' || activePopover === 'sticker'"
+              class="tc-picker-popover tc-picker-right"
+              :class="{ 'is-sticker-mode': activePopover === 'sticker' }"
+            >
               <div class="tc-picker-mode-bar">
                 <button
                   type="button"
@@ -1002,10 +1787,11 @@
                   v-if="activePopover === 'sticker'"
                   type="button"
                   class="tc-sticker-up-btn"
-                  title="Tải ảnh PNG/GIF/WebP làm nhãn dán gửi ngay"
+                  title="Tải ảnh PNG/GIF/WebP làm nhãn dán & tự lưu vào Yêu thích"
                   @click="customStickerInputRef?.click()"
                 >
-                  + Tải nhãn dán
+                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span>Tải ảnh</span>
                 </button>
                 <input ref="customStickerInputRef" type="file" accept="image/*" hidden @change="handleUploadCustomSticker" />
               </div>
@@ -1038,30 +1824,123 @@
               </template>
 
               <template v-else>
-                <div class="tc-picker-tabs">
+                <!-- Thanh tìm kiếm nhanh nhãn dán -->
+                <div class="tc-stk-search-wrap">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="tc-stk-search-ico"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                  <input
+                    v-model="stickerSearchQuery"
+                    type="text"
+                    class="tc-stk-search-input"
+                    placeholder="Tìm nhãn dán (ok, chốt đơn, cười, gấp, cảm ơn...)"
+                  />
+                  <button
+                    v-if="stickerSearchQuery"
+                    type="button"
+                    class="tc-stk-search-clear"
+                    title="Xoá tìm kiếm"
+                    @click="stickerSearchQuery = ''"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                  </button>
+                </div>
+
+                <!-- Tiêu đề bộ nhãn dán đang xem -->
+                <div class="tc-stk-pack-header">
+                  <div class="tc-stk-pack-title-row">
+                    <span class="tc-stk-pack-title">{{ activeStickerHeaderTitle }}</span>
+                    <span v-if="activeStickerHeaderAnimated" class="tc-stk-anim-pill">ĐỘNG</span>
+                  </div>
+                  <span class="tc-stk-pack-sub">{{ activeStickerHeaderSubtitle }}</span>
+                </div>
+
+                <!-- Lưới nhãn dán trong suốt cỡ lớn chuẩn Zalo / Telegram -->
+                <div class="tc-sticker-grid-scroll">
+                  <div v-if="displayedPickerStickers.length === 0" class="tc-stk-empty">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                    <p v-if="stickerSearchQuery.trim()">Không tìm thấy nhãn dán khớp "{{ stickerSearchQuery.trim() }}".</p>
+                    <p v-else-if="activeStickerTab === 'recent'">Chưa có nhãn dán nào dùng gần đây.</p>
+                    <p v-else>Bấm biểu tượng ngôi sao trên bất kỳ nhãn dán nào hoặc tải ảnh lên để lưu dùng lại nhanh!</p>
+                  </div>
+
+                  <div v-else class="tc-sticker-grid">
+                    <div
+                      v-for="stk in displayedPickerStickers"
+                      :key="stk.id"
+                      class="tc-sticker-cell"
+                      :title="stk.label"
+                      @click="handleSendSticker(stk)"
+                    >
+                      <img
+                        v-if="stk.url"
+                        :src="stk.url"
+                        :alt="stk.label"
+                        class="tc-sticker-cell-media"
+                        loading="lazy"
+                        @error="onStickerImgError($event, stk.emoji)"
+                      />
+                      <img
+                        v-else
+                        :src="emojiToAppleUrl(stk.emoji)"
+                        :alt="stk.label"
+                        class="tc-sticker-cell-media"
+                        loading="lazy"
+                        @error="onAppleImgError($event, stk.emoji)"
+                      />
+                      <button
+                        type="button"
+                        class="tc-stk-cell-fav"
+                        :class="{ 'is-fav': stickersApi.isStickerFavorite(stk) }"
+                        :title="stickersApi.isStickerFavorite(stk) ? 'Bỏ khỏi Yêu thích' : 'Lưu vào Yêu thích'"
+                        @click.stop="handleToggleFavoriteSticker(stk)"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" :fill="stickersApi.isStickerFavorite(stk) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Thanh Dock chọn Bộ Nhãn Dán phía dưới chuẩn Zalo / Telegram -->
+                <div class="tc-stk-dock">
+                  <button
+                    type="button"
+                    class="tc-stk-dock-btn"
+                    :class="{ active: !stickerSearchQuery.trim() && activeStickerTab === 'recent' }"
+                    title="Nhãn dán dùng gần đây"
+                    @click="stickerSearchQuery = ''; activeStickerTab = 'recent'"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tc-stk-dock-btn"
+                    :class="{ active: !stickerSearchQuery.trim() && activeStickerTab === 'favorites' }"
+                    title="Nhãn dán yêu thích & đã tải lên"
+                    @click="stickerSearchQuery = ''; activeStickerTab = 'favorites'"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                    <span v-if="stickersApi.favoriteStickers.value.length > 0" class="tc-stk-dock-count">
+                      {{ stickersApi.favoriteStickers.value.length }}
+                    </span>
+                  </button>
+
+                  <span class="tc-stk-dock-sep"></span>
+
                   <button
                     v-for="pack in STICKER_PACKS"
                     :key="pack.id"
                     type="button"
-                    class="tc-picker-tab is-pack"
-                    :class="{ active: activeStickerPack === pack.id }"
-                    @click="activeStickerPack = pack.id"
+                    class="tc-stk-dock-btn is-pack-thumb"
+                    :class="{ active: !stickerSearchQuery.trim() && activeStickerTab === pack.id }"
+                    :title="pack.name"
+                    @click="stickerSearchQuery = ''; activeStickerTab = pack.id"
                   >
-                    <img :src="emojiToAppleUrl(pack.coverEmoji)" :alt="pack.coverEmoji" class="tc-apple-16" @error="onAppleImgError($event, pack.coverEmoji)" />
-                    <span>{{ pack.name }}</span>
-                  </button>
-                </div>
-                <div class="tc-sticker-grid">
-                  <button
-                    v-for="stk in currentStickerPack.items"
-                    :key="stk.id"
-                    type="button"
-                    class="tc-sticker-cell"
-                    :style="{ background: stk.bg }"
-                    @click="handleSendSticker(stk)"
-                  >
-                    <img :src="emojiToAppleUrl(stk.emoji)" :alt="stk.emoji" class="tc-sticker-cell-img" @error="onAppleImgError($event, stk.emoji)" />
-                    <span class="tc-sticker-cell-cap" :style="{ color: stk.accent }">{{ stk.caption }}</span>
+                    <img
+                      :src="pack.coverUrl"
+                      :alt="pack.name"
+                      class="tc-stk-dock-img"
+                      @error="onStickerImgError($event, pack.coverEmoji)"
+                    />
                   </button>
                 </div>
               </template>
@@ -1071,6 +1950,11 @@
             <div v-if="agentMode" class="tc-agent-banner">
               <span><strong>Agent AI (Computer Use)</strong> đang bật — tin nhắn sẽ gắn nhãn Agent AI.</span>
               <button type="button" class="tc-agent-off-btn" @click="agentMode = false">Tắt</button>
+            </div>
+
+            <div v-if="requireAckMode" class="tc-ack-mode-banner">
+              <span><strong>Yêu cầu xác nhận đã nhận</strong> đang bật — người nhận sẽ thấy nút bấm xác nhận dưới tin nhắn.</span>
+              <button type="button" class="tc-agent-off-btn" @click="requireAckMode = false">Tắt</button>
             </div>
 
             <div v-if="replyingTo" class="tc-reply-bar">
@@ -1083,10 +1967,19 @@
 
             <div v-if="pendingAttachments.length > 0 || uploadingCount > 0" class="tc-pending-strip">
               <div v-for="(att, idx) in pendingAttachments" :key="att.id" class="tc-pending-chip">
-                <img v-if="att.kind === 'image'" :src="att.url" class="tc-pending-thumb" alt="" />
+                <img v-if="att.kind === 'image'" :src="att.url" class="tc-pending-thumb" alt="" @click.stop="openImageEditorForPending(idx)" />
                 <span v-else class="tc-pending-ext">{{ getFileBadgeInfo(att.name, att.mimeType).label }}</span>
                 <span class="tc-pending-name">{{ att.name }}</span>
-                <button type="button" class="tc-pending-rm" @click="pendingAttachments.splice(idx, 1)">✕</button>
+                <button
+                  v-if="att.kind === 'image'"
+                  type="button"
+                  class="tc-pending-edit"
+                  title="Chỉnh sửa ảnh (cắt, vẽ, che mờ, bộ lọc)"
+                  @click.stop="openImageEditorForPending(idx)"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                </button>
+                <button type="button" class="tc-pending-rm" title="Xoá tệp" @click="pendingAttachments.splice(idx, 1)">✕</button>
               </div>
               <div v-if="uploadingCount > 0" class="tc-uploading-pill">Đang tải {{ uploadingCount }} tệp...</div>
             </div>
@@ -1131,23 +2024,27 @@
             <!-- CAPSULE INPUT BAR + NÚT GỬI TRÒN -->
             <div class="tc-capsule-row">
               <div class="tc-capsule" :class="{ 'is-agent': agentMode }">
-                <!-- Nút + (Ảnh, File, Vị trí, Poll, Todo, Diagram) -->
+                <!-- Nút + (Ảnh, File, Vị trí, Poll, Todo, Diagram & Tiện ích mở rộng trên Mobile) -->
                 <button
                   type="button"
-                  class="tc-cap-btn"
+                  class="tc-cap-btn is-plus-cap"
                   :class="{ active: activePopover === 'plus' }"
                   title="Đính kèm & Tiện ích (Ảnh, File, Vị trí, Bình chọn, Todo, Diagram)"
                   @click="activePopover = activePopover === 'plus' ? '' : 'plus'"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span
+                    v-if="agentMode || requireAckMode || showFormatToolkit"
+                    class="tc-plus-active-dot"
+                  ></span>
                 </button>
 
-                <!-- Nút Agent AI (Computer Use) tinh gọn -->
+                <!-- Nút Agent AI (Computer Use) tinh gọn (trên Mobile nằm trong nút + để mở rộng ô nhập) -->
                 <button
                   id="team-chat-agent-toggle"
                   data-testid="agent-mode-toggle"
                   type="button"
-                  class="tc-cap-btn is-agent-cap"
+                  class="tc-cap-btn is-agent-cap tc-cap-desktop-only"
                   :class="{ active: agentMode }"
                   :title="agentMode ? 'Agent AI đang BẬT (bấm để tắt)' : 'Bật chế độ Agent AI (Computer Use)'"
                   @click="agentMode = !agentMode"
@@ -1167,11 +2064,39 @@
                   @paste="handlePaste"
                 ></textarea>
 
-                <!-- Công cụ bên phải bên trong Capsule: Định dạng, Emoji/Sticker, Ghi âm -->
+                <!-- Công cụ bên phải bên trong Capsule: trên Desktop hiện đủ, trên Mobile gọn gàng giữ Emoji + Ghi âm -->
                 <div class="tc-cap-right">
                   <button
                     type="button"
-                    class="tc-cap-btn"
+                    class="tc-cap-btn is-ack-cap tc-cap-desktop-only"
+                    :class="{ active: requireAckMode }"
+                    :title="requireAckMode ? 'Đang bật Yêu cầu xác nhận đã nhận (bấm để tắt)' : 'Đánh dấu tin nhắn Cần xác nhận đã nhận'"
+                    @click="requireAckMode = !requireAckMode"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tc-cap-btn tc-cap-desktop-only"
+                    title="Mẫu tin nhanh (hoặc gõ /)"
+                    @click="quickTemplatesModalOpen = true"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tc-cap-btn tc-cap-desktop-only"
+                    title="Hẹn giờ gửi tin này"
+                    @click="openScheduleModal('create')"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tc-cap-btn tc-cap-desktop-only"
                     :class="{ active: showFormatToolkit }"
                     title="Định dạng chữ (Ctrl+B/I/U)"
                     @click="showFormatToolkit = !showFormatToolkit"
@@ -1191,8 +2116,8 @@
 
                   <button
                     type="button"
-                    class="tc-cap-btn"
-                    :class="{ 'is-rec': isRecording }"
+                    class="tc-cap-btn is-mic-cap"
+                    :class="{ 'is-rec': isRecording, 'is-typing-hide': Boolean(draftText.trim()) && !isRecording }"
                     :title="isRecording ? 'Dừng và gửi ghi âm' : 'Ghi âm tin nhắn thoại'"
                     @click="isRecording ? stopAndSendVoiceRecording() : startVoiceRecording()"
                   >
@@ -1236,13 +2161,36 @@
       </div>
     </section>
 
-    <!-- MODAL 1: HỒ SƠ CÁ NHÂN (ẢNH AVATAR + TÊN HIỂN THỊ + MÀU TÊN TÙY Ý) -->
+    <!-- CỘT PHẢI: KHO MEDIA, FILE & LINK ĐÃ CHIA SẺ -->
+    <div
+      v-if="vaultOpen && activeTopic && !isActiveTopicLocked"
+      class="tc-vault-backdrop"
+      @click="vaultOpen = false"
+    ></div>
+    <div
+      v-if="vaultOpen && activeTopic && !isActiveTopicLocked"
+      class="tc-vault-slot"
+    >
+      <TeamChatVaultSidebar
+        :topic="activeTopic"
+        :topic-title="activeTopic.kind === 'dm' ? resolveTopicTitle(activeTopic) : `#${activeTopic.name}`"
+        :live-messages="messages"
+        :users-map="chatState.usersMap.value"
+        :light="uiTheme === 'light'"
+        @close="setVaultOpen(false)"
+        @preview-image="openLightboxGallery([$event], 0)"
+        @jump-to-message="handleVaultJumpToMessage"
+        @toast="showToast"
+      />
+    </div>
+
+    <!-- MODAL 1: HỒ SƠ CÁ NHÂN (ẢNH AVATAR + TÊN + BIỆT DANH + ROLE CHỨC DANH + MÀU TÊN) -->
     <div v-if="profileModalOpen" class="tc-modal-overlay" @click.self="profileModalOpen = false">
       <div class="tc-modal-card" :class="{ 'is-light': uiTheme === 'light' }">
         <div class="tc-modal-head">
           <div class="tc-modal-head-title">
             <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-            <h3>Avatar, Tên &amp; Màu Tên Cá Nhân</h3>
+            <h3>Hồ sơ, Role &amp; Biệt danh Cá Nhân</h3>
           </div>
           <button type="button" class="tc-modal-close" @click="profileModalOpen = false">✕</button>
         </div>
@@ -1252,7 +2200,7 @@
             <div class="tc-profile-big-ava">
               <img v-if="profileForm.photoURL" :src="profileForm.photoURL" class="tc-profile-big-img" alt="" />
               <div v-else class="tc-profile-big-fb" :style="{ background: getAvatarGradient(profileForm.avatarColor) }">
-                {{ getInitials(profileForm.displayName || auth.user.value?.email || 'U') }}
+                {{ getInitials(profileForm.nickname || profileForm.displayName || auth.user.value?.email || 'U') }}
               </div>
               <button type="button" class="tc-profile-cam-btn" :disabled="uploadingProfileAvatar" @click="profileAvatarInputRef?.click()">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
@@ -1260,11 +2208,20 @@
               <input ref="profileAvatarInputRef" type="file" accept="image/*" hidden @change="handleProfileAvatarUpload" />
             </div>
 
-            <!-- Live preview tên với màu đã chọn -->
+            <!-- Live preview tên + Role badge + bong bóng -->
             <div class="tc-name-color-preview">
-              <span class="tc-ncp-name" :style="{ color: profileForm.nameColor }">
-                {{ profileForm.displayName || 'Tên hiển thị của bạn' }}
-              </span>
+              <div class="tc-ncp-head">
+                <span class="tc-ncp-name" :style="{ color: getSafeDisplayColor(profileForm.nameColor) }">
+                  {{ profileForm.nickname.trim() || profileForm.displayName.trim() || 'Tên hiển thị của bạn' }}
+                </span>
+                <span
+                  v-if="profileForm.roleTitle.trim()"
+                  class="tc-role-badge"
+                  :style="getRoleBadgeStyle(profileForm.roleColor)"
+                >
+                  {{ profileForm.roleTitle.trim() }}
+                </span>
+              </div>
               <span class="tc-ncp-bubble">Xin chào cả nhóm!</span>
             </div>
 
@@ -1272,13 +2229,81 @@
               <button type="button" class="tc-secondary-btn" :disabled="uploadingProfileAvatar" @click="profileAvatarInputRef?.click()">
                 {{ uploadingProfileAvatar ? 'Đang tải...' : 'Chọn ảnh Avatar' }}
               </button>
+              <button
+                v-if="profileForm.photoURL"
+                type="button"
+                class="tc-secondary-btn"
+                :disabled="uploadingProfileAvatar"
+                @click="openExistingAvatarCrop('profile')"
+              >
+                Căn chỉnh khung
+              </button>
               <button v-if="profileForm.photoURL" type="button" class="tc-danger-btn" @click="profileForm.photoURL = ''">Xoá ảnh</button>
             </div>
           </div>
 
+          <div class="tc-grid-2-eq">
+            <div class="tc-field">
+              <label>Tên hiển thị</label>
+              <input v-model="profileForm.displayName" type="text" maxlength="50" placeholder="VD: Lê Phi Sơn" />
+            </div>
+            <div class="tc-field">
+              <label>Biệt danh (tuỳ chọn)</label>
+              <input v-model="profileForm.nickname" type="text" maxlength="40" placeholder="VD: Anh Sơn, Sếp, Bé An..." />
+            </div>
+          </div>
+
+          <!-- SET UP ROLE / CHỨC DANH -->
           <div class="tc-field">
-            <label>Tên hiển thị</label>
-            <input v-model="profileForm.displayName" type="text" maxlength="50" placeholder="VD: Lê Phi Sơn" />
+            <div class="tc-field-head-row">
+              <label>Role / Chức danh hiển thị</label>
+              <button
+                v-if="profileForm.roleTitle.trim()"
+                type="button"
+                class="tc-clear-link-btn"
+                @click="profileForm.roleTitle = ''"
+              >
+                Gỡ Role
+              </button>
+            </div>
+            <div class="tc-role-preset-chips">
+              <button
+                v-for="preset in TEAM_ROLE_PRESETS"
+                :key="preset.label"
+                type="button"
+                class="tc-role-preset-chip"
+                :class="{ active: profileForm.roleTitle.trim().toLowerCase() === preset.label.toLowerCase() }"
+                @click="applyProfileRolePreset(preset)"
+              >
+                <span class="tc-role-dot" :style="{ background: preset.color }"></span>
+                <span>{{ preset.label }}</span>
+              </button>
+            </div>
+            <input
+              v-model="profileForm.roleTitle"
+              type="text"
+              maxlength="32"
+              placeholder="Hoặc tự nhập Role tuỳ ý (VD: Giám đốc, Trợ lý, Thư ký...)"
+            />
+          </div>
+
+          <div v-if="profileForm.roleTitle.trim()" class="tc-field">
+            <label>Màu nhãn Role</label>
+            <div class="tc-name-color-row">
+              <button
+                v-for="col in TEAM_ROLE_COLORS"
+                :key="col"
+                type="button"
+                class="tc-color-opt"
+                :style="{ background: col }"
+                :class="{ 'is-selected': profileForm.roleColor === col }"
+                @click="profileForm.roleColor = col"
+              ></button>
+              <label class="tc-custom-color-pick" title="Chọn màu nhãn Role bất kỳ">
+                <input v-model="profileForm.roleColor" type="color" />
+                <span>Tùy chọn</span>
+              </label>
+            </div>
           </div>
 
           <!-- SET UP MÀU TÊN TÙY Ý -->
@@ -1332,40 +2357,216 @@
       </div>
     </div>
 
-    <!-- MODAL 2: THÀNH VIÊN, TRẠNG THÁI HOẠT ĐỘNG & CHAT 1-1 -->
-    <div v-if="dmModalOpen" class="tc-modal-overlay" @click.self="dmModalOpen = false">
-      <div class="tc-modal-card" :class="{ 'is-light': uiTheme === 'light' }">
+    <!-- MODAL 2: THÀNH VIÊN, ROLE / BIỆT DANH & CHAT 1-1 -->
+    <div v-if="dmModalOpen" class="tc-modal-overlay" @click.self="closeMembersRoleModal">
+      <div class="tc-modal-card tc-modal-members" :class="{ 'is-light': uiTheme === 'light' }">
         <div class="tc-modal-head">
-          <h3>Thành viên &amp; Trạng thái hoạt động</h3>
-          <button type="button" class="tc-modal-close" @click="dmModalOpen = false">✕</button>
+          <div class="tc-modal-head-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <h3>Thành viên, Role &amp; Biệt danh</h3>
+          </div>
+          <button type="button" class="tc-modal-close" @click="closeMembersRoleModal">✕</button>
         </div>
         <div class="tc-modal-body">
+          <p class="tc-modal-hint">
+            Bấm nút <strong>Role / Biệt danh</strong> bên cạnh từng thành viên để gắn chức danh (VD: Giám đốc, Trợ lý...) hoặc biệt danh riêng.
+          </p>
           <div v-if="chatState.users.value.length === 0" class="tc-empty-topics">Chưa có tài khoản nào đăng nhập.</div>
           <div v-else class="tc-dm-user-list">
-            <div
-              v-for="u in sortedMembersByActivity"
-              :key="u.uid"
-              class="tc-dm-user-row"
-              :class="{ 'is-clickable': u.uid !== myUid }"
-              @click="u.uid !== myUid && handleOpenDirectChat(u)"
-            >
-              <div class="tc-conv-ava-wrap">
-                <img v-if="u.photoURL" :src="u.photoURL" class="tc-conv-ava-img" alt="" />
-                <div v-else class="tc-conv-ava-fb" :style="{ background: getAvatarGradient(u.color || '#38bdf8') }">
-                  {{ getInitials(u.displayName) }}
+            <div v-for="u in sortedMembersByActivity" :key="u.uid" class="tc-dm-member-wrap">
+              <div
+                class="tc-dm-user-row"
+                :class="{ 'is-clickable': u.uid !== myUid, 'is-editing-role': memberRoleEditor.uid === u.uid }"
+                @click="u.uid !== myUid && handleOpenDirectChat(u)"
+              >
+                <div class="tc-conv-ava-wrap">
+                  <img v-if="u.photoURL" :src="u.photoURL" class="tc-conv-ava-img" alt="" />
+                  <div v-else class="tc-conv-ava-fb" :style="{ background: getAvatarGradient(u.color || '#38bdf8') }">
+                    {{ getInitials(resolveMemberIdentity(u.uid, activeTopic, u.displayName).displayName) }}
+                  </div>
+                  <span v-if="getUserActivity(u).isOnline" class="tc-conv-online-dot is-online"></span>
                 </div>
-                <span v-if="getUserActivity(u).isOnline" class="tc-conv-online-dot is-online"></span>
+                <div class="tc-dm-user-meta">
+                  <div class="tc-dm-user-name">
+                    <span :style="{ color: getSafeDisplayColor(u.nameColor || u.color) }">
+                      {{ resolveMemberIdentity(u.uid, activeTopic, u.displayName).displayName }}
+                    </span>
+                    <span
+                      v-if="resolveMemberIdentity(u.uid, activeTopic, u.displayName).roleTitle"
+                      class="tc-role-badge"
+                      :style="getRoleBadgeStyle(resolveMemberIdentity(u.uid, activeTopic, u.displayName).roleColor)"
+                    >
+                      {{ resolveMemberIdentity(u.uid, activeTopic, u.displayName).roleTitle }}
+                    </span>
+                    <span
+                      v-if="resolveMemberIdentity(u.uid, activeTopic, u.displayName).hasTopicAlias"
+                      class="tc-topic-alias-tag"
+                      title="Đang áp dụng biệt danh / Role riêng cho cuộc trò chuyện này"
+                    >
+                      Riêng phòng này
+                    </span>
+                    <span v-if="u.uid === myUid" class="tc-dm-you">(Bạn)</span>
+                  </div>
+                  <div class="tc-dm-user-sub-row">
+                    <span
+                      v-if="resolveMemberIdentity(u.uid, activeTopic, u.displayName).nickname && resolveMemberIdentity(u.uid, activeTopic, u.displayName).nickname !== u.displayName"
+                      class="tc-dm-real-name"
+                    >
+                      Tên gốc: {{ u.displayName }} ·
+                    </span>
+                    <span class="tc-dm-user-status" :class="{ 'is-online': getUserActivity(u).isOnline }">
+                      {{ getUserActivity(u).label }}
+                    </span>
+                  </div>
+                </div>
+                <div class="tc-dm-row-actions" @click.stop>
+                  <button
+                    type="button"
+                    class="tc-dm-role-btn"
+                    :class="{ active: memberRoleEditor.uid === u.uid }"
+                    title="Set up Role & Biệt danh cho thành viên này"
+                    @click="toggleMemberRoleEditor(u)"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
+                    <span>Role</span>
+                  </button>
+                  <button
+                    v-if="u.uid !== myUid"
+                    type="button"
+                    class="tc-dm-open-tag"
+                    @click="handleOpenDirectChat(u)"
+                  >
+                    Nhắn riêng
+                  </button>
+                </div>
               </div>
-              <div class="tc-dm-user-meta">
-                <div class="tc-dm-user-name" :style="{ color: getSafeDisplayColor(u.nameColor || u.color) }">
-                  {{ u.displayName }}
-                  <span v-if="u.uid === myUid" class="tc-dm-you">(Bạn)</span>
+
+              <!-- INLINE EDITOR: SET UP ROLE & BIỆT DANH CHO THÀNH VIÊN -->
+              <div v-if="memberRoleEditor.uid === u.uid" class="tc-role-editor-panel" @click.stop>
+                <div v-if="activeTopic" class="tc-role-scope-bar">
+                  <button
+                    type="button"
+                    class="tc-role-scope-btn"
+                    :class="{ active: memberRoleEditor.scope === 'global' }"
+                    @click="switchMemberRoleScope(u, 'global')"
+                  >
+                    Chung toàn Team Chat
+                  </button>
+                  <button
+                    type="button"
+                    class="tc-role-scope-btn"
+                    :class="{ active: memberRoleEditor.scope === 'topic' }"
+                    @click="switchMemberRoleScope(u, 'topic')"
+                  >
+                    Riêng {{ activeTopic.kind === 'dm' ? 'chat 1-1 này' : `#${activeTopic.name}` }}
+                  </button>
                 </div>
-                <div class="tc-dm-user-status" :class="{ 'is-online': getUserActivity(u).isOnline }">
-                  {{ getUserActivity(u).label }}
+
+                <!-- Live preview -->
+                <div class="tc-role-editor-preview">
+                  <span class="tc-role-preview-lbl">Hiển thị:</span>
+                  <span class="tc-role-preview-name" :style="{ color: getSafeDisplayColor(u.nameColor || u.color) }">
+                    {{ memberRoleEditor.nickname.trim() || u.displayName }}
+                  </span>
+                  <span
+                    v-if="memberRoleEditor.roleTitle.trim()"
+                    class="tc-role-badge"
+                    :style="getRoleBadgeStyle(memberRoleEditor.roleColor)"
+                  >
+                    {{ memberRoleEditor.roleTitle.trim() }}
+                  </span>
+                </div>
+
+                <div class="tc-field">
+                  <div class="tc-field-head-row">
+                    <label>Role / Chức danh (VD: Giám đốc, Trợ lý...)</label>
+                    <button
+                      v-if="memberRoleEditor.roleTitle.trim()"
+                      type="button"
+                      class="tc-clear-link-btn"
+                      @click="memberRoleEditor.roleTitle = ''"
+                    >
+                      Xoá Role
+                    </button>
+                  </div>
+                  <div class="tc-role-preset-chips">
+                    <button
+                      v-for="preset in TEAM_ROLE_PRESETS"
+                      :key="preset.label"
+                      type="button"
+                      class="tc-role-preset-chip"
+                      :class="{ active: memberRoleEditor.roleTitle.trim().toLowerCase() === preset.label.toLowerCase() }"
+                      @click="applyMemberRolePreset(preset)"
+                    >
+                      <span class="tc-role-dot" :style="{ background: preset.color }"></span>
+                      <span>{{ preset.label }}</span>
+                    </button>
+                  </div>
+                  <input
+                    v-model="memberRoleEditor.roleTitle"
+                    type="text"
+                    maxlength="32"
+                    placeholder="Nhập Role tuỳ ý (VD: Giám đốc, Trợ lý, Thư ký, Trưởng phòng...)"
+                  />
+                </div>
+
+                <div v-if="memberRoleEditor.roleTitle.trim()" class="tc-field">
+                  <label>Màu nhãn Role</label>
+                  <div class="tc-name-color-row">
+                    <button
+                      v-for="col in TEAM_ROLE_COLORS"
+                      :key="col"
+                      type="button"
+                      class="tc-color-opt is-sm"
+                      :style="{ background: col }"
+                      :class="{ 'is-selected': memberRoleEditor.roleColor === col }"
+                      @click="memberRoleEditor.roleColor = col"
+                    ></button>
+                    <label class="tc-custom-color-pick" title="Chọn màu bất kỳ">
+                      <input v-model="memberRoleEditor.roleColor" type="color" />
+                      <span>Tùy chọn</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="tc-field">
+                  <label>Biệt danh hiển thị (để trống = dùng tên gốc "{{ u.displayName }}")</label>
+                  <input
+                    v-model="memberRoleEditor.nickname"
+                    type="text"
+                    maxlength="40"
+                    placeholder="VD: Anh Sơn, Sếp, Trợ lý An..."
+                  />
+                </div>
+
+                <div class="tc-role-editor-foot">
+                  <button
+                    type="button"
+                    class="tc-danger-btn"
+                    :disabled="memberRoleEditor.saving"
+                    @click="handleClearMemberRole(u)"
+                  >
+                    Xoá Role &amp; Biệt danh
+                  </button>
+                  <div style="flex: 1"></div>
+                  <button
+                    type="button"
+                    class="tc-secondary-btn"
+                    :disabled="memberRoleEditor.saving"
+                    @click="memberRoleEditor.uid = ''"
+                  >
+                    Huỷ
+                  </button>
+                  <button
+                    type="button"
+                    class="tc-primary-btn"
+                    :disabled="memberRoleEditor.saving"
+                    @click="handleSaveMemberRole(u)"
+                  >
+                    {{ memberRoleEditor.saving ? 'Đang lưu...' : 'Lưu' }}
+                  </button>
                 </div>
               </div>
-              <span v-if="u.uid !== myUid" class="tc-dm-open-tag">Nhắn riêng</span>
             </div>
           </div>
         </div>
@@ -1390,6 +2591,43 @@
 
         <div class="tc-modal-body">
           <template v-if="topicModalMode === 'create' || activeTopic?.kind === 'group'">
+            <!-- Ảnh đại diện nhóm (upload + căn chỉnh khung tròn) -->
+            <div class="tc-topic-ava-stage">
+              <div class="tc-topic-big-ava">
+                <img v-if="topicForm.avatarUrl" :src="topicForm.avatarUrl" class="tc-topic-big-img" alt="" />
+                <div v-else class="tc-topic-big-fb" :style="getTopicAvatarStyle(topicForm.color)">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(topicForm.emoji)"></svg>
+                </div>
+                <button
+                  type="button"
+                  class="tc-profile-cam-btn"
+                  title="Tải ảnh đại diện nhóm"
+                  :disabled="uploadingTopicAvatar"
+                  @click="topicAvatarInputRef?.click()"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                </button>
+                <input ref="topicAvatarInputRef" type="file" accept="image/*" hidden @change="handleTopicAvatarPick" />
+              </div>
+              <div class="tc-profile-upload-btns">
+                <button type="button" class="tc-secondary-btn" :disabled="uploadingTopicAvatar" @click="topicAvatarInputRef?.click()">
+                  {{ uploadingTopicAvatar ? 'Đang tải...' : topicForm.avatarUrl ? 'Đổi ảnh nhóm' : 'Tải ảnh nhóm' }}
+                </button>
+                <button
+                  v-if="topicForm.avatarUrl"
+                  type="button"
+                  class="tc-secondary-btn"
+                  :disabled="uploadingTopicAvatar"
+                  @click="openExistingAvatarCrop('topic')"
+                >
+                  Căn chỉnh khung
+                </button>
+                <button v-if="topicForm.avatarUrl" type="button" class="tc-danger-btn" @click="topicForm.avatarUrl = ''">
+                  Dùng biểu tượng
+                </button>
+              </div>
+            </div>
+
             <div class="tc-field">
               <label>Tên nhóm / Topic</label>
               <input v-model="topicForm.name" type="text" maxlength="60" placeholder="VD: Báo giá, Dự án A..." />
@@ -1399,15 +2637,15 @@
               <input v-model="topicForm.description" type="text" maxlength="160" placeholder="Mục đích cuộc trò chuyện..." />
             </div>
             <div class="tc-field">
-              <label>Biểu tượng</label>
+              <label>Biểu tượng (khi không dùng ảnh)</label>
               <div class="tc-icon-grid">
                 <button
                   v-for="item in TOPIC_ICON_OPTIONS"
                   :key="item.key"
                   type="button"
                   class="tc-icon-opt"
-                  :class="{ 'is-selected': resolveTopicIconKey(topicForm.emoji) === item.key }"
-                  @click="topicForm.emoji = item.key"
+                  :class="{ 'is-selected': !topicForm.avatarUrl && resolveTopicIconKey(topicForm.emoji) === item.key }"
+                  @click="topicForm.emoji = item.key; topicForm.avatarUrl = ''"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="item.paths"></svg>
                 </button>
@@ -1634,6 +2872,9 @@
             <span class="tc-pill" :class="notif.fcmTokenRegistered.value ? 'is-ok' : 'is-warn'">
               FCM Token: {{ notif.fcmTokenRegistered.value ? 'Đã đăng ký' : 'Chưa kích hoạt' }}
             </span>
+            <span class="tc-pill" :class="notif.fcmServerReady.value ? 'is-ok' : 'is-warn'">
+              Máy chủ gửi: {{ notif.fcmServerReady.value ? 'Sẵn sàng' : 'Chưa sẵn sàng' }}
+            </span>
           </div>
 
           <div v-if="notifStatusMsg" class="tc-alert-ok">{{ notifStatusMsg }}</div>
@@ -1662,10 +2903,81 @@
         <div class="tc-modal-foot">
           <div style="flex: 1"></div>
           <button type="button" class="tc-secondary-btn" @click="notifModalOpen = false">Đóng</button>
-          <button type="button" class="tc-primary-btn" @click="handleSaveNotifSettings">Lưu cài đặt</button>
+          <button type="button" class="tc-primary-btn" :disabled="savingNotif" @click="handleSaveNotifSettings">{{ savingNotif ? 'Đang lưu...' : 'Lưu cài đặt' }}</button>
         </div>
       </div>
     </div>
+
+    <!-- MODAL LỊCH HẸN & BÁO THỨC -->
+    <TeamChatAlarmModal
+      :open="alarmModal.open"
+      :light="uiTheme === 'light'"
+      :initial-mode="alarmModal.mode"
+      :initial-filter="alarmModal.filter"
+      :active-topic="activeTopic"
+      :active-topic-title="activeTopic ? resolveTopicTitle(activeTopic) : ''"
+      :users="chatState.users.value"
+      :current-user-uid="myUid"
+      :prefill-title="alarmModal.prefillTitle"
+      :prefill-note="alarmModal.prefillNote"
+      :prefill-source-msg-id="alarmModal.sourceMsgId"
+      :edit-alarm-id="alarmModal.editAlarmId"
+      @close="alarmModal.open = false"
+      @toast="showToast"
+    />
+
+    <!-- MODAL CHUYỂN TIẾP TIN NHẮN (FORWARD) -->
+    <TeamChatForwardModal
+      :open="forwardModal.open"
+      :light="uiTheme === 'light'"
+      :messages="forwardModal.messages"
+      :source-topic-name="activeTopic ? (activeTopic.kind === 'dm' ? resolveTopicTitle(activeTopic) : `#${activeTopic.name}`) : ''"
+      :topics="chatState.topics.value"
+      :users="chatState.users.value"
+      :my-uid="myUid"
+      @close="forwardModal.open = false"
+      @done="handleForwardDone"
+      @toast="showToast"
+    />
+
+    <!-- MODAL HẸN GIỜ GỬI TIN -->
+    <TeamChatScheduleModal
+      :open="scheduleModal.open"
+      :light="uiTheme === 'light'"
+      :initial-mode="scheduleModal.mode"
+      :active-topic="activeTopic"
+      :topics="chatState.topics.value"
+      :users="chatState.users.value"
+      :my-uid="myUid"
+      :prefill-text="draftText"
+      :prefill-attachments="pendingAttachments"
+      :prefill-require-ack="requireAckMode"
+      @close="scheduleModal.open = false"
+      @scheduled-from-draft="handleScheduledFromDraft"
+      @toast="showToast"
+    />
+
+    <!-- MODAL TÌM KIẾM TIN NHẮN (CTRL+K) -->
+    <TeamChatSearchModal
+      :open="searchModal.open"
+      :light="uiTheme === 'light'"
+      :active-topic="activeTopic"
+      :active-topic-title="activeTopic ? resolveTopicTitle(activeTopic) : ''"
+      :users="chatState.users.value"
+      :my-uid="myUid"
+      :initial-type-filter="searchModal.typeFilter"
+      @close="searchModal.open = false"
+      @jump="handleSearchJump"
+    />
+
+    <!-- MODAL QUẢN LÝ MẪU TIN NHANH (/...) -->
+    <TeamChatQuickTemplatesModal
+      :open="quickTemplatesModalOpen"
+      :light="uiTheme === 'light'"
+      @close="quickTemplatesModalOpen = false"
+      @insert="handleInsertQuickTemplate"
+      @toast="showToast"
+    />
 
     <!-- EXTRAS MODALS: CONTEXT MENU + VỊ TRÍ + BÌNH CHỌN + TODO + DIAGRAM + CHI TIẾT ĐÃ XEM -->
     <TeamChatExtrasModals
@@ -1677,7 +2989,8 @@
       :zoomed-diagram-msg="zoomedDiagramMsg"
       :users="chatState.users.value"
       :current-user-uid="myUid"
-      :current-user-name="auth.user.value?.displayName || auth.user.value?.email || 'Thành viên'"
+      :current-user-name="currentUserDisplayLabel"
+      :current-user-role="resolveMemberIdentity(myUid, activeTopic).roleTitle"
       @close-context="closeContextMenuSafe"
       @close-modal="extrasModal = ''"
       @close-diagram-zoom="zoomedDiagram = null; zoomedDiagramMsg = null"
@@ -1725,16 +3038,144 @@
       </div>
     </div>
 
-    <!-- LIGHTBOX XEM ẢNH -->
+    <!-- MODAL XEM PHÓNG TO & LƯU NHÃN DÁN (CHUẨN TELEGRAM / ZALO) -->
     <Teleport to="body">
-      <div v-if="lightboxImage" class="tc-lightbox" @click.self="lightboxImage = null">
-        <button type="button" class="tc-lb-close" @click="lightboxImage = null">✕</button>
-        <img :src="lightboxImage.url" :alt="lightboxImage.name" class="tc-lb-img" />
-        <a :href="lightboxImage.url" target="_blank" rel="noopener noreferrer" class="tc-lb-dl">
-          Mở ảnh gốc ({{ lightboxImage.name }})
-        </a>
+      <div v-if="previewSticker" class="tc-stk-preview-overlay" @click.self="previewSticker = null">
+        <div class="tc-stk-preview-card" :class="{ 'is-light': uiTheme === 'light' }">
+          <button type="button" class="tc-stk-preview-close" title="Đóng" @click="previewSticker = null">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+          <div class="tc-stk-preview-art">
+            <img
+              v-if="previewSticker.url"
+              :src="previewSticker.url"
+              :alt="previewSticker.label"
+              class="tc-stk-preview-img"
+              @error="onStickerImgError($event, previewSticker?.emoji)"
+            />
+            <div v-else class="tc-sticker-art" :style="{ background: previewSticker.bg }">
+              <img :src="emojiToAppleUrl(previewSticker.emoji)" :alt="previewSticker.emoji" class="tc-sticker-apple-img" />
+              <span class="tc-sticker-cap" :style="{ color: previewSticker.accent }">{{ previewSticker.caption }}</span>
+            </div>
+          </div>
+          <div class="tc-stk-preview-meta">
+            <div class="tc-stk-preview-name">{{ previewSticker.label || 'Nhãn dán' }}</div>
+            <div class="tc-stk-preview-pack">
+              {{ previewSticker.packName || (previewSticker.animated ? 'Sticker động 3D' : 'Bộ nhãn dán Team Chat') }}
+            </div>
+          </div>
+          <div class="tc-stk-preview-actions">
+            <button
+              type="button"
+              class="tc-stk-preview-fav-btn"
+              :class="{ 'is-fav': stickersApi.isStickerFavorite(previewSticker) }"
+              @click="handleToggleFavoriteSticker(previewSticker)"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" :fill="stickersApi.isStickerFavorite(previewSticker) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              <span>{{ stickersApi.isStickerFavorite(previewSticker) ? 'Đã lưu yêu thích' : 'Lưu yêu thích' }}</span>
+            </button>
+            <button
+              type="button"
+              class="tc-stk-preview-send-btn"
+              @click="handleSendSticker(previewSticker); previewSticker = null"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+              <span>Gửi lại</span>
+            </button>
+          </div>
+        </div>
       </div>
     </Teleport>
+
+    <!-- LIGHTBOX XEM ẢNH (HỖ TRỢ ALBUM + TẢI ẢNH + BỘ TOOLKIT CHỈNH SỬA ẢNH) -->
+    <Teleport to="body">
+      <div v-if="lightboxImage" class="tc-lightbox" @click.self="closeLightbox">
+        <div class="tc-lb-topbar" @click.stop>
+          <div class="tc-lb-top-left">
+            <div v-if="lightboxGallery.length > 1" class="tc-lb-counter">
+              {{ lightboxIndex + 1 }} / {{ lightboxGallery.length }}
+            </div>
+            <span class="tc-lb-filename">{{ lightboxImage.name }}</span>
+          </div>
+          <div class="tc-lb-top-actions">
+            <button
+              type="button"
+              class="tc-lb-action-btn is-edit"
+              title="Mở bộ toolkit chỉnh sửa ảnh"
+              @click="openImageEditorFromLightbox"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+              <span>Chỉnh sửa</span>
+            </button>
+            <button
+              type="button"
+              class="tc-lb-action-btn is-download"
+              :disabled="downloadingLightbox"
+              title="Tải ảnh về thiết bị"
+              @click="handleDownloadLightboxImage"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>{{ downloadingLightbox ? 'Đang tải...' : 'Tải ảnh' }}</span>
+            </button>
+            <a
+              :href="lightboxImage.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="tc-lb-icon-btn"
+              title="Mở ảnh gốc trong tab mới"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+            </a>
+            <button type="button" class="tc-lb-icon-btn" title="Đóng" @click="closeLightbox">
+              <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+          </div>
+        </div>
+
+        <button
+          v-if="lightboxGallery.length > 1"
+          type="button"
+          class="tc-lb-nav is-prev"
+          title="Ảnh trước"
+          @click.stop="stepLightbox(-1)"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <img :src="lightboxImage.url" :alt="lightboxImage.name" class="tc-lb-img" />
+        <button
+          v-if="lightboxGallery.length > 1"
+          type="button"
+          class="tc-lb-nav is-next"
+          title="Ảnh kế tiếp"
+          @click.stop="stepLightbox(1)"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      </div>
+    </Teleport>
+
+    <!-- BỘ TOOLKIT CHỈNH SỬA ẢNH (CẮT, XOAY/LẬT, VẼ, MŨI TÊN, CHE MỜ, CHÈN CHỮ, BỘ LỌC) -->
+    <TeamChatImageEditorModal
+      :open="imageEditor.open"
+      :image-url="imageEditor.imageUrl"
+      :image-name="imageEditor.imageName"
+      :mode="imageEditor.mode"
+      :light="uiTheme === 'light'"
+      @close="imageEditor.open = false"
+      @apply="handleImageEditorApply"
+      @toast="showToast"
+    />
+
+    <!-- MODAL CĂN CHỈNH KHUNG HÌNH TRÒN CHO AVATAR CÁ NHÂN & ẢNH NHÓM -->
+    <TeamChatAvatarCropModal
+      :open="avatarCropModal.open"
+      :image-src="avatarCropModal.imageSrc"
+      :file-name="avatarCropModal.fileName"
+      :title="avatarCropModal.target === 'topic' ? 'Căn chỉnh ảnh đại diện nhóm' : 'Căn chỉnh ảnh đại diện cá nhân'"
+      :light="uiTheme === 'light'"
+      @close="closeAvatarCropModal"
+      @apply="handleAvatarCropApply"
+    />
 
     <div v-if="toastText" class="tc-local-toast">{{ toastText }}</div>
   </div>
@@ -1748,6 +3189,7 @@ import { isLocalDevHost, isMockDbActive, switchDbModeAndReload } from '../servic
 import {
   addTodoItemToMessage,
   assignTodoItem,
+  clearMyMessageReactions,
   clearTopicMessages,
   createTeamTopic,
   deleteTeamTopic,
@@ -1765,36 +3207,47 @@ import {
   markTopicUnlockedInSession,
   openOrCreateDirectMessage,
   pinTopicMessage,
+  TEAM_ROLE_COLORS,
+  TEAM_ROLE_PRESETS,
+  resolveUserIdentity,
   removeTopicPassword,
   saveTopicOrder,
   sendTopicMessage,
   setActiveTeamChatTopicId,
+  setMessageReaction,
   setTopicPassword,
   setTopicTypingState,
   startTeamChatGlobalWatchers,
   subscribeLatestTopicMessages,
+  subscribeTopicDeliveries,
   subscribeTopicReads,
   subscribeTopicTyping,
+  toggleMessageAck,
   toggleMessageReaction,
   toggleTodoItem,
   toggleTopicPin,
   unpinTopicMessage,
   updateDiagramMessage,
   updateTeamTopic,
+  updateTeamUserRoleProfile,
+  updateTopicMemberAlias,
   uploadChatAttachment,
   uploadImageToCloudinary,
   useTeamChatState,
   verifyTopicPassword,
   votePollOption,
+  type TeamAlarmCardPayload,
   type TeamChatAttachment,
   type TeamChatMessage,
   type TeamChatReplyMeta,
+  type TeamDeliveryReceipt,
   type TeamDiagramPayload,
   type TeamLocationPayload,
   type TeamPinnedMessageMeta,
   type TeamPollOption,
   type TeamPollPayload,
   type TeamReadReceipt,
+  type TeamRolePreset,
   type TeamStickerPayload,
   type TeamTodoPayload,
   type TeamTopic,
@@ -1818,19 +3271,57 @@ import {
 } from '../services/teamChatNotifications'
 import { startCallGlobalWatcher, useTeamChatCall, type TeamCallDoc } from '../services/teamChatCallService'
 import {
+  formatAlarmCountdown,
+  formatAlarmRepeatSummary,
+  openAlarmFromDeepLink,
+  startAlarmGlobalWatcher,
+  toggleTeamAlarmEnabled,
+  useTeamChatAlarms
+} from '../services/teamChatAlarmService'
+import TeamChatAlarmModal from './TeamChatAlarmModal.vue'
+import TeamChatVaultSidebar from './TeamChatVaultSidebar.vue'
+import TeamChatForwardModal from './TeamChatForwardModal.vue'
+import TeamChatScheduleModal from './TeamChatScheduleModal.vue'
+import TeamChatSearchModal from './TeamChatSearchModal.vue'
+import TeamChatQuickTemplatesModal from './TeamChatQuickTemplatesModal.vue'
+import TeamChatSelect, { type TeamChatSelectOption } from './TeamChatSelect.vue'
+import {
+  formatScheduledCountdown,
+  startScheduledMessagesWatcher,
+  useTeamChatScheduledMessages
+} from '../services/teamChatScheduleService'
+import {
+  startQuickTemplatesWatcher,
+  stopQuickTemplatesWatcher,
+  useTeamChatQuickTemplates,
+  type TeamQuickTemplate
+} from '../services/teamChatQuickTemplatesService'
+import {
+  recordStickerUsed,
+  startStickerLibraryWatcher,
+  stopStickerLibraryWatcher,
+  toggleFavoriteSticker,
+  useTeamChatStickers
+} from '../services/teamChatStickerService'
+import {
+  ALL_BUILT_IN_STICKERS,
   emojiToAppleUrl,
   formatUserActivityStatus,
   handleAppleEmojiImgError,
+  handleStickerImgError,
   IPHONE_EMOJI_CATEGORIES,
   NAME_COLOR_PALETTE,
   renderFormattedChatHtml,
   resolveContrastColor,
   STICKER_PACKS,
   TEXT_FORMAT_COLORS,
+  ZALO_QUICK_REACTIONS,
   type ChatStickerItem
 } from '../utils/teamChatRichTools'
 import { renderDiagramSvg } from '../utils/teamChatDiagram'
 import TeamChatExtrasModals, { type ContextMenuState } from './TeamChatExtrasModals.vue'
+import TeamChatImageEditorModal from './TeamChatImageEditorModal.vue'
+import TeamChatAvatarCropModal from './TeamChatAvatarCropModal.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -1838,6 +3329,99 @@ const auth = useFirebaseAuth()
 const chatState = useTeamChatState()
 const notif = useTeamChatNotifications()
 const call = useTeamChatCall()
+const alarmsApi = useTeamChatAlarms()
+const schedApi = useTeamChatScheduledMessages()
+const tplApi = useTeamChatQuickTemplates()
+const stickersApi = useTeamChatStickers()
+
+const alarmModal = reactive<{
+  open: boolean
+  mode: 'list' | 'create'
+  filter: 'active' | 'topic' | 'all'
+  prefillTitle: string
+  prefillNote: string
+  sourceMsgId: string
+  editAlarmId: string
+}>({
+  open: false,
+  mode: 'list',
+  filter: 'active',
+  prefillTitle: '',
+  prefillNote: '',
+  sourceMsgId: '',
+  editAlarmId: ''
+})
+
+const activeTopicEnabledAlarmsCount = computed(() =>
+  selectedTopicId.value
+    ? alarmsApi.getTopicAlarms(selectedTopicId.value).filter((a) => a.enabled).length
+    : 0
+)
+
+const nextActiveTopicAlarm = computed(() =>
+  selectedTopicId.value ? alarmsApi.getNextTopicAlarm(selectedTopicId.value) : null
+)
+
+const openAlarmManagerModal = (scope: 'all' | 'topic') => {
+  alarmModal.mode = 'list'
+  alarmModal.filter = scope === 'topic' && activeTopic.value ? 'topic' : 'active'
+  alarmModal.prefillTitle = ''
+  alarmModal.prefillNote = ''
+  alarmModal.sourceMsgId = ''
+  alarmModal.editAlarmId = ''
+  alarmModal.open = true
+}
+
+const openAlarmCreateModal = (prefill?: { title?: string; note?: string; sourceMsgId?: string }) => {
+  alarmModal.mode = 'create'
+  alarmModal.filter = activeTopic.value ? 'topic' : 'active'
+  alarmModal.prefillTitle = prefill?.title || ''
+  alarmModal.prefillNote = prefill?.note || ''
+  alarmModal.sourceMsgId = prefill?.sourceMsgId || ''
+  alarmModal.editAlarmId = ''
+  alarmModal.open = true
+}
+
+const openAlarmEditById = (alarmId: string) => {
+  const exists = alarmsApi.getAlarmById(alarmId)
+  if (!exists) {
+    openAlarmManagerModal(activeTopic.value ? 'topic' : 'all')
+    showToast('Báo thức này đã bị xoá hoặc không còn tồn tại.')
+    return
+  }
+  alarmModal.mode = 'create'
+  alarmModal.filter = activeTopic.value ? 'topic' : 'all'
+  alarmModal.prefillTitle = ''
+  alarmModal.prefillNote = ''
+  alarmModal.sourceMsgId = ''
+  alarmModal.editAlarmId = alarmId
+  alarmModal.open = true
+}
+
+const resolveLiveAlarmForCard = (card: TeamAlarmCardPayload) => {
+  const live = alarmsApi.getAlarmById(card.alarmId)
+  if (live) return live
+  return {
+    ...card,
+    note: card.note || '',
+    dateStr: card.dateStr || '',
+    daysOfWeek: card.daysOfWeek || []
+  }
+}
+
+const handleToggleAlarmFromCard = async (alarmId: string, cardMsgId?: string) => {
+  const live = alarmsApi.getAlarmById(alarmId)
+  if (!live) return
+  try {
+    const next = await toggleTeamAlarmEnabled(live, {
+      topicId: activeTopic.value?.id,
+      cardMsgId
+    })
+    showToast(next ? `Đã bật báo thức ${live.timeOfDay}` : `Đã tắt báo thức ${live.timeOfDay}`)
+  } catch (err) {
+    showToast((err as Error).message)
+  }
+}
 
 const isMockModeLocal = computed(() => isLocalDevHost() && isMockDbActive())
 const handleSwitchToLiveDb = () => switchDbModeAndReload('live')
@@ -1904,9 +3488,10 @@ const onAppleImgError = handleAppleEmojiImgError
 const selectedTopicId = ref<string>('')
 const mobileShowChat = ref(false)
 const topicSearch = ref('')
-const topicFilter = ref<'all' | 'group' | 'dm' | 'unread' | 'pinned'>('all')
+const topicFilter = ref<'all' | 'group' | 'dm' | 'unread' | 'pinned' | 'mentions'>('all')
 const visibleTopicsLimit = ref(TOPICS_PAGE_SIZE)
 const agentMode = ref(false)
+const requireAckMode = ref(false)
 const agentOnlyFilter = ref(false)
 const isDragOver = ref(false)
 let dragDepth = 0
@@ -2006,6 +3591,8 @@ const openMsgContextMenuAt = (x: number, y: number, msg: TeamChatMessage) => {
   contextMenu.topic = null
   contextMenu.isMine = msg.senderUid === myUid.value
   contextMenu.isPinned = isMsgPinned(msg.id)
+  contextMenu.isStickerFavorite =
+    msg.type === 'sticker' && msg.sticker ? stickersApi.isStickerFavorite(msg.sticker) : false
   contextMenu.readersCount = getReadersForMessage(msg).length
 }
 
@@ -2036,9 +3623,62 @@ const unlockErrorMsg = ref('')
 // Messages, Reads, Pinned, Extras
 const messages = ref<TeamChatMessage[]>([])
 const topicReads = ref<TeamReadReceipt[]>([])
+const topicDeliveries = ref<TeamDeliveryReceipt[]>([])
 const hasMoreOlder = ref(false)
 const loadingOlder = ref(false)
 const typingUsers = ref<TeamTypingUser[]>([])
+
+// Forward, Multi-Select, Schedule, Search, Quick Templates & Ack State
+const selectionMode = ref(false)
+const selectedMsgIds = ref<string[]>([])
+const forwardModal = reactive<{
+  open: boolean
+  messages: TeamChatMessage[]
+}>({
+  open: false,
+  messages: []
+})
+const scheduleModal = reactive<{
+  open: boolean
+  mode: 'list' | 'create'
+}>({
+  open: false,
+  mode: 'list'
+})
+const searchModal = reactive<{
+  open: boolean
+  typeFilter: 'all' | 'media' | 'file' | 'link' | 'todo_poll' | 'alarm' | 'ack' | 'mention'
+}>({
+  open: false,
+  typeFilter: 'all'
+})
+const quickTemplatesModalOpen = ref(false)
+const expandedAckMsgId = ref<string | null>(null)
+const pendingMentionUids = reactive(new Set<string>())
+
+interface MentionSuggestionItem {
+  uid: string
+  displayName: string
+  roleTitle: string
+  roleColor: string
+  photoURL: string
+  color: string
+  sub: string
+  isAll?: boolean
+}
+
+const mentionMenu = reactive({
+  open: false,
+  query: '',
+  startIdx: -1,
+  activeIndex: 0
+})
+
+const slashMenu = reactive({
+  open: false,
+  query: '',
+  activeIndex: 0
+})
 const highlightedMsgId = ref<string | null>(null)
 const showScrollBottom = ref(false)
 const newBelowCount = ref(0)
@@ -2050,9 +3690,40 @@ const inlineTodoAssignees = reactive<Record<string, string>>({})
 // Composer Popovers & Formatting
 const activePopover = ref<'' | 'plus' | 'emoji' | 'sticker'>('')
 const activeEmojiCat = ref(IPHONE_EMOJI_CATEGORIES[0].id)
-const activeStickerPack = ref(STICKER_PACKS[0].id)
+const activeStickerTab = ref<string>(STICKER_PACKS[0].id)
+const stickerSearchQuery = ref('')
+const previewSticker = ref<TeamStickerPayload | null>(null)
 const showFormatToolkit = ref(false)
 const headerMenuOpen = ref(false)
+const VAULT_OPEN_STORAGE_KEY = 'sonai_team_chat_vault_open_v1'
+const loadInitialVaultOpen = (): boolean => {
+  if (typeof window === 'undefined') return false
+  if (window.innerWidth < 1280) return false
+  try {
+    const saved = window.localStorage.getItem(VAULT_OPEN_STORAGE_KEY)
+    if (saved === '0') return false
+    if (saved === '1') return true
+  } catch {}
+  return true
+}
+const vaultOpen = ref<boolean>(loadInitialVaultOpen())
+const setVaultOpen = (next: boolean) => {
+  vaultOpen.value = next
+  if (typeof window !== 'undefined' && window.innerWidth >= 1180) {
+    try {
+      window.localStorage.setItem(VAULT_OPEN_STORAGE_KEY, next ? '1' : '0')
+    } catch {}
+  }
+}
+const toggleVaultSidebar = () => {
+  setVaultOpen(!vaultOpen.value)
+}
+const handleVaultJumpToMessage = (msgId: string) => {
+  if (typeof window !== 'undefined' && window.innerWidth <= 1180) {
+    vaultOpen.value = false
+  }
+  void jumpToMessage(msgId)
+}
 const nowTick = ref(Date.now())
 let nowTickTimer: number | null = null
 
@@ -2060,8 +3731,73 @@ const currentEmojiCategory = computed(
   () => IPHONE_EMOJI_CATEGORIES.find((c) => c.id === activeEmojiCat.value) || IPHONE_EMOJI_CATEGORIES[0]
 )
 const currentStickerPack = computed(
-  () => STICKER_PACKS.find((p) => p.id === activeStickerPack.value) || STICKER_PACKS[0]
+  () => STICKER_PACKS.find((p) => p.id === activeStickerTab.value) || STICKER_PACKS[0]
 )
+
+const normalizeSearchVi = (s: string) =>
+  String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+
+const displayedPickerStickers = computed<TeamStickerPayload[]>(() => {
+  const qRaw = stickerSearchQuery.value.trim()
+  if (qRaw) {
+    const q = normalizeSearchVi(qRaw)
+    const favExtras = stickersApi.favoriteStickers.value.filter(
+      (f) => !ALL_BUILT_IN_STICKERS.some((b) => b.id === f.id || (f.url && b.url === f.url))
+    )
+    const pool: Array<TeamStickerPayload & { keywords?: string[] }> = [
+      ...ALL_BUILT_IN_STICKERS,
+      ...favExtras
+    ]
+    return pool.filter((stk) => {
+      const hay = normalizeSearchVi(
+        `${stk.label || ''} ${stk.caption || ''} ${stk.packName || ''} ${(stk.keywords || []).join(' ')}`
+      )
+      return hay.includes(q)
+    })
+  }
+  if (activeStickerTab.value === 'recent') {
+    return stickersApi.recentStickers.value
+  }
+  if (activeStickerTab.value === 'favorites') {
+    return stickersApi.favoriteStickers.value
+  }
+  return currentStickerPack.value.items
+})
+
+const activeStickerHeaderTitle = computed(() => {
+  if (stickerSearchQuery.value.trim()) return 'Kết quả tìm kiếm'
+  if (activeStickerTab.value === 'recent') return 'Dùng gần đây'
+  if (activeStickerTab.value === 'favorites') return 'Nhãn dán yêu thích'
+  return currentStickerPack.value.name
+})
+
+const activeStickerHeaderSubtitle = computed(() => {
+  if (stickerSearchQuery.value.trim()) return `${displayedPickerStickers.value.length} nhãn dán phù hợp`
+  if (activeStickerTab.value === 'recent') return `${stickersApi.recentStickers.value.length} nhãn dán vừa gửi`
+  if (activeStickerTab.value === 'favorites') return `${stickersApi.favoriteStickers.value.length} nhãn dán đã lưu`
+  return currentStickerPack.value.subtitle
+})
+
+const activeStickerHeaderAnimated = computed(() => {
+  if (stickerSearchQuery.value.trim()) return false
+  if (activeStickerTab.value === 'recent' || activeStickerTab.value === 'favorites') return false
+  return Boolean(currentStickerPack.value.animated)
+})
+
+const onStickerImgError = handleStickerImgError
+
+const openStickerPreview = (stk: TeamStickerPayload) => {
+  previewSticker.value = stk
+}
+
+const handleToggleFavoriteSticker = async (stk: TeamStickerPayload) => {
+  const added = await toggleFavoriteSticker(stk)
+  showToast(added ? 'Đã lưu vào Nhãn dán yêu thích!' : 'Đã bỏ khỏi Nhãn dán yêu thích.')
+}
 
 // Extras Modals State
 const extrasModal = ref<'' | 'location' | 'poll' | 'todo' | 'diagram' | 'readers'>('')
@@ -2092,6 +3828,223 @@ const replyingTo = ref<TeamChatReplyMeta | null>(null)
 const editingMsgId = ref<string | null>(null)
 const editingText = ref('')
 const lightboxImage = ref<TeamChatAttachment | null>(null)
+const lightboxGallery = ref<TeamChatAttachment[]>([])
+const lightboxIndex = ref(0)
+const downloadingLightbox = ref(false)
+const quickReactMsgId = ref<string | null>(null)
+const reactionDetailMsgId = ref<string | null>(null)
+
+const imageEditor = reactive<{
+  open: boolean
+  imageUrl: string
+  imageName: string
+  mode: 'send' | 'pending'
+  pendingIndex: number
+}>({
+  open: false,
+  imageUrl: '',
+  imageName: '',
+  mode: 'send',
+  pendingIndex: -1
+})
+
+const getMyReactionEmoji = (msg: TeamChatMessage): string | null => {
+  if (!myUid.value || !msg.reactions) return null
+  for (const [em, usersMap] of Object.entries(msg.reactions)) {
+    if (usersMap && usersMap[myUid.value]) return em
+  }
+  return null
+}
+
+const getReactionTotalCount = (msg: TeamChatMessage): number => {
+  let total = 0
+  for (const usersMap of Object.values(msg.reactions || {})) {
+    if (!usersMap) continue
+    for (const v of Object.values(usersMap)) {
+      if (v) total++
+    }
+  }
+  return total
+}
+
+const getReactionTooltip = (msg: TeamChatMessage): string =>
+  getReactionEntries(msg)
+    .map((r) => `${r.emoji} ${r.names.join(', ')}`)
+    .join(' · ')
+
+const toggleReactionDetail = (msgId: string) => {
+  quickReactMsgId.value = null
+  reactionDetailMsgId.value = reactionDetailMsgId.value === msgId ? null : msgId
+}
+
+const adjustZaloTrayPosition = (ev: Event) => {
+  const anchor = ev.currentTarget as HTMLElement | null
+  const container = msgScrollRef.value
+  if (!anchor || !container) return
+  const tray = anchor.querySelector('.tc-zalo-react-tray') as HTMLElement | null
+  const cRect = container.getBoundingClientRect()
+  const aRect = anchor.getBoundingClientRect()
+  const trayW = tray?.offsetWidth || 256
+  const rightEdge = aRect.right - 6
+  const leftEdge = rightEdge - trayW
+  const minLeft = cRect.left + 8
+  let shift = leftEdge < minLeft ? Math.ceil(minLeft - leftEdge) : 0
+  // Đảm bảo không vượt mép phải khung chat sau khi dịch
+  const maxRight = cRect.right - 8
+  if (rightEdge + shift > maxRight) {
+    shift = Math.floor(maxRight - rightEdge)
+  }
+  anchor.style.setProperty('--tray-shift-x', `${shift}px`)
+}
+
+const handleCornerReactBtnClick = async (msg: TeamChatMessage) => {
+  reactionDetailMsgId.value = null
+  const isTouchDevice =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    !window.matchMedia('(hover: hover)').matches
+
+  if (isTouchDevice) {
+    quickReactMsgId.value = quickReactMsgId.value === msg.id ? null : msg.id
+    return
+  }
+
+  // Trên desktop: di chuột tự bung thanh 6 icon + nút X; bấm thẳng vào nút tròn giống Zalo Desktop (chưa react -> thả Like, đã react -> hủy nhanh)
+  if (!activeTopic.value) return
+  quickReactMsgId.value = null
+  const currentMine = getMyReactionEmoji(msg)
+  if (currentMine) {
+    await clearMyMessageReactions(activeTopic.value.id, msg).catch(() => {})
+  } else {
+    await setMessageReaction(activeTopic.value.id, msg, '👍').catch(() => {})
+  }
+}
+
+const handleSelectZaloReaction = async (msg: TeamChatMessage, emoji: string) => {
+  quickReactMsgId.value = null
+  reactionDetailMsgId.value = null
+  if (!activeTopic.value) return
+  await setMessageReaction(activeTopic.value.id, msg, emoji).catch(() => {})
+}
+
+const handleClearZaloReaction = async (msg: TeamChatMessage) => {
+  quickReactMsgId.value = null
+  reactionDetailMsgId.value = null
+  if (!activeTopic.value) return
+  await clearMyMessageReactions(activeTopic.value.id, msg).catch(() => {})
+}
+
+const handleDownloadLightboxImage = async () => {
+  const img = lightboxImage.value
+  if (!img?.url || downloadingLightbox.value) return
+  downloadingLightbox.value = true
+  try {
+    const res = await fetch(img.url, { mode: 'cors' })
+    if (!res.ok) throw new Error('Không thể tải ảnh.')
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = img.name || `image_${Date.now()}.png`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 4000)
+    showToast('Đã tải ảnh về thiết bị!')
+  } catch {
+    // Fallback for Cloudinary direct attachment download or new tab
+    const dlUrl = img.url.includes('/upload/')
+      ? img.url.replace('/upload/', '/upload/fl_attachment/')
+      : img.url
+    const a = document.createElement('a')
+    a.href = dlUrl
+    a.download = img.name || `image_${Date.now()}.png`
+    a.target = '_blank'
+    a.rel = 'noopener noreferrer'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    showToast('Đang tải ảnh gốc...')
+  } finally {
+    downloadingLightbox.value = false
+  }
+}
+
+const openImageEditorFromLightbox = () => {
+  const img = lightboxImage.value
+  if (!img?.url) return
+  imageEditor.imageUrl = img.url
+  imageEditor.imageName = img.name || 'image.png'
+  imageEditor.mode = 'send'
+  imageEditor.pendingIndex = -1
+  imageEditor.open = true
+}
+
+const openImageEditorForPending = (idx: number) => {
+  const att = pendingAttachments.value[idx]
+  if (!att || att.kind !== 'image') return
+  imageEditor.imageUrl = att.url
+  imageEditor.imageName = att.name || 'image.png'
+  imageEditor.mode = 'pending'
+  imageEditor.pendingIndex = idx
+  imageEditor.open = true
+}
+
+const handleImageEditorApply = async (payload: { blob: Blob; fileName: string }) => {
+  const mode = imageEditor.mode
+  const pendingIdx = imageEditor.pendingIndex
+  imageEditor.open = false
+  if (mode === 'send') {
+    closeLightbox()
+  }
+
+  uploadingCount.value += 1
+  try {
+    const uploaded = await uploadChatAttachment(payload.blob, 'image', payload.fileName)
+    if (mode === 'pending' && pendingIdx >= 0 && pendingIdx < pendingAttachments.value.length) {
+      pendingAttachments.value.splice(pendingIdx, 1, uploaded)
+      showToast('Đã cập nhật ảnh đã chỉnh sửa!')
+    } else if (activeTopic.value && !isActiveTopicLocked.value) {
+      await sendTopicMessage({
+        topicId: activeTopic.value.id,
+        topicName: resolveTopicTitle(activeTopic.value),
+        text: '',
+        attachments: [uploaded],
+        isAgent: agentMode.value,
+        type: 'image'
+      })
+      showToast('Đã gửi ảnh đã chỉnh sửa vào đoạn chat!')
+    } else {
+      pendingAttachments.value.push(uploaded)
+      showToast('Đã thêm ảnh đã chỉnh sửa vào ô nhập!')
+    }
+  } catch (err) {
+    showToast((err as Error).message || 'Không lưu được ảnh đã chỉnh sửa.')
+  } finally {
+    uploadingCount.value = Math.max(0, uploadingCount.value - 1)
+  }
+}
+
+const openLightboxGallery = (items: TeamChatAttachment[], startIndex = 0) => {
+  if (!items || items.length === 0) return
+  lightboxGallery.value = items
+  const safeIdx = Math.max(0, Math.min(startIndex, items.length - 1))
+  lightboxIndex.value = safeIdx
+  lightboxImage.value = items[safeIdx]
+}
+
+const stepLightbox = (delta: number) => {
+  const len = lightboxGallery.value.length
+  if (len <= 1) return
+  lightboxIndex.value = (lightboxIndex.value + delta + len) % len
+  lightboxImage.value = lightboxGallery.value[lightboxIndex.value]
+}
+
+const closeLightbox = () => {
+  lightboxImage.value = null
+  lightboxGallery.value = []
+  lightboxIndex.value = 0
+}
 const toastText = ref('')
 
 // Voice recording
@@ -2105,25 +4058,66 @@ let discardRecordingOnStop = false
 
 // Modals
 const profileModalOpen = ref(false)
-const profileForm = reactive({ displayName: '', photoURL: '', avatarColor: '#10b981', nameColor: '#34d399' })
+const profileForm = reactive({
+  displayName: '',
+  nickname: '',
+  roleTitle: '',
+  roleColor: '#8b5cf6',
+  photoURL: '',
+  avatarColor: '#10b981',
+  nameColor: '#34d399'
+})
 const uploadingProfileAvatar = ref(false)
 const savingProfile = ref(false)
 
 const dmModalOpen = ref(false)
+const memberRoleEditor = reactive<{
+  uid: string
+  scope: 'global' | 'topic'
+  nickname: string
+  roleTitle: string
+  roleColor: string
+  saving: boolean
+}>({
+  uid: '',
+  scope: 'global',
+  nickname: '',
+  roleTitle: '',
+  roleColor: '#8b5cf6',
+  saving: false
+})
 
 const topicModalOpen = ref(false)
 const topicModalMode = ref<'create' | 'edit'>('create')
+const uploadingTopicAvatar = ref(false)
+const topicAvatarInputRef = ref<HTMLInputElement | null>(null)
 const topicForm = reactive({
   name: '',
   description: '',
   emoji: 'chat',
+  avatarUrl: '',
   color: '#10b981',
   pinned: false,
   currentPassword: '',
   newPassword: ''
 })
 
+const avatarCropModal = reactive<{
+  open: boolean
+  target: 'profile' | 'topic'
+  imageSrc: string
+  fileName: string
+  tempBlobUrl: string
+}>({
+  open: false,
+  target: 'profile',
+  imageSrc: '',
+  fileName: '',
+  tempBlobUrl: ''
+})
+
 const notifModalOpen = ref(false)
+const savingNotif = ref(false)
 const notifDraft = ref<TeamChatNotifSettings>(createDefaultTeamNotifSettings())
 const enablingPush = ref(false)
 const uploadingNotifLogo = ref(false)
@@ -2186,6 +4180,7 @@ const customStickerInputRef = ref<HTMLInputElement | null>(null)
 let unsubMessages: (() => void) | null = null
 let unsubTyping: (() => void) | null = null
 let unsubReads: (() => void) | null = null
+let unsubDeliveries: (() => void) | null = null
 let typingClearTimer: number | null = null
 let toastTimer: number | null = null
 let preserveScrollFlag = false
@@ -2206,15 +4201,54 @@ const showToast = (msg: string) => {
 
 // Live User Helpers
 const myUid = computed(() => auth.user.value?.uid || '')
-const currentUserAvatar = computed(() => chatState.usersMap.value[myUid.value]?.photoURL || auth.user.value?.photoURL || '')
-const currentUserColor = computed(() => chatState.usersMap.value[myUid.value]?.color || auth.user.value?.avatarColor || '#10b981')
+const currentUserProfileObj = computed(() => chatState.usersMap.value[myUid.value] || null)
+const currentUserAvatar = computed(() => currentUserProfileObj.value?.photoURL || auth.user.value?.photoURL || '')
+const currentUserColor = computed(() => currentUserProfileObj.value?.color || auth.user.value?.avatarColor || '#10b981')
 const currentUserNameColor = computed(
-  () => chatState.usersMap.value[myUid.value]?.nameColor || auth.user.value?.nameColor || currentUserColor.value
+  () => currentUserProfileObj.value?.nameColor || auth.user.value?.nameColor || currentUserColor.value
+)
+const currentUserNickname = computed(
+  () => currentUserProfileObj.value?.nickname || auth.user.value?.nickname || ''
+)
+const currentUserRoleTitle = computed(
+  () => currentUserProfileObj.value?.roleTitle || auth.user.value?.roleTitle || ''
+)
+const currentUserRoleColor = computed(
+  () => currentUserProfileObj.value?.roleColor || auth.user.value?.roleColor || '#8b5cf6'
+)
+const currentUserDisplayLabel = computed(
+  () => currentUserNickname.value || auth.user.value?.displayName || 'Thành viên'
 )
 const getUserActivity = (u: TeamUser | null | undefined) => formatUserActivityStatus(u, nowTick.value)
 
 const otherMembers = computed(() => chatState.users.value.filter((u) => u.uid !== myUid.value))
 const onlineUsersCount = computed(() => chatState.users.value.filter((u) => getUserActivity(u).isOnline).length)
+
+const inlineTodoAssigneeOptions = computed<TeamChatSelectOption[]>(() => [
+  { value: '', label: 'Chưa phân việc' },
+  { value: '__ALL__', label: 'Phân việc: Cả nhóm', badge: 'Tất cả' },
+  ...chatState.users.value.map((u) => {
+    const ident = resolveMemberIdentity(u.uid, activeTopic.value, u.displayName)
+    return {
+      value: u.uid,
+      label: `Phân việc: ${ident.displayName}`,
+      badge: ident.roleTitle || undefined
+    }
+  })
+])
+
+const inlineTodoAddOptions = computed<TeamChatSelectOption[]>(() => [
+  { value: '', label: 'Phân việc' },
+  { value: '__ALL__', label: 'Cả nhóm', badge: 'Tất cả' },
+  ...chatState.users.value.map((u) => {
+    const ident = resolveMemberIdentity(u.uid, activeTopic.value, u.displayName)
+    return {
+      value: u.uid,
+      label: ident.displayName,
+      badge: ident.roleTitle || undefined
+    }
+  })
+])
 
 const sortedMembersByActivity = computed(() => {
   return [...chatState.users.value].sort((a, b) => {
@@ -2226,13 +4260,32 @@ const sortedMembersByActivity = computed(() => {
 })
 
 const getDmPeer = (topic: TeamTopic): TeamUser | null => getDmPeerUser(topic, chatState.users.value, myUid.value)
+const resolveMemberIdentity = (uid: string, topic?: TeamTopic | null, fallbackName = 'Thành viên') =>
+  resolveUserIdentity(chatState.usersMap.value[uid], topic ?? activeTopic.value, fallbackName)
+const getDmPeerIdentity = (topic: TeamTopic) => {
+  const peer = getDmPeer(topic)
+  return peer ? resolveUserIdentity(peer, topic, peer.displayName || peer.email || 'Chat cá nhân') : null
+}
 const resolveTopicTitle = (topic: TeamTopic): string => getTopicDisplayName(topic, chatState.users.value, myUid.value)
 const resolveSenderAvatar = (msg: TeamChatMessage): string => chatState.usersMap.value[msg.senderUid]?.photoURL || msg.senderAvatar || ''
-const resolveSenderName = (msg: TeamChatMessage): string => chatState.usersMap.value[msg.senderUid]?.displayName || msg.senderName || 'Thành viên'
+const resolveSenderName = (msg: TeamChatMessage): string =>
+  resolveMemberIdentity(msg.senderUid, activeTopic.value, msg.senderName || 'Thành viên').displayName
+const resolveSenderRole = (msg: TeamChatMessage): { title: string; color: string } | null => {
+  if (msg.isAgent) return null
+  const ident = resolveMemberIdentity(msg.senderUid, activeTopic.value, msg.senderName || 'Thành viên')
+  if (!ident.roleTitle) return null
+  return { title: ident.roleTitle, color: ident.roleColor }
+}
 const resolveSenderColor = (msg: TeamChatMessage): string => chatState.usersMap.value[msg.senderUid]?.color || '#38bdf8'
 const resolveSenderNameColor = (msg: TeamChatMessage): string =>
   chatState.usersMap.value[msg.senderUid]?.nameColor || chatState.usersMap.value[msg.senderUid]?.color || '#38bdf8'
 const getSafeDisplayColor = (hex?: string) => resolveContrastColor(hex, uiTheme.value === 'light')
+const getRoleBadgeStyle = (hex?: string) => {
+  const base = (hex || '#64748b').trim()
+  return {
+    '--role-dot': base
+  } as Record<string, string>
+}
 const isSenderOnline = (uid: string): boolean => getUserActivity(chatState.usersMap.value[uid]).isOnline
 
 // Lazy-loaded Conversations
@@ -2243,9 +4296,88 @@ const filteredTopics = computed(() => {
     if (topicFilter.value === 'dm' && t.kind !== 'dm') return false
     if (topicFilter.value === 'unread' && !chatState.isTopicUnread(t)) return false
     if (topicFilter.value === 'pinned' && !t.pinned) return false
+    if (topicFilter.value === 'mentions' && chatState.getTopicUnreadMentionsCount(t.id) <= 0) return false
     if (!q) return true
     return resolveTopicTitle(t).toLowerCase().includes(q) || t.description.toLowerCase().includes(q)
   })
+})
+
+const activeTopicPendingSchedules = computed(() =>
+  activeTopic.value ? schedApi.getTopicPending(activeTopic.value.id) : []
+)
+
+const myMentionNameHints = computed<string[]>(() => {
+  const u = currentUserProfileObj.value
+  const ident = resolveMemberIdentity(myUid.value, activeTopic.value)
+  return Array.from(
+    new Set(
+      [
+        ident.displayName,
+        ident.realName,
+        ident.nickname,
+        u?.displayName || '',
+        auth.user.value?.displayName || '',
+        (auth.user.value?.email || '').split('@')[0] || ''
+      ]
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2)
+    )
+  )
+})
+
+const mentionSuggestions = computed<MentionSuggestionItem[]>(() => {
+  if (!mentionMenu.open) return []
+  const q = mentionMenu.query.trim().toLowerCase()
+  const items: MentionSuggestionItem[] = []
+  if (!activeTopic.value || activeTopic.value.kind === 'group') {
+    if (!q || 'all'.includes(q) || 'cả nhóm'.includes(q) || 'ca nhom'.includes(q)) {
+      items.push({
+        uid: '__ALL__',
+        displayName: 'all',
+        roleTitle: 'Cả nhóm',
+        roleColor: '#f59e0b',
+        photoURL: '',
+        color: '#f59e0b',
+        sub: 'Thông báo cho tất cả thành viên trong nhóm',
+        isAll: true
+      })
+    }
+  }
+  const pool =
+    activeTopic.value?.kind === 'dm' && activeTopic.value.memberUids
+      ? chatState.users.value.filter((u) => Boolean(activeTopic.value?.memberUids?.[u.uid]))
+      : chatState.users.value
+  for (const u of pool) {
+    if (u.uid === myUid.value) continue
+    const ident = resolveMemberIdentity(u.uid, activeTopic.value, u.displayName)
+    const haystack = `${ident.displayName} ${ident.realName} ${ident.roleTitle} ${u.email}`.toLowerCase()
+    if (q && !haystack.includes(q)) continue
+    items.push({
+      uid: u.uid,
+      displayName: ident.displayName,
+      roleTitle: ident.roleTitle,
+      roleColor: ident.roleColor,
+      photoURL: u.photoURL || '',
+      color: u.color || '#38bdf8',
+      sub: ident.nickname && ident.nickname !== ident.realName ? ident.realName : u.email
+    })
+  }
+  return items.slice(0, 8)
+})
+
+const slashSuggestions = computed<TeamQuickTemplate[]>(() => {
+  if (!slashMenu.open) return []
+  const q = slashMenu.query.trim().toLowerCase()
+  return tplApi.allTemplates.value
+    .filter((t) => {
+      if (!q) return true
+      return (
+        t.shortcut.toLowerCase().includes(q) ||
+        t.title.toLowerCase().includes(q) ||
+        t.body.toLowerCase().includes(q)
+      )
+    })
+    .slice(0, 8)
 })
 const visibleTopics = computed(() => filteredTopics.value.slice(0, visibleTopicsLimit.value))
 const hasMoreTopics = computed(() => filteredTopics.value.length > visibleTopicsLimit.value)
@@ -2358,8 +4490,19 @@ const otherTopicReads = computed(() =>
     }))
 )
 
+const getMsgSortTs = (m: TeamChatMessage) =>
+  Math.max(
+    m.createdAt || 0,
+    m.updatedAt || 0,
+    m.poll?.updatedAt || 0,
+    m.todo?.updatedAt || 0,
+    m.diagram?.updatedAt || 0,
+    m.alarm?.updatedAt || 0,
+    m.ackUpdatedAt || 0
+  )
+
 const getReadersForMessage = (msg: TeamChatMessage): TeamReadReceipt[] =>
-  otherTopicReads.value.filter((r) => r.uid !== msg.senderUid && r.readAt >= msg.createdAt)
+  otherTopicReads.value.filter((r) => r.uid !== msg.senderUid && r.readAt >= getMsgSortTs(msg))
 
 // Map each reader -> the LAST message ID they have read in displayedMessages (just like Messenger/Zalo!)
 const lastReadMsgIdByReader = computed(() => {
@@ -2370,7 +4513,7 @@ const lastReadMsgIdByReader = computed(() => {
     for (let i = list.length - 1; i >= 0; i--) {
       const m = list[i]
       if (m.type === 'call') continue
-      if (reader.readAt >= m.createdAt) {
+      if (reader.readAt >= getMsgSortTs(m)) {
         lastMsg = m
         break
       }
@@ -2389,9 +4532,7 @@ const openReadersModalForMessage = (msg: TeamChatMessage) => {
   extrasModal.value = 'readers'
 }
 
-const getMsgSortTs = (m: TeamChatMessage) => Math.max(m.createdAt || 0, m.updatedAt || 0)
-
-// Clustered Messages (Todo / Poll / Diagram khi có cập nhật mới sẽ nổi lên mới nhất ở cuối cuộc trò chuyện)
+// Clustered Messages (Todo / Poll / Diagram / Báo thức / Xác nhận khi có cập nhật mới sẽ nổi lên mới nhất ở cuối cuộc trò chuyện)
 const displayedMessages = computed(() => {
   const base = agentOnlyFilter.value ? messages.value.filter((m) => m.isAgent) : messages.value
   return [...base].sort((a, b) => getMsgSortTs(a) - getMsgSortTs(b))
@@ -2414,6 +4555,71 @@ const formatDateGroupLabel = (dateKey: string) => {
   if (dateKey === yestKey) return 'Hôm qua'
   const [y, m, d] = dateKey.split('-')
   return `${d}/${m}/${y}`
+}
+
+const otherTopicDeliveries = computed(() =>
+  topicDeliveries.value.filter((d) => d.uid !== myUid.value)
+)
+
+const getMessageDeliveryState = (msg: TeamChatMessage): 'sent' | 'delivered' | 'seen' => {
+  if (otherTopicReads.value.some((r) => r.uid !== msg.senderUid && r.readAt >= msg.createdAt)) {
+    return 'seen'
+  }
+  if (
+    otherTopicDeliveries.value.some(
+      (d) => d.uid !== msg.senderUid && d.deliveredAt >= msg.createdAt
+    )
+  ) {
+    return 'delivered'
+  }
+  const expectedPeers =
+    activeTopic.value?.kind === 'dm' && activeTopic.value.memberUids
+      ? chatState.users.value.filter(
+          (u) => u.uid !== myUid.value && Boolean(activeTopic.value?.memberUids?.[u.uid])
+        )
+      : otherMembers.value
+  if (expectedPeers.some((u) => getUserActivity(u).isOnline)) {
+    return 'delivered'
+  }
+  return 'sent'
+}
+
+const hasUserAcked = (msg: TeamChatMessage): boolean => Boolean(myUid.value && msg.acks?.[myUid.value])
+
+const getAckSummary = (msg: TeamChatMessage) => {
+  const ackMap = msg.acks || {}
+  const acked = Object.values(ackMap)
+    .filter((a) => a && a.uid)
+    .sort((a, b) => a.at - b.at)
+  const ackedUids = new Set(acked.map((a) => a.uid))
+  const pool =
+    activeTopic.value?.kind === 'dm' && activeTopic.value.memberUids
+      ? chatState.users.value.filter(
+          (u) => u.uid !== msg.senderUid && Boolean(activeTopic.value?.memberUids?.[u.uid])
+        )
+      : chatState.users.value.filter((u) => u.uid !== msg.senderUid)
+  const pendingNames = pool
+    .filter((u) => !ackedUids.has(u.uid))
+    .map((u) => resolveMemberIdentity(u.uid, activeTopic.value, u.displayName).displayName)
+  return {
+    acked,
+    pendingNames,
+    expectedTotal: Math.max(acked.length, pool.length)
+  }
+}
+
+const handleToggleMessageAck = async (msg: TeamChatMessage) => {
+  if (!activeTopic.value) return
+  try {
+    const acked = await toggleMessageAck(activeTopic.value.id, msg)
+    showToast(acked ? 'Đã xác nhận đã nhận tin nhắn!' : 'Đã huỷ xác nhận.')
+  } catch (err) {
+    showToast((err as Error).message)
+  }
+}
+
+const toggleAckDetail = (msgId: string) => {
+  expandedAckMsgId.value = expandedAckMsgId.value === msgId ? null : msgId
 }
 
 const CLUSTER_GAP_MS = 3 * 60 * 1000
@@ -2441,23 +4647,25 @@ const groupedMessages = computed(() => {
         prev!.type !== 'call' &&
         prev!.senderUid === msg.senderUid &&
         prev!.isAgent === msg.isAgent &&
-        Math.abs(msg.createdAt - prev!.createdAt) <= CLUSTER_GAP_MS
+        Math.abs(getMsgSortTs(msg) - getMsgSortTs(prev!)) <= CLUSTER_GAP_MS
       const sameAsNext =
         Boolean(next) &&
         msg.type !== 'call' &&
         next!.type !== 'call' &&
         next!.senderUid === msg.senderUid &&
         next!.isAgent === msg.isAgent &&
-        Math.abs(next!.createdAt - msg.createdAt) <= CLUSTER_GAP_MS
+        Math.abs(getMsgSortTs(next!) - getMsgSortTs(msg)) <= CLUSTER_GAP_MS
       const seenByHere = lastReadMsgIdByReader.value.get(msg.id) || []
       const latestReadAt = seenByHere.reduce((mx, r) => Math.max(mx, r.readAt), 0)
+      const deliveryState = isMine ? getMessageDeliveryState(msg) : 'sent'
       return {
         msg,
         isMine,
         isFirstInCluster: !sameAsPrev,
         isLastInCluster: !sameAsNext,
         seenByHere,
-        latestReadAt
+        latestReadAt,
+        deliveryState
       }
     })
     return { dateKey: g.dateKey, dateLabel: g.dateLabel, rows }
@@ -2580,13 +4788,44 @@ const formatBytes = (bytes: number) => {
 }
 const getAttachmentsByKind = (msg: TeamChatMessage, kind: TeamChatAttachment['kind']) =>
   (msg.attachments || []).filter((a) => a.kind === kind)
+
+const isPureImageMessage = (msg: TeamChatMessage): boolean => {
+  if (!msg || msg.deleted) return false
+  const imgs = getAttachmentsByKind(msg, 'image')
+  if (imgs.length === 0) return false
+  const hasOtherAtts = (msg.attachments || []).some((a) => a.kind !== 'image')
+  const hasRich = Boolean(
+    msg.poll || msg.todo || msg.diagram || msg.location || msg.alarm || msg.sticker
+  )
+  return (
+    !(msg.text || '').trim() &&
+    !hasOtherAtts &&
+    !hasRich &&
+    !msg.replyTo &&
+    !msg.forwardedFrom &&
+    !msg.requireAck
+  )
+}
+
+const getImageGridClass = (count: number): string => {
+  if (count <= 1) return 'is-cnt-1'
+  if (count === 2) return 'is-cnt-2'
+  if (count === 3) return 'is-cnt-3'
+  if (count === 4) return 'is-cnt-4'
+  if (count === 5) return 'is-cnt-5'
+  return 'is-cnt-many'
+}
 const getReactionEntries = (msg: TeamChatMessage) =>
   Object.entries(msg.reactions || {})
     .map(([emoji, usersMap]) => {
       const uids = Object.keys(usersMap || {}).filter((k) => usersMap[k])
-      return { emoji, count: uids.length, mine: Boolean(myUid.value && uids.includes(myUid.value)) }
+      const names = uids.map((uid) =>
+        resolveMemberIdentity(uid, activeTopic.value, chatState.usersMap.value[uid]?.displayName || 'Thành viên').displayName
+      )
+      return { emoji, count: uids.length, mine: Boolean(myUid.value && uids.includes(myUid.value)), names }
     })
     .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count)
 
 // Rich Text Formatting Helpers
 const wrapSelection = (before: string, after: string, placeholder: string) => {
@@ -2635,15 +4874,22 @@ const insertTextAtCursor = (snippet: string) => {
   })
 }
 
-// Subscribe Messages, Typing & Read Receipts
+// Subscribe Messages, Typing, Delivery & Read Receipts
 function subscribeSelectedTopic(topicId: string) {
   if (typeof unsubMessages === 'function') { unsubMessages(); unsubMessages = null }
   if (typeof unsubTyping === 'function') { unsubTyping(); unsubTyping = null }
   if (typeof unsubReads === 'function') { unsubReads(); unsubReads = null }
+  if (typeof unsubDeliveries === 'function') { unsubDeliveries(); unsubDeliveries = null }
 
   messages.value = []
   topicReads.value = []
+  topicDeliveries.value = []
   typingUsers.value = []
+  selectionMode.value = false
+  selectedMsgIds.value = []
+  expandedAckMsgId.value = null
+  mentionMenu.open = false
+  slashMenu.open = false
   hasMoreOlder.value = false
   loadingOlder.value = false
   oldestPageKey = ''
@@ -2666,6 +4912,10 @@ function subscribeSelectedTopic(topicId: string) {
     topicReads.value = receipts
   })
 
+  unsubDeliveries = subscribeTopicDeliveries(topicId, (receipts) => {
+    topicDeliveries.value = receipts
+  })
+
   unsubMessages = subscribeLatestTopicMessages(
     topicId,
     PAGE_SIZE,
@@ -2685,8 +4935,18 @@ function subscribeSelectedTopic(topicId: string) {
       const map = new Map<string, TeamChatMessage>()
       for (const old of messages.value) map.set(old.id, old)
       for (const m of latest) map.set(m.id, m)
+
+      // Nếu tin nhắn tương tác mới nhất (Todo / Poll / Diagram / Báo thức / Xác nhận) nằm ở trang cũ, tự kéo về luôn
+      const latestMeta = activeTopic.value?.id === topicId ? activeTopic.value?.latestInteractive : null
+      if (latestMeta?.msgId && latestMeta.updatedAt && !map.has(latestMeta.msgId)) {
+        const extraLatest = await fetchTopicMessageById(topicId, latestMeta.msgId)
+        if (extraLatest && selectedTopicId.value === topicId) {
+          map.set(extraLatest.id, extraLatest)
+        }
+      }
+
       const prevTailSig = messages.value.length
-        ? `${messages.value[messages.value.length - 1].id}_${messages.value[messages.value.length - 1].updatedAt || 0}`
+        ? `${messages.value[messages.value.length - 1].id}_${getMsgSortTs(messages.value[messages.value.length - 1])}`
         : ''
       const merged = Array.from(map.values()).sort((a, b) => getMsgSortTs(a) - getMsgSortTs(b))
       messages.value = merged
@@ -2696,7 +4956,7 @@ function subscribeSelectedTopic(topicId: string) {
       }
 
       const newTailSig = merged.length
-        ? `${merged[merged.length - 1].id}_${merged[merged.length - 1].updatedAt || 0}`
+        ? `${merged[merged.length - 1].id}_${getMsgSortTs(merged[merged.length - 1])}`
         : ''
       if (newTailSig && newTailSig !== prevTailSig) void markTopicRead(topicId)
 
@@ -2734,7 +4994,7 @@ const selectTopic = (topicId: string) => {
 
 watch([selectedTopicId, isActiveTopicLocked], ([id]) => subscribeSelectedTopic(id))
 
-// Khi có cập nhật mới trên Todo / Poll / Diagram (kể cả thẻ tạo từ trang cũ), tự kéo về và đẩy xuống cuối để dễ thấy nhất
+// Khi có cập nhật mới trên Todo / Poll / Diagram / Báo thức / Xác nhận (kể cả tin tạo từ trang cũ), tự kéo về và đẩy xuống cuối để dễ thấy nhất
 watch(
   () => activeTopic.value?.latestInteractive?.updatedAt,
   async (updAt) => {
@@ -2775,6 +5035,19 @@ watch(
   }
 )
 
+watch(
+  () => [route.query.alarm, alarmsApi.alarms.value.length],
+  () => {
+    const qAlarm = typeof route.query.alarm === 'string' ? route.query.alarm : ''
+    if (qAlarm && alarmsApi.alarms.value.length > 0) {
+      openAlarmFromDeepLink(qAlarm)
+      const nextQuery = { ...route.query }
+      delete nextQuery.alarm
+      void router.replace({ path: route.path, query: nextQuery }).catch(() => {})
+    }
+  }
+)
+
 // Context Menu Dispatchers
 const handleContextMsgAction = async (payload: { action: string; message: TeamChatMessage; emoji?: string }) => {
   contextMenu.open = false
@@ -2784,8 +5057,21 @@ const handleContextMsgAction = async (payload: { action: string; message: TeamCh
     case 'react':
       if (payload.emoji) await handleToggleReaction(msg, payload.emoji)
       break
+    case 'favorite-sticker':
+      if (msg.type === 'sticker' && msg.sticker) {
+        await handleToggleFavoriteSticker(msg.sticker)
+      }
+      break
     case 'reply':
       startReply(msg)
+      break
+    case 'forward':
+      forwardModal.messages = [msg]
+      forwardModal.open = true
+      break
+    case 'select':
+      selectionMode.value = true
+      selectedMsgIds.value = [msg.id]
       break
     case 'pin':
       if (isMsgPinned(msg.id)) {
@@ -2796,6 +5082,18 @@ const handleContextMsgAction = async (payload: { action: string; message: TeamCh
         showToast('Đã ghim tin nhắn lên đầu cuộc trò chuyện!')
       }
       break
+    case 'alarm': {
+      const snippet = (
+        msg.text ||
+        (msg.todo ? msg.todo.title : msg.poll ? msg.poll.question : '')
+      ).trim()
+      openAlarmCreateModal({
+        title: snippet ? snippet.slice(0, 80) : `Nhắc tin nhắn từ ${resolveSenderName(msg)}`,
+        note: snippet.length > 80 ? snippet.slice(0, 360) : '',
+        sourceMsgId: msg.id
+      })
+      break
+    }
     case 'copy':
       if (msg.text && navigator.clipboard) {
         await navigator.clipboard.writeText(msg.text).catch(() => {})
@@ -2908,13 +5206,26 @@ const handleSendDiagram = async (diagram: TeamDiagramPayload) => {
 const handleSendSticker = async (stk: ChatStickerItem | TeamStickerPayload) => {
   if (!activeTopic.value) return
   activePopover.value = ''
+  const cleanPayload: TeamStickerPayload = {
+    id: stk.id || `stk_${Date.now()}`,
+    label: stk.label || 'Nhãn dán',
+    caption: stk.caption || '',
+    emoji: stk.emoji || '',
+    bg: stk.bg || 'transparent',
+    accent: stk.accent || '#ffffff',
+    url: stk.url,
+    packId: stk.packId,
+    packName: stk.packName,
+    animated: Boolean(stk.animated)
+  }
+  recordStickerUsed(cleanPayload)
   await sendTopicMessage({
     topicId: activeTopic.value.id,
     topicName: resolveTopicTitle(activeTopic.value),
     text: '',
     isAgent: agentMode.value,
     type: 'sticker',
-    sticker: { ...stk }
+    sticker: cleanPayload
   }).catch((e) => showToast(e.message))
 }
 
@@ -2925,16 +5236,27 @@ const handleUploadCustomSticker = async (ev: Event) => {
   if (!file || !activeTopic.value) return
   uploadingCount.value += 1
   try {
-    const url = await uploadImageToCloudinary(file, `sticker_${Date.now()}.png`)
-    await handleSendSticker({
+    const ext = file.name.toLowerCase().endsWith('.gif')
+      ? 'gif'
+      : file.name.toLowerCase().endsWith('.webp')
+        ? 'webp'
+        : 'png'
+    const url = await uploadImageToCloudinary(file, `sticker_${Date.now()}.${ext}`)
+    const customStk: TeamStickerPayload = {
       id: `custom_stk_${Date.now()}`,
-      label: file.name,
+      label: file.name.replace(/\.[^.]+$/, '') || 'Nhãn dán riêng',
       caption: '',
       emoji: '',
       bg: 'transparent',
-      accent: '#fff',
-      url
-    })
+      accent: '#ffffff',
+      url,
+      packId: 'favorites',
+      packName: 'Nhãn dán của tôi',
+      animated: ext === 'gif'
+    }
+    await toggleFavoriteSticker(customStk)
+    await handleSendSticker(customStk)
+    showToast('Đã gửi & lưu nhãn dán vào mục Yêu thích!')
   } catch (err) {
     showToast((err as Error).message || 'Không tải được ảnh nhãn dán.')
   } finally {
@@ -3029,25 +5351,201 @@ const handleOpenDirectChat = async (targetUser: TeamUser) => {
 
 const openProfileModal = () => {
   profileForm.displayName = auth.user.value?.displayName || ''
+  profileForm.nickname = currentUserNickname.value
+  profileForm.roleTitle = currentUserRoleTitle.value
+  profileForm.roleColor = currentUserRoleColor.value || '#8b5cf6'
   profileForm.photoURL = currentUserAvatar.value
   profileForm.avatarColor = currentUserColor.value
   profileForm.nameColor = currentUserNameColor.value
   profileModalOpen.value = true
 }
 
-const handleProfileAvatarUpload = async (ev: Event) => {
+const applyProfileRolePreset = (preset: TeamRolePreset) => {
+  profileForm.roleTitle = preset.label
+  profileForm.roleColor = preset.color
+}
+
+const loadMemberRoleDraft = (u: TeamUser, scope: 'global' | 'topic') => {
+  memberRoleEditor.scope = scope
+  if (scope === 'topic' && activeTopic.value) {
+    const alias = activeTopic.value.memberAliases?.[u.uid]
+    memberRoleEditor.nickname = alias?.nickname || ''
+    memberRoleEditor.roleTitle = alias?.roleTitle || ''
+    memberRoleEditor.roleColor = alias?.roleColor || u.roleColor || '#8b5cf6'
+  } else {
+    memberRoleEditor.nickname = u.nickname || ''
+    memberRoleEditor.roleTitle = u.roleTitle || ''
+    memberRoleEditor.roleColor = u.roleColor || '#8b5cf6'
+  }
+}
+
+const openMembersRoleModal = (autoOpenSelf = false) => {
+  memberRoleEditor.uid = ''
+  dmModalOpen.value = true
+  if (autoOpenSelf) {
+    const target =
+      (activeTopic.value?.kind === 'dm' ? getDmPeer(activeTopic.value) : null) ||
+      chatState.usersMap.value[myUid.value] ||
+      sortedMembersByActivity.value[0]
+    if (target) {
+      memberRoleEditor.uid = target.uid
+      const hasTopicAlias = Boolean(activeTopic.value?.memberAliases?.[target.uid])
+      loadMemberRoleDraft(target, hasTopicAlias ? 'topic' : 'global')
+    }
+  }
+}
+
+const closeMembersRoleModal = () => {
+  dmModalOpen.value = false
+  memberRoleEditor.uid = ''
+}
+
+const toggleMemberRoleEditor = (u: TeamUser) => {
+  if (memberRoleEditor.uid === u.uid) {
+    memberRoleEditor.uid = ''
+    return
+  }
+  memberRoleEditor.uid = u.uid
+  const hasTopicAlias = Boolean(activeTopic.value?.memberAliases?.[u.uid])
+  loadMemberRoleDraft(u, hasTopicAlias ? 'topic' : 'global')
+}
+
+const switchMemberRoleScope = (u: TeamUser, scope: 'global' | 'topic') => {
+  loadMemberRoleDraft(u, scope)
+}
+
+const applyMemberRolePreset = (preset: TeamRolePreset) => {
+  memberRoleEditor.roleTitle = preset.label
+  memberRoleEditor.roleColor = preset.color
+}
+
+const handleSaveMemberRole = async (u: TeamUser) => {
+  memberRoleEditor.saving = true
+  try {
+    if (memberRoleEditor.scope === 'topic' && activeTopic.value) {
+      await updateTopicMemberAlias(activeTopic.value.id, u.uid, {
+        nickname: memberRoleEditor.nickname,
+        roleTitle: memberRoleEditor.roleTitle,
+        roleColor: memberRoleEditor.roleColor
+      })
+      showToast(`Đã cập nhật Role & Biệt danh riêng phòng này cho ${u.displayName}!`)
+    } else {
+      await updateTeamUserRoleProfile(u.uid, {
+        nickname: memberRoleEditor.nickname,
+        roleTitle: memberRoleEditor.roleTitle,
+        roleColor: memberRoleEditor.roleColor
+      })
+      showToast(`Đã cập nhật Role & Biệt danh cho ${u.displayName}!`)
+    }
+    memberRoleEditor.uid = ''
+  } catch (err) {
+    showToast((err as Error).message || 'Không lưu được Role & Biệt danh.')
+  } finally {
+    memberRoleEditor.saving = false
+  }
+}
+
+const handleClearMemberRole = async (u: TeamUser) => {
+  memberRoleEditor.saving = true
+  try {
+    if (memberRoleEditor.scope === 'topic' && activeTopic.value) {
+      await updateTopicMemberAlias(activeTopic.value.id, u.uid, null)
+      showToast(`Đã gỡ Role & Biệt danh riêng phòng này của ${u.displayName}.`)
+    } else {
+      await updateTeamUserRoleProfile(u.uid, {
+        nickname: '',
+        roleTitle: '',
+        roleColor: '#8b5cf6'
+      })
+      showToast(`Đã gỡ Role & Biệt danh của ${u.displayName}.`)
+    }
+    memberRoleEditor.uid = ''
+  } catch (err) {
+    showToast((err as Error).message || 'Không gỡ được Role & Biệt danh.')
+  } finally {
+    memberRoleEditor.saving = false
+  }
+}
+
+const closeAvatarCropModal = () => {
+  avatarCropModal.open = false
+  if (avatarCropModal.tempBlobUrl) {
+    URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
+    avatarCropModal.tempBlobUrl = ''
+  }
+  avatarCropModal.imageSrc = ''
+}
+
+const openAvatarCropForFile = (target: 'profile' | 'topic', file: File) => {
+  if (avatarCropModal.tempBlobUrl) {
+    URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
+  }
+  const blobUrl = URL.createObjectURL(file)
+  avatarCropModal.target = target
+  avatarCropModal.tempBlobUrl = blobUrl
+  avatarCropModal.imageSrc = blobUrl
+  avatarCropModal.fileName = file.name || `${target}_avatar.png`
+  avatarCropModal.open = true
+}
+
+const openExistingAvatarCrop = (target: 'profile' | 'topic') => {
+  const url = target === 'topic' ? topicForm.avatarUrl : profileForm.photoURL
+  if (!url) return
+  if (avatarCropModal.tempBlobUrl) {
+    URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
+    avatarCropModal.tempBlobUrl = ''
+  }
+  avatarCropModal.target = target
+  avatarCropModal.imageSrc = url
+  avatarCropModal.fileName = target === 'topic' ? 'group_avatar.png' : 'profile_avatar.png'
+  avatarCropModal.open = true
+}
+
+const handleProfileAvatarUpload = (ev: Event) => {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  uploadingProfileAvatar.value = true
-  try {
-    profileForm.photoURL = await uploadImageToCloudinary(file, `avatar_${myUid.value}_${Date.now()}.png`)
-    showToast('Đã tải ảnh Avatar! Bấm "Lưu hồ sơ" để áp dụng.')
-  } catch (err) {
-    showToast((err as Error).message || 'Tải ảnh thất bại.')
-  } finally {
-    uploadingProfileAvatar.value = false
+  openAvatarCropForFile('profile', file)
+}
+
+const handleTopicAvatarPick = (ev: Event) => {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  openAvatarCropForFile('topic', file)
+}
+
+const handleAvatarCropApply = async (payload: { blob: Blob; fileName: string }) => {
+  const target = avatarCropModal.target
+  closeAvatarCropModal()
+  if (target === 'profile') {
+    uploadingProfileAvatar.value = true
+    try {
+      profileForm.photoURL = await uploadImageToCloudinary(
+        payload.blob,
+        `avatar_${myUid.value}_${Date.now()}.webp`
+      )
+      showToast('Đã căn chỉnh & tải ảnh Avatar! Bấm "Lưu hồ sơ" để áp dụng.')
+    } catch (err) {
+      showToast((err as Error).message || 'Tải ảnh thất bại.')
+    } finally {
+      uploadingProfileAvatar.value = false
+    }
+  } else {
+    uploadingTopicAvatar.value = true
+    try {
+      topicForm.avatarUrl = await uploadImageToCloudinary(
+        payload.blob,
+        `topic_ava_${Date.now()}.webp`
+      )
+      showToast('Đã căn chỉnh & tải ảnh đại diện nhóm!')
+    } catch (err) {
+      showToast((err as Error).message || 'Tải ảnh nhóm thất bại.')
+    } finally {
+      uploadingTopicAvatar.value = false
+    }
   }
 }
 
@@ -3056,12 +5554,15 @@ const handleSaveProfile = async () => {
   try {
     await updateCurrentUserProfile({
       displayName: profileForm.displayName,
+      nickname: profileForm.nickname,
+      roleTitle: profileForm.roleTitle,
+      roleColor: profileForm.roleColor,
       photoURL: profileForm.photoURL,
       avatarColor: profileForm.avatarColor,
       nameColor: profileForm.nameColor
     })
     profileModalOpen.value = false
-    showToast('Đã cập nhật Avatar & Màu tên cá nhân!')
+    showToast('Đã cập nhật Hồ sơ, Role & Biệt danh cá nhân!')
   } catch (err) {
     showToast((err as Error).message)
   } finally {
@@ -3287,13 +5788,145 @@ const cancelVoiceRecording = () => {
   mediaRecorder.stop()
 }
 
-// Composer keyboard shortcuts (Enter to send, Ctrl+B / Ctrl+I / Ctrl+U formatting)
+// Multi-Select, Forward, Schedule, Search, Quick Templates & Autocomplete Handlers
+const toggleSelectMessage = (msgId: string) => {
+  if (selectedMsgIds.value.includes(msgId)) {
+    selectedMsgIds.value = selectedMsgIds.value.filter((id) => id !== msgId)
+  } else {
+    selectedMsgIds.value = [...selectedMsgIds.value, msgId]
+  }
+}
+
+const exitSelectionMode = () => {
+  selectionMode.value = false
+  selectedMsgIds.value = []
+}
+
+const openForwardSelectedMessages = () => {
+  const picked = messages.value.filter((m) => selectedMsgIds.value.includes(m.id) && !m.deleted)
+  if (picked.length === 0) return
+  forwardModal.messages = picked
+  forwardModal.open = true
+}
+
+const handleForwardDone = (count: number, targetCount: number) => {
+  forwardModal.open = false
+  forwardModal.messages = []
+  exitSelectionMode()
+  showToast(`Đã chuyển tiếp ${count} tin nhắn tới ${targetCount} cuộc trò chuyện!`)
+}
+
+const openScheduleModal = (mode: 'list' | 'create') => {
+  scheduleModal.mode = mode
+  scheduleModal.open = true
+}
+
+const handleScheduledFromDraft = () => {
+  draftText.value = ''
+  pendingAttachments.value = []
+  requireAckMode.value = false
+  pendingMentionUids.clear()
+  if (composerInputRef.value) composerInputRef.value.style.height = 'auto'
+}
+
+const openSearchModal = (
+  typeFilter: 'all' | 'media' | 'file' | 'link' | 'todo_poll' | 'alarm' | 'ack' | 'mention' = 'all'
+) => {
+  searchModal.typeFilter = typeFilter
+  searchModal.open = true
+}
+
+const handleSearchJump = async (payload: { topicId: string; msgId: string }) => {
+  searchModal.open = false
+  if (payload.topicId && payload.topicId !== selectedTopicId.value) {
+    selectTopic(payload.topicId)
+    await nextTick()
+    window.setTimeout(() => {
+      void jumpToMessage(payload.msgId)
+    }, 380)
+  } else {
+    await jumpToMessage(payload.msgId)
+  }
+}
+
+const handleInsertQuickTemplate = (tpl: TeamQuickTemplate) => {
+  quickTemplatesModalOpen.value = false
+  const cur = draftText.value
+  draftText.value = cur && !cur.endsWith(' ') && !cur.endsWith('\n') ? `${cur} ${tpl.body}` : `${cur}${tpl.body}`
+  slashMenu.open = false
+  nextTick(() => {
+    composerInputRef.value?.focus()
+    handleDraftInput()
+  })
+}
+
+const syncComposerAutocompletes = () => {
+  const el = composerInputRef.value
+  const val = draftText.value
+  const cursor = el?.selectionStart ?? val.length
+
+  const slashMatch = val.match(/^\/([a-zA-Z0-9_-]*)$/)
+  if (slashMatch) {
+    slashMenu.open = true
+    slashMenu.query = slashMatch[1] || ''
+    slashMenu.activeIndex = 0
+    mentionMenu.open = false
+    return
+  }
+  slashMenu.open = false
+
+  const beforeCursor = val.slice(0, cursor)
+  const atMatch = beforeCursor.match(/(^|[\s(>])@([^\s@\[\]]{0,24})$/)
+  if (atMatch) {
+    mentionMenu.open = true
+    mentionMenu.query = atMatch[2] || ''
+    mentionMenu.startIdx = beforeCursor.length - (atMatch[2].length + 1)
+    mentionMenu.activeIndex = 0
+  } else {
+    mentionMenu.open = false
+  }
+}
+
+const selectMentionSuggestion = (item: MentionSuggestionItem) => {
+  const el = composerInputRef.value
+  const val = draftText.value
+  const cursor = el?.selectionStart ?? val.length
+  const start = mentionMenu.startIdx >= 0 ? mentionMenu.startIdx : cursor
+  const token = item.isAll ? '@all ' : `@[${item.displayName}] `
+  draftText.value = `${val.slice(0, start)}${token}${val.slice(cursor)}`
+  pendingMentionUids.add(item.uid)
+  mentionMenu.open = false
+  nextTick(() => {
+    if (el) {
+      el.focus()
+      const pos = start + token.length
+      el.setSelectionRange(pos, pos)
+    }
+    handleDraftInput()
+  })
+}
+
+const applySlashTemplate = (tpl: TeamQuickTemplate) => {
+  draftText.value = tpl.body
+  slashMenu.open = false
+  nextTick(() => {
+    const el = composerInputRef.value
+    if (el) {
+      el.focus()
+      el.setSelectionRange(tpl.body.length, tpl.body.length)
+    }
+    handleDraftInput()
+  })
+}
+
+// Composer keyboard shortcuts (Enter to send, Ctrl+B / Ctrl+I / Ctrl+U formatting, @mention & /slash navigation)
 const handleDraftInput = () => {
   const el = composerInputRef.value
   if (el) {
     el.style.height = 'auto'
     el.style.height = `${Math.min(140, Math.max(34, el.scrollHeight))}px`
   }
+  syncComposerAutocompletes()
   if (selectedTopicId.value && !isActiveTopicLocked.value) {
     setTopicTypingState(selectedTopicId.value, Boolean(draftText.value.trim()), agentMode.value)
     if (typingClearTimer !== null) window.clearTimeout(typingClearTimer)
@@ -3304,6 +5937,56 @@ const handleDraftInput = () => {
 }
 
 const handleComposerKeydown = (ev: KeyboardEvent) => {
+  if (mentionMenu.open && mentionSuggestions.value.length > 0) {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      mentionMenu.activeIndex = (mentionMenu.activeIndex + 1) % mentionSuggestions.value.length
+      return
+    }
+    if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      mentionMenu.activeIndex =
+        (mentionMenu.activeIndex - 1 + mentionSuggestions.value.length) % mentionSuggestions.value.length
+      return
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault()
+      const picked = mentionSuggestions.value[mentionMenu.activeIndex] || mentionSuggestions.value[0]
+      if (picked) selectMentionSuggestion(picked)
+      return
+    }
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      mentionMenu.open = false
+      return
+    }
+  }
+
+  if (slashMenu.open && slashSuggestions.value.length > 0) {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      slashMenu.activeIndex = (slashMenu.activeIndex + 1) % slashSuggestions.value.length
+      return
+    }
+    if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      slashMenu.activeIndex =
+        (slashMenu.activeIndex - 1 + slashSuggestions.value.length) % slashSuggestions.value.length
+      return
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault()
+      const picked = slashSuggestions.value[slashMenu.activeIndex] || slashSuggestions.value[0]
+      if (picked) applySlashTemplate(picked)
+      return
+    }
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      slashMenu.open = false
+      return
+    }
+  }
+
   if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey) {
     const k = ev.key.toLowerCase()
     if (k === 'b') { ev.preventDefault(); wrapSelection('**', '**', 'chữ đậm'); return }
@@ -3323,17 +6006,27 @@ const handleSend = async (asAgent: boolean) => {
   if (!text && !atts.length) return
   sending.value = true
   try {
+    const explicitMentions: Record<string, boolean> = {}
+    for (const uid of pendingMentionUids) {
+      explicitMentions[uid] = true
+    }
     await sendTopicMessage({
       topicId: activeTopic.value.id,
       topicName: resolveTopicTitle(activeTopic.value),
       text,
       attachments: atts,
       replyTo: replyingTo.value,
-      isAgent: Boolean(asAgent)
+      isAgent: Boolean(asAgent),
+      mentions: Object.keys(explicitMentions).length > 0 ? explicitMentions : undefined,
+      requireAck: requireAckMode.value
     })
     draftText.value = ''
     pendingAttachments.value = []
     replyingTo.value = null
+    requireAckMode.value = false
+    pendingMentionUids.clear()
+    mentionMenu.open = false
+    slashMenu.open = false
     activePopover.value = ''
     if (composerInputRef.value) composerInputRef.value.style.height = 'auto'
     setTopicTypingState(activeTopic.value.id, false, asAgent)
@@ -3404,7 +6097,7 @@ const handleJoinOngoingCall = async (c: TeamCallDoc) => {
 // Topic Modal
 const openCreateTopicModal = () => {
   topicModalMode.value = 'create'
-  Object.assign(topicForm, { name: '', description: '', emoji: 'chat', color: '#10b981', pinned: false, currentPassword: '', newPassword: '' })
+  Object.assign(topicForm, { name: '', description: '', emoji: 'chat', avatarUrl: '', color: '#10b981', pinned: false, currentPassword: '', newPassword: '' })
   topicModalOpen.value = true
 }
 const openEditTopicModal = () => {
@@ -3414,6 +6107,7 @@ const openEditTopicModal = () => {
     name: activeTopic.value.name,
     description: activeTopic.value.description,
     emoji: resolveTopicIconKey(activeTopic.value.emoji),
+    avatarUrl: activeTopic.value.avatarUrl || '',
     color: activeTopic.value.color || '#10b981',
     pinned: Boolean(activeTopic.value.pinned),
     currentPassword: '',
@@ -3434,6 +6128,7 @@ const submitTopicModal = async () => {
         name: topicForm.name,
         description: topicForm.description,
         emoji: topicForm.emoji,
+        avatarUrl: topicForm.avatarUrl,
         color: topicForm.color,
         pinned: topicForm.pinned,
         password: topicForm.newPassword
@@ -3448,6 +6143,7 @@ const submitTopicModal = async () => {
           name: topicForm.name.trim() || activeTopic.value.name,
           description: topicForm.description.trim(),
           emoji: topicForm.emoji,
+          avatarUrl: topicForm.avatarUrl.trim(),
           color: topicForm.color,
           pinned: topicForm.pinned
         })
@@ -3536,25 +6232,72 @@ const handleEnablePush = async () => {
   try { notifStatusMsg.value = await enableTeamChatPush(notifDraft.value.vapidKey) } catch (err) { showToast((err as Error).message) } finally { enablingPush.value = false }
 }
 const handleSaveNotifSettings = async () => {
-  await saveTeamNotifSettings(notifDraft.value)
-  notifStatusMsg.value = 'Đã lưu cài đặt!'
-  showToast('Đã lưu cài đặt thông báo.')
+  savingNotif.value = true
+  try {
+    // Cài đặt được lưu trên máy ngay; không bắt người dùng chờ khi mạng yếu
+    const synced = await Promise.race([
+      saveTeamNotifSettings(notifDraft.value).then(() => true),
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), 2500))
+    ])
+    notifModalOpen.value = false
+    showToast(synced ? 'Đã lưu cài đặt thông báo.' : 'Đã lưu trên máy này, sẽ đồng bộ khi có mạng.')
+  } catch (err) {
+    showToast((err as Error).message || 'Không lưu được cài đặt. Vui lòng thử lại.')
+  } finally {
+    savingNotif.value = false
+  }
 }
 const handleTestNotif = async (asAgent: boolean) => {
-  await saveTeamNotifSettings(notifDraft.value)
+  void saveTeamNotifSettings(notifDraft.value)
   notifStatusMsg.value = await sendTestTeamNotification(asAgent, notifDraft.value)
 }
 
 const handleGlobalKeydown = (ev: KeyboardEvent) => {
+  if (lightboxImage.value) {
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      closeLightbox()
+      return
+    }
+    if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      stepLightbox(-1)
+      return
+    }
+    if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      stepLightbox(1)
+      return
+    }
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault()
+    openSearchModal('all')
+    return
+  }
   if (ev.key === 'Escape') {
     if (confirmModal.open) {
       resolveConfirmModal(false)
       return
     }
+    if (selectionMode.value) {
+      exitSelectionMode()
+      return
+    }
+    mentionMenu.open = false
+    slashMenu.open = false
     contextMenu.open = false
+    quickReactMsgId.value = null
+    reactionDetailMsgId.value = null
     activePopover.value = ''
     headerMenuOpen.value = false
     extrasModal.value = ''
+    alarmModal.open = false
+    forwardModal.open = false
+    scheduleModal.open = false
+    searchModal.open = false
+    quickTemplatesModalOpen.value = false
+    previewSticker.value = null
     zoomedDiagram.value = null
   }
 }
@@ -3587,6 +6330,10 @@ onMounted(async () => {
   startNotifSettingsSync()
   startTeamChatGlobalWatchers()
   startCallGlobalWatcher()
+  startAlarmGlobalWatcher()
+  startScheduledMessagesWatcher()
+  startQuickTemplatesWatcher()
+  startStickerLibraryWatcher()
   const defaultId = await ensureDefaultTopicIfEmpty().catch(() => 'general')
   const qTopic = typeof route.query.topic === 'string' ? route.query.topic : ''
   selectedTopicId.value = qTopic || defaultId
@@ -3605,6 +6352,10 @@ onBeforeUnmount(() => {
   if (typeof unsubMessages === 'function') unsubMessages()
   if (typeof unsubTyping === 'function') unsubTyping()
   if (typeof unsubReads === 'function') unsubReads()
+  if (typeof unsubDeliveries === 'function') unsubDeliveries()
+  stopQuickTemplatesWatcher()
+  stopStickerLibraryWatcher()
+  if (avatarCropModal.tempBlobUrl) URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
   if (typingClearTimer !== null) window.clearTimeout(typingClearTimer)
   if (toastTimer !== null) window.clearTimeout(toastTimer)
   cleanupRecordingResources()
@@ -3693,7 +6444,9 @@ onBeforeUnmount(() => {
 .tc-conv-ava-img, .tc-conv-ava-fb { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 0.84rem; font-weight: 700; color: #fff; }
 .tc-conv-online-dot { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #0f172a; background: #10b981; }
 .tc-conv-ago-chip { position: absolute; right: -3px; bottom: -2px; padding: 0 4px; height: 15px; border-radius: 999px; background: #1e293b; border: 1.5px solid #0f172a; color: #94a3b8; font-size: 0.56rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
-.tc-topic-avatar { width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.22); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tc-topic-avatar { width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.22); display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden; }
+.tc-topic-avatar.has-img { border-color: transparent; background: transparent; }
+.tc-topic-ava-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tc-topic-avatar.is-lg { width: 38px; height: 38px; }
 
 .tc-topic-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -3763,11 +6516,11 @@ onBeforeUnmount(() => {
 .tc-dd-sep { height: 1px; background: #1e293b; margin: 3px 6px; }
 
 /* PINNED MESSAGES BAR */
-.tc-pinned-bar-wrap { background: rgba(19, 31, 54, 0.94); border-bottom: 1px solid #1e293b; }
+.tc-pinned-bar-wrap { background: rgba(19, 31, 52, 0.9); border-bottom: 1px solid #1e293b; }
 .tc-pinned-bar { padding: 7px 16px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
-.tc-pinned-ico { width: 26px; height: 26px; border-radius: 8px; background: rgba(245, 158, 11, 0.16); color: #fbbf24; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tc-pinned-ico { width: 26px; height: 26px; border-radius: 8px; background: rgba(148, 163, 184, 0.12); color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .tc-pinned-body { flex: 1; min-width: 0; }
-.tc-pinned-label { font-size: 0.69rem; font-weight: 700; color: #fbbf24; }
+.tc-pinned-label { font-size: 0.69rem; font-weight: 600; color: #94a3b8; }
 .tc-pinned-text { font-size: 0.78rem; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-pinned-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .tc-pinned-mini-btn { border: 1px solid #334155; background: #1e293b; color: #cbd5e1; border-radius: 7px; padding: 3px 8px; font-size: 0.71rem; font-weight: 700; cursor: pointer; }
@@ -3813,7 +6566,11 @@ onBeforeUnmount(() => {
 .tc-day-divider { display: flex; justify-content: center; margin: 14px 0 8px; }
 .tc-day-divider span { font-size: 0.71rem; font-weight: 700; color: #94a3b8; background: rgba(23, 35, 58, 0.9); border: 1px solid #263449; padding: 3px 12px; border-radius: 999px; }
 
-.tc-msg-row { display: flex; align-items: flex-end; gap: 9px; width: 100%; max-width: 100%; min-width: 0; margin-top: 3px; transition: background 0.35s; border-radius: 12px; padding: 1px 4px; }
+.tc-msg-row { position: relative; display: flex; align-items: flex-end; gap: 9px; width: 100%; max-width: 100%; min-width: 0; margin-top: 3px; margin-bottom: 13px; transition: background 0.35s; border-radius: 12px; padding: 1px 4px; }
+.tc-msg-row.has-reactions { margin-bottom: 15px; }
+.tc-msg-row.has-reactions .tc-app-bubble:not(.is-media-only) { min-width: 136px; }
+.tc-msg-row:hover { z-index: 15; }
+.tc-msg-row.is-react-open { z-index: 45; }
 .tc-msg-row.is-cluster-first { margin-top: 12px; }
 .tc-msg-row.is-out { justify-content: flex-end; }
 .tc-msg-row.is-call-log { justify-content: center; margin: 10px 0; }
@@ -3832,7 +6589,7 @@ onBeforeUnmount(() => {
 .tc-msg-content-col { display: flex; flex-direction: column; max-width: min(76%, 580px); min-width: 0; }
 .tc-msg-row.is-out .tc-msg-content-col { align-items: flex-end; }
 .tc-cluster-sender { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 4px 10px; font-size: 0.74rem; font-weight: 700; }
-.tc-agent-pill-sm { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 999px; background: rgba(168, 85, 247, 0.24); border: 1px solid rgba(192, 132, 252, 0.45); color: #e9d5ff; font-size: 0.65rem; font-weight: 700; }
+.tc-agent-pill-sm { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; font-size: 0.65rem; font-weight: 600; }
 
 .tc-bubble-and-actions { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
 .tc-msg-row.is-out .tc-bubble-and-actions { flex-direction: row-reverse; }
@@ -3841,7 +6598,7 @@ onBeforeUnmount(() => {
 .tc-msg-row:hover .tc-quick-more-btn { opacity: 1; }
 .tc-quick-more-btn:hover { color: #fff; border-color: #38bdf8; }
 
-.tc-app-bubble { width: fit-content; max-width: 100%; min-width: 0; padding: 8px 13px 7px; border-radius: 18px; display: flex; flex-direction: column; gap: 5px; position: relative; }
+.tc-app-bubble { width: fit-content; max-width: 100%; min-width: 96px; padding: 8px 13px 14px; border-radius: 18px; display: flex; flex-direction: column; gap: 5px; position: relative; }
 .tc-app-bubble.is-in { background: #1e293b; border: 1px solid rgba(148, 163, 184, 0.1); color: #f1f5f9; }
 .tc-msg-row.is-in.is-cluster-last .tc-app-bubble.is-in { border-bottom-left-radius: 5px; }
 .tc-app-bubble.is-out { background: #0284c7; border: 1px solid rgba(56, 189, 248, 0.25); color: #fff; }
@@ -3850,16 +6607,16 @@ onBeforeUnmount(() => {
 .tc-app-bubble.is-pinned-msg { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.45); }
 .tc-app-bubble.is-deleted { opacity: 0.6; font-style: italic; }
 .tc-app-bubble.has-rich-card { min-width: min(320px, 100%); width: min(410px, 100%); }
-/* Rich Cards (Todo, Poll, Diagram, Location) luôn dùng nền card riêng rõ nét, không bị chìm chữ */
-.tc-app-bubble.is-rich-surface { background: #131f34; border: 1px solid #263449; color: #f1f5f9; padding: 12px 13px 9px; border-radius: 16px; }
-.tc-app-bubble.is-rich-surface.is-out { border-top: 3px solid #0ea5e9; }
-.tc-app-bubble.is-rich-surface.is-in { border-top: 3px solid #10b981; }
+/* Rich Cards (Todo, Poll, Diagram, Location) luôn dùng nền card riêng rõ nét, đồng nhất */
+.tc-app-bubble.is-rich-surface { background: #131f34; border: 1px solid #263449; color: #f1f5f9; padding: 12px 13px 11px; border-radius: 16px; }
+.tc-app-bubble.is-rich-surface.is-out { border-color: #2b3f5e; }
+.tc-app-bubble.is-rich-surface.is-in { border-color: #263449; }
 .tc-app-bubble.is-rich-surface .tc-inline-meta { color: #94a3b8; }
 .tc-app-bubble.is-rich-surface .tc-seen-ticks { color: #38bdf8; }
 
-.tc-msg-body-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 10px; }
+.tc-msg-body-line { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 .tc-msg-text { font-size: 0.87rem; line-height: 1.46; white-space: pre-wrap; word-break: break-word; }
-.tc-inline-meta { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; color: rgba(226, 232, 240, 0.72); white-space: nowrap; }
+.tc-inline-meta { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; line-height: 1.15; color: rgba(226, 232, 240, 0.76); white-space: nowrap; }
 .tc-pin-mini-ico { color: #fbbf24; flex-shrink: 0; }
 .tc-seen-ticks { color: #bae6fd; }
 
@@ -3873,13 +6630,26 @@ onBeforeUnmount(() => {
 .tc-rich-html :deep(.tc-rich-bullet) { display: flex; gap: 6px; margin: 1px 0; }
 .tc-rich-html :deep(.tc-rich-link) { color: #7dd3fc; text-decoration: underline; word-break: break-all; }
 
-/* STICKER MESSAGE */
-.tc-sticker-msg { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; cursor: pointer; }
+/* STICKER MESSAGE CHUẨN ZALO / TELEGRAM / WHATSAPP (NỀN TRONG SUỐT, KHÔNG KHUNG) */
+@keyframes tcStickerPop {
+  0% { transform: scale(0.72); opacity: 0; }
+  65% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.tc-sticker-msg { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; cursor: pointer; animation: tcStickerPop 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+.tc-sticker-msg.is-in { align-items: flex-start; }
+.tc-sticker-stage { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.tc-sticker-media-img { width: 152px; height: 152px; max-width: 164px; max-height: 164px; object-fit: contain; display: block; background: transparent; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.26)); transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1); user-select: none; }
+.tc-sticker-stage:hover .tc-sticker-media-img { transform: scale(1.05); }
+.tc-sticker-quick-fav { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.78); color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 0.15s, transform 0.14s, color 0.14s, background 0.14s; backdrop-filter: blur(6px); }
+.tc-sticker-stage:hover .tc-sticker-quick-fav,
+.tc-sticker-quick-fav.is-fav { opacity: 1; }
+.tc-sticker-quick-fav:hover { transform: scale(1.1); color: #fbbf24; }
+.tc-sticker-quick-fav.is-fav { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); }
 .tc-sticker-art { width: 124px; height: 124px; border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38); }
 .tc-sticker-apple-img { width: 64px; height: 64px; object-fit: contain; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3)); }
 .tc-sticker-cap { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em; text-align: center; }
-.tc-sticker-custom-img { max-width: 148px; max-height: 148px; border-radius: 14px; object-fit: contain; }
-.tc-sticker-time { font-size: 0.66rem; color: #94a3b8; padding: 1px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.7); }
+.tc-sticker-time { margin-top: 10px; display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; font-weight: 600; color: #cbd5e1; padding: 2px 8px; border-radius: 999px; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(6px); }
 
 /* LOCATION CARD */
 .tc-loc-card { border-radius: 12px; overflow: hidden; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(11, 18, 32, 0.65); }
@@ -3892,7 +6662,7 @@ onBeforeUnmount(() => {
 /* POLL CARD */
 .tc-poll-card { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
 .tc-poll-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tc-poll-badge { font-size: 0.66rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(56, 189, 248, 0.22); color: #7dd3fc; text-transform: uppercase; }
+.tc-poll-badge { font-size: 0.68rem; font-weight: 600; color: #94a3b8; letter-spacing: 0.01em; }
 .tc-poll-sub { font-size: 0.68rem; opacity: 0.75; }
 .tc-poll-q { font-size: 0.9rem; font-weight: 700; }
 .tc-poll-opts { display: flex; flex-direction: column; gap: 6px; }
@@ -3909,13 +6679,13 @@ onBeforeUnmount(() => {
 .tc-todo-card { display: flex; flex-direction: column; gap: 9px; }
 .tc-todo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tc-todo-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.tc-todo-head-ico { width: 24px; height: 24px; border-radius: 7px; background: rgba(16, 185, 129, 0.18); color: #34d399; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tc-todo-head-ico { width: 22px; height: 22px; border-radius: 6px; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .tc-todo-title { font-size: 0.9rem; font-weight: 700; line-height: 1.3; word-break: break-word; }
-.tc-todo-stat { font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(16, 185, 129, 0.18); color: #6ee7b7; flex-shrink: 0; white-space: nowrap; }
+.tc-todo-stat { font-size: 0.7rem; font-weight: 600; color: #94a3b8; flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .tc-todo-creator { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 0.73rem; color: #94a3b8; }
 .tc-todo-creator-name { color: #e2e8f0; font-weight: 600; }
-.tc-todo-role-pill { padding: 1px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.16); color: #7dd3fc; font-size: 0.67rem; font-weight: 600; }
+.tc-todo-role-pill { padding: 1px 6px; border-radius: 6px; background: rgba(148, 163, 184, 0.12); color: #94a3b8; font-size: 0.66rem; font-weight: 600; }
 
 .tc-todo-progress-track { height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
 .tc-todo-progress-fill { height: 100%; background: linear-gradient(90deg, #10b981, #0ea5e9); transition: width 0.25s ease; }
@@ -3945,10 +6715,15 @@ onBeforeUnmount(() => {
 .tc-todo-add-btn { width: 32px; height: 32px; border-radius: 9px; border: none; background: #10b981; color: #fff; font-size: 1rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .tc-todo-add-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* Live Update Stamp cho Todo / Poll / Diagram */
-.tc-card-upd-bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; background: rgba(14, 165, 233, 0.12); color: #7dd3fc; font-size: 0.69rem; font-weight: 600; line-height: 1.35; }
-.tc-card-upd-bar.is-diagram { border-radius: 0; border-top: 1px solid #24334a; }
-.tc-upd-dot { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; flex-shrink: 0; }
+/* Live Update Stamp tối giản (không đóng hộp màu loè loẹt) */
+.tc-card-upd-bar { display: flex; align-items: center; gap: 6px; padding: 6px 2px 0; margin-top: 2px; border-top: 1px solid rgba(148, 163, 184, 0.14); background: transparent; color: #94a3b8; font-size: 0.68rem; font-weight: 500; line-height: 1.35; }
+.tc-card-upd-bar.is-diagram { padding: 6px 10px; margin-top: 0; border-top: 1px solid #1e293b; }
+.tc-card-upd-bar.is-alarm { color: #94a3b8; }
+.tc-card-upd-bar.is-alarm .tc-upd-dot { background: #94a3b8; }
+.tc-card-upd-bar.is-ack { margin-top: 4px; color: #94a3b8; }
+.tc-app-bubble.is-out .tc-card-upd-bar.is-ack { border-top-color: rgba(255, 255, 255, 0.16); color: rgba(255, 255, 255, 0.8); }
+.tc-app-bubble.is-out .tc-card-upd-bar.is-ack .tc-upd-dot { background: rgba(255, 255, 255, 0.72); }
+.tc-upd-dot { width: 5px; height: 5px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
 
 /* DIAGRAM CARD */
 .tc-diagram-card { border-radius: 12px; overflow: hidden; border: 1px solid #263449; background: #0b1220; }
@@ -3958,8 +6733,44 @@ onBeforeUnmount(() => {
 .tc-diagram-expand-btn:hover { background: #0284c7; border-color: #0284c7; color: #ffffff; }
 .tc-diagram-svg { max-height: 280px; overflow: auto; cursor: zoom-in; }
 
-/* REACTIONS & READ RECEIPTS */
-.tc-reactions-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+/* REACTIONS & READ RECEIPTS — CHUẨN ZALO 100% (GỌN NHẸ KHÔNG CHE GIỜ & TRẠNG THÁI ĐÃ XEM) */
+.tc-zalo-react-anchor { position: absolute; left: 0; right: 0; bottom: -11px; height: 22px; z-index: 14; pointer-events: none; }
+.tc-zalo-react-anchor.is-open,
+.tc-zalo-react-anchor.is-detail-open { z-index: 55; }
+.tc-zalo-corner-group { pointer-events: auto; position: absolute; bottom: 0; right: 6px; display: inline-flex; align-items: center; gap: 3px; }
+
+.tc-zalo-summary-pill { height: 22px; padding: 0 6px 0 5px; border-radius: 999px; border: 1px solid #303746; background: #1e222b; color: #f1f5f9; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; box-shadow: 0 2px 7px rgba(0, 0, 0, 0.4); transition: transform 0.14s, border-color 0.14s; }
+.tc-zalo-summary-pill:hover { transform: scale(1.05); border-color: #475569; }
+.tc-zalo-sum-icons { display: inline-flex; align-items: center; }
+.tc-zalo-sum-icons .tc-apple-15 { width: 13px; height: 13px; }
+.tc-zalo-sum-icons .tc-apple-15 + .tc-apple-15 { margin-left: -3px; }
+.tc-zalo-sum-count { font-size: 0.68rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.tc-zalo-react-btn { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #303746; background: #1e222b; color: #9ca3af; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 2px 7px rgba(0, 0, 0, 0.4); transition: transform 0.14s, color 0.14s, border-color 0.14s, background 0.14s; }
+.tc-zalo-react-btn .tc-apple-16 { width: 13px; height: 13px; }
+.tc-zalo-react-btn svg { width: 11px; height: 11px; }
+.tc-zalo-react-btn:hover,
+.tc-zalo-react-btn.is-open { transform: scale(1.08); border-color: #4b5563; color: #e2e8f0; background: #262b36; }
+.tc-zalo-react-btn.has-mine { background: #1e222b; border-color: #363e4f; }
+
+.tc-zalo-react-tray { position: absolute; bottom: 27px; right: 6px; display: flex; align-items: center; gap: 4px; padding: 5px 8px; border-radius: 999px; background: #1e222b; border: 1px solid #323949; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62); opacity: 0; pointer-events: none; transform: translate(var(--tray-shift-x, 0px), 6px) scale(0.92); transition: opacity 0.15s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1); z-index: 65; white-space: nowrap; }
+.tc-zalo-react-tray::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 18px; }
+.tc-zalo-react-tray.is-open { opacity: 1; pointer-events: auto; transform: translate(var(--tray-shift-x, 0px), 0) scale(1); }
+@media (hover: hover) {
+  .tc-zalo-react-anchor:not(.is-detail-open):hover .tc-zalo-react-tray { opacity: 1; pointer-events: auto; transform: translate(var(--tray-shift-x, 0px), 0) scale(1); }
+}
+.tc-zalo-react-opt { width: 32px; height: 32px; border-radius: 50%; border: none; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.13s; }
+.tc-zalo-react-opt:hover { transform: scale(1.28) translateY(-3px); background: rgba(255, 255, 255, 0.08); }
+.tc-zalo-react-opt.is-mine { background: rgba(56, 189, 248, 0.18); box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.55); }
+.tc-zalo-react-clear { width: 30px; height: 30px; border-radius: 50%; border: none; background: transparent; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; margin-left: 2px; transition: background 0.13s, color 0.13s, transform 0.13s; }
+.tc-zalo-react-clear:hover { background: rgba(239, 68, 68, 0.18); color: #f87171; transform: scale(1.1); }
+.tc-apple-22 { width: 22px; height: 22px; object-fit: contain; display: block; }
+
+.tc-zalo-detail-pop { pointer-events: auto; position: absolute; bottom: 27px; right: 6px; transform: translateX(var(--tray-shift-x, 0px)); min-width: 150px; max-width: 240px; padding: 7px 10px; border-radius: 12px; background: #1e222b; border: 1px solid #323949; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58); display: flex; flex-direction: column; gap: 5px; z-index: 66; }
+.tc-zalo-detail-row { display: flex; align-items: center; gap: 7px; font-size: 0.74rem; color: #e2e8f0; }
+.tc-zalo-detail-names { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tc-reactions-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; }
 .tc-react-chip { border: 1px solid #263449; background: #131f36; color: #e2e8f0; border-radius: 999px; padding: 2px 7px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .tc-react-chip.is-reacted { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.18); color: #34d399; }
 .tc-apple-15 { width: 15px; height: 15px; object-fit: contain; display: block; }
@@ -3967,7 +6778,7 @@ onBeforeUnmount(() => {
 .tc-apple-18 { width: 18px; height: 18px; object-fit: contain; display: block; }
 .tc-apple-24 { width: 24px; height: 24px; object-fit: contain; display: block; }
 
-.tc-seen-row { margin-top: 4px; border: none; background: transparent; padding: 2px 4px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #94a3b8; font-size: 0.69rem; font-weight: 600; }
+.tc-seen-row { margin-top: 15px; border: none; background: transparent; padding: 2px 4px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #94a3b8; font-size: 0.69rem; font-weight: 600; }
 .tc-seen-row:hover { color: #38bdf8; }
 .tc-seen-avatars { display: inline-flex; align-items: center; }
 .tc-seen-ava-img, .tc-seen-ava-fb { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 0.52rem; font-weight: 700; color: #fff; margin-left: -4px; border: 1.5px solid #0b1220; }
@@ -3980,18 +6791,238 @@ onBeforeUnmount(() => {
 .tc-reply-quote-name { font-weight: 700; color: #7dd3fc; }
 .tc-reply-quote-text { color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-deleted-text { margin: 0; font-size: 0.82rem; }
-.tc-img-grid { display: flex; flex-wrap: wrap; gap: 5px; }
-.tc-img-thumb { display: block; border-radius: 12px; overflow: hidden; }
-.tc-img-thumb img { display: block; max-width: min(290px, 100%); max-height: 240px; object-fit: cover; cursor: zoom-in; }
+
+/* TELEGRAM-STYLE BORDERLESS PHOTO & SMART MULTI-PHOTO ALBUM COLLAGE */
+.tc-app-bubble.is-media-only,
+.tc-shell.theme-light-blue .tc-app-bubble.is-media-only {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 16px !important;
+  overflow: visible;
+}
+
+.tc-app-bubble.is-media-captioned {
+  padding: 3px 3px 7px !important;
+}
+
+.tc-app-bubble.is-media-captioned .tc-msg-body-line {
+  padding: 4px 10px 0;
+}
+
+.tc-media-album-wrap {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.tc-media-album-wrap.is-pure {
+  border-radius: 16px;
+  box-shadow: 0 3px 14px rgba(2, 6, 23, 0.22);
+}
+
+.tc-shell.theme-light-blue .tc-media-album-wrap.is-pure {
+  box-shadow: 0 3px 14px rgba(15, 23, 42, 0.14);
+}
+
+.tc-img-grid {
+  display: grid;
+  gap: 2.5px;
+  max-width: 100%;
+}
+
+.tc-img-thumb {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.16);
+}
+
+.tc-img-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  cursor: zoom-in;
+  transition: transform 0.2s ease, filter 0.16s ease;
+}
+
+.tc-img-thumb:hover img {
+  filter: brightness(1.04);
+}
+
+/* 1 ảnh: giữ nguyên tỷ lệ tự nhiên, không viền trắng thừa */
+.tc-img-grid.is-cnt-1 {
+  display: block;
+  width: fit-content;
+  max-width: min(350px, 78vw);
+}
+
+.tc-img-grid.is-cnt-1 .tc-img-thumb img {
+  width: auto;
+  height: auto;
+  max-width: min(350px, 78vw);
+  max-height: 360px;
+  min-width: 110px;
+  object-fit: cover;
+}
+
+/* 2 ảnh: 2 cột song song bằng nhau */
+.tc-img-grid.is-cnt-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(356px, 78vw);
+}
+
+.tc-img-grid.is-cnt-2 .tc-img-thumb {
+  height: 196px;
+}
+
+/* 3 ảnh: 1 ảnh lớn bên trái + 2 ảnh xếp chồng bên phải chuẩn Telegram */
+.tc-img-grid.is-cnt-3 {
+  grid-template-columns: 1.42fr 1fr;
+  grid-template-rows: 136px 136px;
+  width: min(362px, 78vw);
+}
+
+.tc-img-grid.is-cnt-3 .tc-img-thumb:first-child {
+  grid-row: 1 / 3;
+}
+
+/* 4 ảnh: lưới 2x2 cân đối */
+.tc-img-grid.is-cnt-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 152px;
+  width: min(356px, 78vw);
+}
+
+/* 5 ảnh: 2 ảnh lớn hàng trên + 3 ảnh hàng dưới chuẩn Telegram */
+.tc-img-grid.is-cnt-5 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: min(364px, 78vw);
+}
+
+.tc-img-grid.is-cnt-5 .tc-img-thumb:nth-child(1),
+.tc-img-grid.is-cnt-5 .tc-img-thumb:nth-child(2) {
+  grid-column: span 3;
+  height: 148px;
+}
+
+.tc-img-grid.is-cnt-5 .tc-img-thumb:nth-child(3),
+.tc-img-grid.is-cnt-5 .tc-img-thumb:nth-child(4),
+.tc-img-grid.is-cnt-5 .tc-img-thumb:nth-child(5) {
+  grid-column: span 2;
+  height: 112px;
+}
+
+/* 6+ ảnh: lưới 3 cột gọn gàng */
+.tc-img-grid.is-cnt-many {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 114px;
+  width: min(366px, 78vw);
+}
+
+.tc-img-more-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.58);
+  color: #ffffff;
+  font-size: 1.15rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(2px);
+}
+
+/* Nhãn giờ & tick nổi trong suốt góc dưới ảnh kiểu Telegram */
+.tc-media-float-meta {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2.5px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-size: 0.67rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.25;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.tc-media-float-meta .tc-seen-ticks {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.tc-media-float-meta .tc-seen-ticks.is-seen {
+  color: #6ee7b7;
+}
+
+.tc-lb-counter {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.88);
+  border: 1px solid #334155;
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .tc-lb-filename {
+    display: none;
+  }
+  .tc-lb-action-btn {
+    padding: 0 10px;
+    font-size: 0.74rem;
+  }
+  .tc-zalo-react-opt {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+.tc-lb-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.75);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.tc-lb-nav:hover {
+  background: rgba(14, 165, 233, 0.85);
+  border-color: #38bdf8;
+}
+
+.tc-lb-nav.is-prev { left: 16px; }
+.tc-lb-nav.is-next { right: 16px; }
 .tc-voice-list, .tc-file-list { display: flex; flex-direction: column; gap: 6px; }
 .tc-voice-card { padding: 7px 9px; border-radius: 10px; background: rgba(11, 18, 32, 0.5); display: flex; flex-direction: column; gap: 5px; }
 .tc-voice-badge { font-size: 0.73rem; font-weight: 700; color: #6ee7b7; }
 .tc-audio-player { width: 230px; max-width: 100%; height: 32px; }
 .tc-file-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 11px; background: rgba(11, 18, 32, 0.58); border: 1px solid rgba(148, 163, 184, 0.2); text-decoration: none; color: inherit; }
-.tc-file-ext-badge { width: 36px; height: 36px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.63rem; font-weight: 700; flex-shrink: 0; background: rgba(51, 65, 85, 0.5); font-family: ui-monospace, Consolas, monospace; }
-.tc-file-ext-badge.is-pdf { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
-.tc-file-ext-badge.is-sheet { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
-.tc-file-ext-badge.is-doc { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+.tc-file-ext-badge { width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.62rem; font-weight: 700; flex-shrink: 0; background: rgba(148, 163, 184, 0.16); color: #cbd5e1; font-family: ui-monospace, Consolas, monospace; }
+.tc-file-ext-badge.is-pdf,
+.tc-file-ext-badge.is-sheet,
+.tc-file-ext-badge.is-doc { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
 .tc-file-meta { min-width: 0; flex: 1; }
 .tc-file-name { font-size: 0.81rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-file-size { font-size: 0.69rem; opacity: 0.75; }
@@ -4009,32 +7040,89 @@ onBeforeUnmount(() => {
 .tc-plus-popover { position: absolute; bottom: calc(100% + 8px); left: 14px; width: 252px; background: #0f172a; border: 1px solid #334155; border-radius: 15px; padding: 6px; box-shadow: 0 18px 42px rgba(0, 0, 0, 0.58); z-index: 65; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .tc-plus-item { border: none; background: transparent; color: #e2e8f0; border-radius: 10px; padding: 8px 9px; font-size: 0.76rem; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer; text-align: left; transition: background 0.13s; }
 .tc-plus-item:hover { background: #1e293b; color: #fff; }
-.tc-plus-ico { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.tc-plus-ico.is-sky { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
-.tc-plus-ico.is-indigo { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
-.tc-plus-ico.is-emerald { background: rgba(16, 185, 129, 0.16); color: #34d399; }
-.tc-plus-ico.is-amber { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
-.tc-plus-ico.is-teal { background: rgba(20, 184, 166, 0.16); color: #2dd4bf; }
-.tc-plus-ico.is-purple { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+.tc-plus-item.is-active { background: rgba(14, 165, 233, 0.16); color: #38bdf8; }
+.tc-plus-item.is-active.is-ack { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+.tc-plus-item.is-active.is-agent { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; }
+.tc-plus-mobile-only { display: none; }
+.tc-plus-aa { font-size: 0.74rem; font-weight: 800; line-height: 1; }
+.tc-plus-ico { width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; background: rgba(148, 163, 184, 0.12); color: #94a3b8; transition: background 0.14s, color 0.14s; }
+.tc-plus-item:hover .tc-plus-ico { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+.tc-plus-ico.is-sky,
+.tc-plus-ico.is-indigo,
+.tc-plus-ico.is-emerald,
+.tc-plus-ico.is-amber,
+.tc-plus-ico.is-teal,
+.tc-plus-ico.is-purple { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; }
 
-/* Popover Hợp nhất Emoji iPhone & Nhãn dán */
-.tc-picker-popover { position: absolute; bottom: calc(100% + 8px); right: 14px; width: min(376px, calc(100vw - 28px)); max-height: 330px; background: #0f172a; border: 1px solid #334155; border-radius: 16px; box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65); z-index: 65; display: flex; flex-direction: column; overflow: hidden; }
-.tc-picker-mode-bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px 6px; border-bottom: 1px solid #1e293b; }
-.tc-picker-mode-btn { border: none; background: transparent; color: #94a3b8; font-size: 0.74rem; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+/* Popover Hợp nhất Emoji iPhone & Kho Nhãn dán chuẩn Zalo / Telegram */
+.tc-picker-popover { position: absolute; bottom: calc(100% + 8px); right: 14px; width: min(388px, calc(100vw - 24px)); max-height: 360px; background: #0f172a; border: 1px solid #334155; border-radius: 16px; box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65); z-index: 65; display: flex; flex-direction: column; overflow: hidden; }
+.tc-picker-popover.is-sticker-mode { height: min(410px, 60dvh); max-height: 410px; }
+.tc-picker-mode-bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px 6px; border-bottom: 1px solid #1e293b; flex-shrink: 0; }
+.tc-picker-mode-btn { border: none; background: transparent; color: #94a3b8; font-size: 0.75rem; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
 .tc-picker-mode-btn.active { background: #1e293b; color: #f8fafc; }
-.tc-picker-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: rgba(15, 23, 42, 0.7); border-bottom: 1px solid #1e293b; overflow-x: auto; }
+.tc-picker-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: rgba(15, 23, 42, 0.7); border-bottom: 1px solid #1e293b; overflow-x: auto; flex-shrink: 0; }
 .tc-picker-tab { border: none; background: transparent; padding: 5px 7px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: #cbd5e1; font-size: 0.72rem; font-weight: 700; flex-shrink: 0; }
 .tc-picker-tab.active { background: rgba(14, 165, 233, 0.2); color: #38bdf8; }
 .tc-emoji-grid { padding: 8px; display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; overflow-y: auto; }
 .tc-emoji-cell { height: 36px; border: none; background: transparent; border-radius: 8px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.12s, background 0.12s; }
 .tc-emoji-cell:hover { transform: scale(1.18); background: rgba(255, 255, 255, 0.08); }
 
-.tc-sticker-up-btn { margin-left: auto; border: 1px dashed #38bdf8; background: rgba(56, 189, 248, 0.12); color: #38bdf8; border-radius: 8px; padding: 4px 8px; font-size: 0.69rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
-.tc-sticker-grid { padding: 10px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; overflow-y: auto; }
-.tc-sticker-cell { border: none; border-radius: 14px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; transition: transform 0.14s; }
-.tc-sticker-cell:hover { transform: scale(1.06); }
-.tc-sticker-cell-img { width: 42px; height: 42px; object-fit: contain; }
-.tc-sticker-cell-cap { font-size: 0.64rem; font-weight: 700; text-align: center; }
+.tc-sticker-up-btn { margin-left: auto; border: 1px dashed rgba(56, 189, 248, 0.7); background: rgba(56, 189, 248, 0.12); color: #38bdf8; border-radius: 8px; padding: 4px 9px; font-size: 0.7rem; font-weight: 700; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.tc-sticker-up-btn:hover { background: rgba(56, 189, 248, 0.22); }
+.tc-stk-search-wrap { position: relative; padding: 7px 10px 4px; display: flex; align-items: center; flex-shrink: 0; }
+.tc-stk-search-ico { position: absolute; left: 19px; color: #64748b; pointer-events: none; }
+.tc-stk-search-input { width: 100%; border: 1px solid #1e293b; background: #131f33; color: #f1f5f9; border-radius: 10px; padding: 6px 28px 6px 30px; font-size: 0.76rem; outline: none; }
+.tc-stk-search-input::placeholder { color: #64748b; }
+.tc-stk-search-input:focus { border-color: #38bdf8; }
+.tc-stk-search-clear { position: absolute; right: 16px; width: 20px; height: 20px; border: none; border-radius: 50%; background: rgba(148, 163, 184, 0.2); color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.tc-stk-pack-header { padding: 4px 12px 5px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.tc-stk-pack-title-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.tc-stk-pack-title { font-size: 0.75rem; font-weight: 700; color: #f1f5f9; white-space: nowrap; }
+.tc-stk-anim-pill { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.03em; padding: 1px 5px; border-radius: 5px; background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+.tc-stk-pack-sub { font-size: 0.67rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-sticker-grid-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 10px 10px; }
+.tc-sticker-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tc-sticker-cell { position: relative; border-radius: 12px; padding: 6px; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; cursor: pointer; background: transparent; transition: background 0.14s, transform 0.14s; }
+.tc-sticker-cell:hover { background: rgba(255, 255, 255, 0.07); }
+.tc-sticker-cell:hover .tc-sticker-cell-media { transform: scale(1.12); }
+.tc-sticker-cell-media { width: 100%; height: 100%; max-width: 74px; max-height: 74px; object-fit: contain; display: block; transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1); filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.22)); }
+.tc-stk-cell-fav { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 50%; border: none; background: rgba(15, 23, 42, 0.78); color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 0.13s, color 0.13s, transform 0.13s; }
+.tc-sticker-cell:hover .tc-stk-cell-fav,
+.tc-stk-cell-fav.is-fav { opacity: 1; }
+.tc-stk-cell-fav:hover { transform: scale(1.12); color: #fbbf24; }
+.tc-stk-cell-fav.is-fav { color: #fbbf24; }
+.tc-stk-empty { height: 100%; min-height: 150px; padding: 20px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: #64748b; }
+.tc-stk-empty p { margin: 0; font-size: 0.76rem; line-height: 1.45; max-width: 240px; }
+
+/* Bottom Pack Dock (Zalo / Telegram) */
+.tc-stk-dock { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: #0b1322; border-top: 1px solid #1e293b; overflow-x: auto; flex-shrink: 0; }
+.tc-stk-dock-btn { position: relative; width: 38px; height: 36px; border: none; border-radius: 10px; background: transparent; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background 0.14s, color 0.14s, transform 0.14s; }
+.tc-stk-dock-btn:hover { background: rgba(255, 255, 255, 0.08); color: #e2e8f0; }
+.tc-stk-dock-btn.active { background: rgba(14, 165, 233, 0.22); color: #38bdf8; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45); }
+.tc-stk-dock-btn.is-pack-thumb { padding: 4px; }
+.tc-stk-dock-img { width: 28px; height: 28px; object-fit: contain; display: block; }
+.tc-stk-dock-sep { width: 1px; height: 22px; background: #1e293b; margin: 0 2px; flex-shrink: 0; }
+.tc-stk-dock-count { position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 999px; background: #f59e0b; color: #0f172a; font-size: 0.58rem; font-weight: 800; line-height: 14px; text-align: center; }
+
+/* Sticker Preview & Save Modal */
+.tc-stk-preview-overlay { position: fixed; inset: 0; z-index: 100550; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tc-stk-preview-card { position: relative; width: 100%; max-width: 310px; border-radius: 20px; background: #111c32; border: 1px solid #263449; padding: 22px 18px 18px; display: flex; flex-direction: column; align-items: center; gap: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65); color: #f8fafc; }
+.tc-stk-preview-card.is-light { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18); }
+.tc-stk-preview-close { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; border: none; background: rgba(148, 163, 184, 0.16); color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.tc-stk-preview-art { width: 204px; height: 204px; display: flex; align-items: center; justify-content: center; }
+.tc-stk-preview-img { width: 196px; height: 196px; object-fit: contain; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.25)); animation: tcStickerPop 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
+.tc-stk-preview-meta { text-align: center; }
+.tc-stk-preview-name { font-size: 0.96rem; font-weight: 700; }
+.tc-stk-preview-pack { font-size: 0.74rem; color: #94a3b8; margin-top: 2px; }
+.tc-stk-preview-card.is-light .tc-stk-preview-pack { color: #64748b; }
+.tc-stk-preview-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tc-stk-preview-fav-btn,
+.tc-stk-preview-send-btn { border-radius: 11px; padding: 9px 10px; font-size: 0.78rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.tc-stk-preview-fav-btn { border: 1px solid #334155; background: #1e293b; color: #e2e8f0; }
+.tc-stk-preview-fav-btn.is-fav { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.tc-stk-preview-card.is-light .tc-stk-preview-fav-btn { border-color: #cbd5e1; background: #f8fafc; color: #334155; }
+.tc-stk-preview-card.is-light .tc-stk-preview-fav-btn.is-fav { border-color: #f59e0b; background: #fef3c7; color: #b45309; }
+.tc-stk-preview-send-btn { border: none; background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #ffffff; }
 
 .tc-format-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px 8px; border-radius: 10px; background: #131d2b; border: 1px solid #1e293b; }
 .tc-fmt-btn { min-width: 26px; height: 25px; padding: 0 6px; border-radius: 6px; border: none; background: transparent; color: #cbd5e1; font-size: 0.74rem; cursor: pointer; }
@@ -4044,17 +7132,19 @@ onBeforeUnmount(() => {
 .tc-fmt-sep { width: 1px; height: 16px; background: #334155; margin: 0 3px; }
 .tc-fmt-color-dot { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.25); cursor: pointer; }
 
-.tc-agent-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 11px; border-radius: 10px; background: rgba(168, 85, 247, 0.14); border: 1px solid rgba(192, 132, 252, 0.35); font-size: 0.74rem; color: #e9d5ff; }
-.tc-agent-off-btn { border: none; background: rgba(15, 23, 42, 0.65); color: #fff; font-size: 0.7rem; font-weight: 700; border-radius: 7px; padding: 3px 9px; cursor: pointer; }
+.tc-agent-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 10px; background: #131d2b; border-left: 2.5px solid #94a3b8; font-size: 0.74rem; color: #cbd5e1; }
+.tc-agent-off-btn { border: 1px solid #334155; background: transparent; color: #cbd5e1; font-size: 0.7rem; font-weight: 600; border-radius: 7px; padding: 2px 9px; cursor: pointer; }
 .tc-reply-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #131d2b; border-left: 3px solid #38bdf8; padding: 6px 10px; border-radius: 10px; font-size: 0.76rem; }
 .tc-reply-bar-info { min-width: 0; display: flex; gap: 6px; }
 .tc-reply-bar-snippet { color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-reply-cancel { border: none; background: transparent; color: #94a3b8; cursor: pointer; }
 .tc-pending-strip { display: flex; flex-wrap: wrap; gap: 7px; }
 .tc-pending-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 5px; border-radius: 10px; background: #131d2b; border: 1px solid #334155; max-width: 240px; font-size: 0.74rem; }
-.tc-pending-thumb { width: 26px; height: 26px; border-radius: 6px; object-fit: cover; }
+.tc-pending-thumb { width: 26px; height: 26px; border-radius: 6px; object-fit: cover; cursor: pointer; }
 .tc-pending-ext { padding: 2px 6px; border-radius: 6px; background: rgba(56, 189, 248, 0.16); color: #38bdf8; font-size: 0.64rem; font-weight: 700; }
 .tc-pending-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-pending-edit { width: 22px; height: 22px; border-radius: 6px; border: none; background: rgba(56, 189, 248, 0.14); color: #38bdf8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.tc-pending-edit:hover { background: rgba(56, 189, 248, 0.26); color: #7dd3fc; }
 .tc-pending-rm { border: none; background: transparent; color: #94a3b8; cursor: pointer; }
 .tc-uploading-pill { font-size: 0.74rem; color: #38bdf8; padding: 4px 8px; }
 .tc-record-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); font-size: 0.78rem; color: #fecaca; }
@@ -4070,7 +7160,8 @@ onBeforeUnmount(() => {
 .tc-capsule { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; border-radius: 22px; border: 1px solid rgba(51, 65, 85, 0.8); background: #131d2b; padding: 4px 6px; transition: border-color 0.15s, box-shadow 0.15s; }
 .tc-capsule.is-agent { border-color: rgba(168, 85, 247, 0.7); }
 
-.tc-cap-btn { width: 34px; height: 34px; border-radius: 50%; border: none; background: transparent; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background 0.13s, color 0.13s; }
+.tc-cap-btn { position: relative; width: 34px; height: 34px; border-radius: 50%; border: none; background: transparent; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background 0.13s, color 0.13s; }
+.tc-plus-active-dot { display: none; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px #131d2b; }
 .tc-cap-btn:hover { background: rgba(30, 41, 59, 0.9); color: #38bdf8; }
 .tc-cap-btn.active { background: rgba(14, 165, 233, 0.18); color: #38bdf8; }
 .tc-cap-btn.is-agent-cap.active { background: rgba(168, 85, 247, 0.26); color: #d8b4fe; }
@@ -4121,7 +7212,11 @@ onBeforeUnmount(() => {
 .tc-name-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .tc-custom-color-pick { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; border: 1px solid #334155; background: #0b1220; font-size: 0.72rem; font-weight: 700; cursor: pointer; }
 .tc-custom-color-pick input { width: 18px; height: 18px; border: none; padding: 0; background: transparent; cursor: pointer; }
-.tc-profile-upload-btns { display: flex; gap: 8px; }
+.tc-profile-upload-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+.tc-topic-ava-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-bottom: 4px; }
+.tc-topic-big-ava { position: relative; width: 84px; height: 84px; }
+.tc-topic-big-img, .tc-topic-big-fb { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; border: 2px solid rgba(148, 163, 184, 0.28); }
 
 .tc-dm-user-list { display: flex; flex-direction: column; gap: 7px; }
 .tc-dm-user-row { width: 100%; border: 1px solid #1e293b; background: #0b1220; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 11px; text-align: left; color: inherit; box-sizing: border-box; }
@@ -4202,11 +7297,21 @@ onBeforeUnmount(() => {
 .tc-agent-test-btn { border: 1px solid rgba(168, 85, 247, 0.48); background: rgba(168, 85, 247, 0.18); color: #e9d5ff; font-size: 0.79rem; font-weight: 600; padding: 8px 13px; border-radius: 9px; cursor: pointer; }
 .tc-danger-btn { border: 1px solid rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.16); color: #fca5a5; font-size: 0.79rem; font-weight: 600; padding: 8px 13px; border-radius: 9px; cursor: pointer; }
 
-.tc-lightbox { position: fixed; inset: 0; z-index: 100600; background: rgba(2, 6, 23, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; gap: 12px; }
-.tc-lb-close { position: absolute; top: calc(env(safe-area-inset-top) + 14px); right: 16px; width: 38px; height: 38px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #fff; cursor: pointer; }
-.tc-lb-img { max-width: 94vw; max-height: 80dvh; border-radius: 12px; object-fit: contain; }
-.tc-lb-dl { color: #38bdf8; font-size: 0.84rem; }
-.tc-local-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 100400; background: #131f36; border: 1px solid rgba(16, 185, 129, 0.48); color: #f8fafc; padding: 9px 16px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48); }
+.tc-lightbox { position: fixed; inset: 0; z-index: 100600; background: rgba(2, 6, 23, 0.94); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 66px 20px 20px; gap: 12px; }
+.tc-lb-topbar { position: absolute; top: 0; left: 0; right: 0; padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: linear-gradient(180deg, rgba(2, 6, 23, 0.85), rgba(2, 6, 23, 0)); z-index: 5; }
+.tc-lb-top-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tc-lb-filename { font-size: 0.8rem; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(320px, 42vw); }
+.tc-lb-top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.tc-lb-action-btn { height: 36px; border-radius: 10px; padding: 0 13px; font-size: 0.78rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; transition: background 0.14s, transform 0.14s; }
+.tc-lb-action-btn.is-edit { border: 1px solid rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.2); color: #7dd3fc; }
+.tc-lb-action-btn.is-edit:hover { background: #0284c7; border-color: #0284c7; color: #ffffff; }
+.tc-lb-action-btn.is-download { border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+.tc-lb-action-btn.is-download:hover:not(:disabled) { background: #059669; border-color: #059669; color: #ffffff; }
+.tc-lb-action-btn:disabled { opacity: 0.55; cursor: wait; }
+.tc-lb-icon-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid #334155; background: rgba(30, 41, 59, 0.88); color: #f8fafc; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; }
+.tc-lb-icon-btn:hover { background: #334155; }
+.tc-lb-img { max-width: 94vw; max-height: 82dvh; border-radius: 12px; object-fit: contain; }
+.tc-local-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 100700; background: #131f36; border: 1px solid rgba(16, 185, 129, 0.48); color: #f8fafc; padding: 9px 16px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48); }
 
 /* ==========================================================================
    LIGHT MODE — ĐỒNG BỘ 100% VỚI SONAI LIGHT BLUE TEMPLATE (.theme-light-blue)
@@ -4293,13 +7398,13 @@ onBeforeUnmount(() => {
 .tc-shell.theme-light-blue .tc-mock-switch-btn { background: #f59e0b; border-color: #d97706; color: #ffffff; }
 .tc-shell.theme-light-blue .tc-ongoing-call-bar { background: #ecfdf5; border-bottom-color: #a7f3d0; }
 .tc-shell.theme-light-blue .tc-ongoing-info { color: #047857; }
-.tc-shell.theme-light-blue .tc-pinned-bar-wrap { background: #fffbeb; border-bottom-color: #fde68a; }
-.tc-shell.theme-light-blue .tc-pinned-ico { background: #fef3c7; color: #d97706; }
-.tc-shell.theme-light-blue .tc-pinned-label { color: #b45309; }
-.tc-shell.theme-light-blue .tc-pinned-text { color: #1e293b; }
+.tc-shell.theme-light-blue .tc-pinned-bar-wrap { background: #f8fafc; border-bottom-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-pinned-ico { background: #e2e8f0; color: #475569; }
+.tc-shell.theme-light-blue .tc-pinned-label { color: #64748b; }
+.tc-shell.theme-light-blue .tc-pinned-text { color: #0f172a; }
 .tc-shell.theme-light-blue .tc-pinned-mini-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
-.tc-shell.theme-light-blue .tc-pinned-drawer { background: #fffbeb; border-top-color: #fde68a; }
-.tc-shell.theme-light-blue .tc-pinned-drawer-row { background: #ffffff; border: 1px solid #fde68a; color: #1e293b; }
+.tc-shell.theme-light-blue .tc-pinned-drawer { background: #f8fafc; border-top-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-pinned-drawer-row { background: #ffffff; border: 1px solid #e2e8f0; color: #1e293b; }
 .tc-shell.theme-light-blue .tc-day-divider span { background: #ffffff; border-color: #dbe4ef; color: #475569; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
 .tc-shell.theme-light-blue .tc-scroll-bottom-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16); }
 .tc-shell.theme-light-blue .tc-scroll-bottom-btn:hover { border-color: #0284c7; color: #0284c7; }
@@ -4318,7 +7423,7 @@ onBeforeUnmount(() => {
 .tc-shell.theme-light-blue .tc-app-ava-dot,
 .tc-shell.theme-light-blue .tc-seen-ava-img,
 .tc-shell.theme-light-blue .tc-seen-ava-fb { border-color: #eef4fb; }
-.tc-shell.theme-light-blue .tc-agent-pill-sm { background: #f3e8ff; border-color: #d8b4fe; color: #7e22ce; }
+.tc-shell.theme-light-blue .tc-agent-pill-sm { background: #f1f5f9; border: none; color: #475569; }
 .tc-shell.theme-light-blue .tc-app-bubble.is-in { background: #ffffff; border-color: #dbe4ef; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); }
 .tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-inline-meta { color: #64748b; }
 .tc-shell.theme-light-blue .tc-app-bubble.is-out { background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%); border-color: #0284c7; color: #ffffff; box-shadow: 0 2px 6px rgba(2, 132, 199, 0.22); }
@@ -4330,9 +7435,27 @@ onBeforeUnmount(() => {
 .tc-shell.theme-light-blue .tc-quick-more-btn:hover { border-color: #0284c7; color: #0284c7; }
 .tc-shell.theme-light-blue .tc-react-chip { background: #ffffff; border-color: #cbd5e1; color: #334155; }
 .tc-shell.theme-light-blue .tc-react-chip.is-reacted { background: #e0f2fe; border-color: #38bdf8; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-zalo-summary-pill { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
+.tc-shell.theme-light-blue .tc-zalo-react-btn { background: #ffffff; border-color: #cbd5e1; color: #64748b; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
+.tc-shell.theme-light-blue .tc-zalo-react-btn:hover,
+.tc-shell.theme-light-blue .tc-zalo-react-btn.is-open { border-color: #0284c7; color: #0284c7; background: #f0f9ff; }
+.tc-shell.theme-light-blue .tc-zalo-react-btn.has-mine { background: #ffffff; border-color: #cbd5e1; }
+.tc-shell.theme-light-blue .tc-zalo-react-tray { background: #ffffff; border-color: #cbd5e1; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); }
+.tc-shell.theme-light-blue .tc-zalo-react-opt:hover { background: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-zalo-react-opt.is-mine { background: #e0f2fe; box-shadow: inset 0 0 0 1.5px #38bdf8; }
+.tc-shell.theme-light-blue .tc-zalo-react-clear { color: #64748b; }
+.tc-shell.theme-light-blue .tc-zalo-react-clear:hover { background: #fee2e2; color: #dc2626; }
+.tc-shell.theme-light-blue .tc-zalo-detail-pop { background: #ffffff; border-color: #cbd5e1; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14); }
+.tc-shell.theme-light-blue .tc-zalo-detail-row { color: #1e293b; }
+.tc-shell.theme-light-blue .tc-pending-edit { background: #e0f2fe; color: #0284c7; }
 .tc-shell.theme-light-blue .tc-seen-row { color: #475569; }
 .tc-shell.theme-light-blue .tc-seen-row:hover { color: #0284c7; }
 .tc-shell.theme-light-blue .tc-sticker-time { background: #ffffff; color: #475569; border: 1px solid #dbe4ef; }
+.tc-shell.theme-light-blue .tc-sticker-time .tc-seen-ticks { color: #0284c7; }
+.tc-shell.theme-light-blue .tc-sticker-time .tc-seen-ticks.is-seen { color: #059669; }
+.tc-shell.theme-light-blue .tc-sticker-media-img { filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.14)); }
+.tc-shell.theme-light-blue .tc-sticker-quick-fav { background: rgba(255, 255, 255, 0.92); border-color: #cbd5e1; color: #64748b; }
+.tc-shell.theme-light-blue .tc-sticker-quick-fav.is-fav { color: #d97706; border-color: #f59e0b; }
 
 /* Reply Quotes, Code, Links, Voice, Poll, Todo, Diagram inside Light Bubbles */
 .tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-reply-quote,
@@ -4367,72 +7490,75 @@ onBeforeUnmount(() => {
 .tc-shell.theme-light-blue .tc-app-bubble.is-rich-surface.is-out {
   background: #ffffff;
   border-color: #cbd5e1;
-  border-top: 3px solid #0284c7;
   color: #0f172a;
 }
 .tc-shell.theme-light-blue .tc-app-bubble.is-rich-surface.is-in {
   background: #ffffff;
   border-color: #cbd5e1;
-  border-top: 3px solid #10b981;
   color: #0f172a;
 }
 .tc-shell.theme-light-blue .tc-app-bubble.is-rich-surface .tc-inline-meta { color: #64748b; }
 .tc-shell.theme-light-blue .tc-app-bubble.is-rich-surface .tc-seen-ticks { color: #0284c7; }
 
-.tc-shell.theme-light-blue .tc-todo-head-ico { background: #d1fae5; color: #047857; }
+.tc-shell.theme-light-blue .tc-todo-head-ico { background: #f1f5f9; color: #475569; }
 .tc-shell.theme-light-blue .tc-todo-title { color: #0f172a; }
-.tc-shell.theme-light-blue .tc-todo-stat { background: #d1fae5; color: #047857; }
+.tc-shell.theme-light-blue .tc-todo-stat { background: transparent; color: #64748b; }
 .tc-shell.theme-light-blue .tc-todo-creator { color: #64748b; }
 .tc-shell.theme-light-blue .tc-todo-creator-name { color: #0f172a; }
-.tc-shell.theme-light-blue .tc-todo-role-pill { background: #e0f2fe; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-todo-role-pill { background: #f1f5f9; color: #475569; }
 .tc-shell.theme-light-blue .tc-todo-progress-track { background: #e2e8f0; }
 .tc-shell.theme-light-blue .tc-todo-row { background: #f8fafc; border-color: #e2e8f0; color: #0f172a; }
 .tc-shell.theme-light-blue .tc-todo-row:hover { background: #f0f9ff; border-color: #7dd3fc; }
 .tc-shell.theme-light-blue .tc-todo-row.is-done .tc-todo-task-text { color: #64748b; }
 .tc-shell.theme-light-blue .tc-todo-box { border-color: #059669; }
 .tc-shell.theme-light-blue .tc-todo-box.is-checked { background: #059669; border-color: #059669; color: #ffffff; }
-.tc-shell.theme-light-blue .tc-todo-assignee-wrap { background: #ede9fe; color: #5b21b6; }
+.tc-shell.theme-light-blue .tc-todo-assignee-wrap { background: #f1f5f9; color: #475569; }
 .tc-shell.theme-light-blue .tc-todo-assignee-sel option { background: #ffffff; color: #0f172a; }
-.tc-shell.theme-light-blue .tc-todo-done-stamp { color: #047857; }
+.tc-shell.theme-light-blue .tc-todo-done-stamp { color: #64748b; }
 .tc-shell.theme-light-blue .tc-todo-add-input { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
 .tc-shell.theme-light-blue .tc-todo-add-input::placeholder { color: #64748b; }
 .tc-shell.theme-light-blue .tc-todo-add-input:focus { background: #ffffff; border-color: #0284c7; }
 .tc-shell.theme-light-blue .tc-todo-add-sel { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
 .tc-shell.theme-light-blue .tc-todo-add-sel option { background: #ffffff; color: #0f172a; }
 
-.tc-shell.theme-light-blue .tc-poll-badge { background: #e0f2fe; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-poll-badge { background: transparent; color: #64748b; }
 .tc-shell.theme-light-blue .tc-poll-sub,
 .tc-shell.theme-light-blue .tc-poll-foot { color: #64748b; }
 .tc-shell.theme-light-blue .tc-poll-q { color: #0f172a; }
 .tc-shell.theme-light-blue .tc-poll-opt { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
 .tc-shell.theme-light-blue .tc-poll-opt.is-voted { border-color: #0284c7; }
-.tc-shell.theme-light-blue .tc-poll-bar { background: rgba(14, 165, 233, 0.16); }
+.tc-shell.theme-light-blue .tc-poll-bar { background: rgba(14, 165, 233, 0.14); }
 
 .tc-shell.theme-light-blue .tc-diagram-card { background: #f8fbff; border-color: #cbd5e1; }
 .tc-shell.theme-light-blue .tc-diagram-head { background: #f0f7ff; border-bottom-color: #dbeafe; color: #0f172a; }
-.tc-shell.theme-light-blue .tc-diagram-expand-btn { background: #ffffff; border-color: #7dd3fc; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-diagram-expand-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
 .tc-shell.theme-light-blue .tc-diagram-expand-btn:hover { background: #0284c7; border-color: #0284c7; color: #ffffff; }
 
-.tc-shell.theme-light-blue .tc-card-upd-bar { background: #f0f9ff; color: #0369a1; }
-.tc-shell.theme-light-blue .tc-card-upd-bar.is-diagram { border-top-color: #dbeafe; }
-.tc-shell.theme-light-blue .tc-upd-dot { background: #0284c7; }
+.tc-shell.theme-light-blue .tc-card-upd-bar { background: transparent; border-top-color: #e2e8f0; color: #64748b; }
+.tc-shell.theme-light-blue .tc-card-upd-bar.is-diagram { border-top-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-card-upd-bar.is-alarm { background: transparent; border-top-color: #e2e8f0; color: #64748b; }
+.tc-shell.theme-light-blue .tc-card-upd-bar.is-alarm .tc-upd-dot { background: #94a3b8; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-card-upd-bar.is-ack { background: transparent; border-top-color: #e2e8f0; color: #64748b; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-out .tc-card-upd-bar.is-ack { background: transparent; border-top-color: rgba(255, 255, 255, 0.22); color: rgba(255, 255, 255, 0.85); }
+.tc-shell.theme-light-blue .tc-app-bubble.is-out .tc-card-upd-bar.is-ack .tc-upd-dot { background: rgba(255, 255, 255, 0.78); }
+.tc-shell.theme-light-blue .tc-upd-dot { background: #94a3b8; }
 
 .tc-shell.theme-light-blue .tc-loc-card { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
 .tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-voice-card { background: #f8fafc; border: 1px solid #e2e8f0; }
-.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-voice-badge { color: #0369a1; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-voice-badge { color: #475569; }
 .tc-shell.theme-light-blue .tc-file-card { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
-.tc-shell.theme-light-blue .tc-file-ext-badge { background: #e2e8f0; color: #334155; }
-.tc-shell.theme-light-blue .tc-file-ext-badge.is-pdf { background: #fee2e2; color: #b91c1c; }
-.tc-shell.theme-light-blue .tc-file-ext-badge.is-sheet { background: #d1fae5; color: #047857; }
-.tc-shell.theme-light-blue .tc-file-ext-badge.is-doc { background: #e0f2fe; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-file-ext-badge,
+.tc-shell.theme-light-blue .tc-file-ext-badge.is-pdf,
+.tc-shell.theme-light-blue .tc-file-ext-badge.is-sheet,
+.tc-shell.theme-light-blue .tc-file-ext-badge.is-doc { background: #e2e8f0; color: #475569; }
 .tc-shell.theme-light-blue .tc-app-bubble.is-out:not(.is-rich-surface) .tc-file-card,
 .tc-shell.theme-light-blue .tc-app-bubble.is-out:not(.is-rich-surface) .tc-voice-card { background: rgba(15, 23, 42, 0.22); border-color: rgba(255, 255, 255, 0.28); color: #ffffff; }
 .tc-shell.theme-light-blue .tc-inline-edit textarea { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
 
 /* Composer & Popovers Light Mode */
 .tc-shell.theme-light-blue .tc-composer-wrap { background: #ffffff; border-top-color: #e2e8f0; }
-.tc-shell.theme-light-blue .tc-agent-banner { background: #f3e8ff; border-color: #d8b4fe; color: #6b21a8; }
-.tc-shell.theme-light-blue .tc-agent-off-btn { background: #ffffff; color: #6b21a8; border: 1px solid #d8b4fe; }
+.tc-shell.theme-light-blue .tc-agent-banner { background: #f8fafc; border-left-color: #64748b; color: #334155; }
+.tc-shell.theme-light-blue .tc-agent-off-btn { background: #ffffff; color: #475569; border-color: #cbd5e1; }
 .tc-shell.theme-light-blue .tc-record-bar { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
 .tc-shell.theme-light-blue .tc-rec-cancel { background: #ffffff; border-color: #fca5a5; color: #b91c1c; }
 .tc-shell.theme-light-blue .tc-capsule { background: #f1f5f9; border-color: #cbd5e1; color: #0f172a; }
@@ -4456,12 +7582,40 @@ onBeforeUnmount(() => {
 .tc-shell.theme-light-blue .tc-picker-popover { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14); }
 .tc-shell.theme-light-blue .tc-plus-item { color: #1e293b; }
 .tc-shell.theme-light-blue .tc-plus-item:hover { background: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-plus-item.is-active { background: #e0f2fe; color: #0284c7; }
+.tc-shell.theme-light-blue .tc-plus-item.is-active.is-ack { background: #fef3c7; color: #b45309; }
+.tc-shell.theme-light-blue .tc-plus-item.is-active.is-agent { background: #f3e8ff; color: #7e22ce; }
+.tc-shell.theme-light-blue .tc-plus-active-dot { box-shadow: 0 0 0 2px #f1f5f9; }
 .tc-shell.theme-light-blue .tc-picker-mode-bar,
 .tc-shell.theme-light-blue .tc-picker-tabs { background: #f8fafc; border-bottom-color: #e2e8f0; }
 .tc-shell.theme-light-blue .tc-picker-mode-btn { color: #64748b; }
 .tc-shell.theme-light-blue .tc-picker-mode-btn.active { background: #e0f2fe; color: #0369a1; }
 .tc-shell.theme-light-blue .tc-picker-tab { color: #475569; }
 .tc-shell.theme-light-blue .tc-emoji-cell:hover { background: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-sticker-up-btn { background: #e0f2fe; border-color: #0284c7; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-stk-search-input { background: #f1f5f9; border-color: #cbd5e1; color: #0f172a; }
+.tc-shell.theme-light-blue .tc-stk-search-input::placeholder { color: #94a3b8; }
+.tc-shell.theme-light-blue .tc-stk-search-clear { background: #e2e8f0; color: #475569; }
+.tc-shell.theme-light-blue .tc-stk-pack-title { color: #0f172a; }
+.tc-shell.theme-light-blue .tc-stk-anim-pill { background: #f1f5f9; color: #64748b; }
+.tc-shell.theme-light-blue .tc-plus-ico,
+.tc-shell.theme-light-blue .tc-plus-ico.is-sky,
+.tc-shell.theme-light-blue .tc-plus-ico.is-indigo,
+.tc-shell.theme-light-blue .tc-plus-ico.is-emerald,
+.tc-shell.theme-light-blue .tc-plus-ico.is-amber,
+.tc-shell.theme-light-blue .tc-plus-ico.is-teal,
+.tc-shell.theme-light-blue .tc-plus-ico.is-purple,
+.tc-shell.theme-light-blue .tc-plus-ico.is-orange { background: #f1f5f9; color: #475569; }
+.tc-shell.theme-light-blue .tc-plus-item:hover .tc-plus-ico { background: #e0f2fe; color: #0284c7; }
+.tc-shell.theme-light-blue .tc-sticker-cell:hover { background: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-sticker-cell-media { filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.12)); }
+.tc-shell.theme-light-blue .tc-stk-cell-fav { background: rgba(255, 255, 255, 0.92); color: #64748b; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12); }
+.tc-shell.theme-light-blue .tc-stk-cell-fav.is-fav { color: #d97706; }
+.tc-shell.theme-light-blue .tc-stk-dock { background: #f8fafc; border-top-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-stk-dock-btn { color: #475569; }
+.tc-shell.theme-light-blue .tc-stk-dock-btn:hover { background: #e2e8f0; color: #0f172a; }
+.tc-shell.theme-light-blue .tc-stk-dock-btn.active { background: #e0f2fe; color: #0284c7; box-shadow: inset 0 0 0 1px #7dd3fc; }
+.tc-shell.theme-light-blue .tc-stk-dock-sep { background: #cbd5e1; }
 .tc-shell.theme-light-blue .tc-lock-card { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08); }
 .tc-shell.theme-light-blue .tc-lock-card p { color: #475569; }
 .tc-shell.theme-light-blue .tc-lock-emblem { background: #f3e8ff; border-color: #c084fc; color: #7e22ce; }
@@ -4522,5 +7676,1149 @@ onBeforeUnmount(() => {
   .tc-preview-grid, .tc-grid-3 { grid-template-columns: 1fr; }
   .tc-template-grid { grid-template-columns: repeat(2, 1fr); }
   .tc-logo-picker-row { grid-template-columns: repeat(4, 1fr); }
+}
+
+/* Composer rộng rãi chuẩn Telegram/Zalo trên Mobile & màn hẹp */
+@media (max-width: 780px) {
+  .tc-cap-btn { width: 30px; height: 30px; }
+}
+
+@media (max-width: 680px) {
+  .tc-composer-wrap {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+  .tc-capsule-row {
+    gap: 6px;
+  }
+  .tc-capsule {
+    padding: 3px 5px;
+    gap: 2px;
+  }
+  .tc-cap-desktop-only {
+    display: none !important;
+  }
+  .tc-plus-mobile-only {
+    display: flex;
+  }
+  .tc-plus-active-dot {
+    display: block;
+  }
+  .tc-cap-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .tc-cap-btn.is-mic-cap.is-typing-hide {
+    display: none;
+  }
+  .tc-capsule-input {
+    min-width: 120px;
+    font-size: 0.94rem;
+    padding: 6px 6px;
+    line-height: 1.4;
+  }
+  .tc-circle-send {
+    width: 38px;
+    height: 38px;
+  }
+  .tc-circle-agent-send {
+    width: 34px;
+    height: 34px;
+  }
+  .tc-plus-popover {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: 360px;
+    max-height: 55dvh;
+    overflow-y: auto;
+  }
+  .tc-picker-popover {
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+  .tc-picker-popover.is-sticker-mode {
+    height: min(390px, 58dvh);
+  }
+  .tc-sticker-media-img {
+    width: 136px;
+    height: 136px;
+  }
+}
+
+@media (max-width: 400px) {
+  .tc-sticker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ALARM HEAD BUTTON, UPCOMING BAR & INTERACTIVE CHAT ALARM CARD (TỐI GIẢN ĐỒNG BỘ) */
+.tc-alarm-head-btn { position: relative; }
+.tc-alarm-head-btn.has-active-alarm { color: #38bdf8; }
+.tc-alarm-mini-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #0ea5e9;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #0f172a;
+}
+
+.tc-plus-ico.is-orange {
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+
+.tc-upcoming-alarm-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #1e293b;
+  background: rgba(19, 31, 52, 0.85);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.tc-upcoming-alarm-bar:hover {
+  background: #17253e;
+}
+
+.tc-upcoming-alarm-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tc-upcoming-alarm-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.tc-upcoming-alarm-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tc-upcoming-alarm-time {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.tc-upcoming-alarm-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-upcoming-alarm-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 1px;
+}
+
+.tc-upcoming-alarm-btn {
+  border: 1px solid #334155;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tc-alarm-msg-card {
+  min-width: 248px;
+  max-width: 340px;
+  border-radius: 12px;
+  background: transparent;
+  border: none;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-alarm-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-alarm-msg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.tc-alarm-msg-state {
+  font-size: 11px;
+  font-weight: 600;
+  color: #38bdf8;
+}
+
+.tc-alarm-msg-state.is-off {
+  color: #64748b;
+}
+
+.tc-alarm-msg-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.tc-alarm-msg-clock {
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.tc-alarm-msg-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.tc-alarm-msg-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.3;
+}
+
+.tc-alarm-msg-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.tc-alarm-card-switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(100, 116, 139, 0.45);
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.tc-alarm-card-switch.is-on {
+  background: #0ea5e9;
+}
+
+.tc-alarm-card-thumb {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.18s ease;
+}
+
+.tc-alarm-card-switch.is-on .tc-alarm-card-thumb {
+  transform: translateX(16px);
+}
+
+.tc-alarm-msg-note {
+  margin: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.tc-alarm-msg-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.tc-alarm-msg-edit-btn {
+  border: 1px solid #334155;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tc-alarm-msg-edit-btn:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #ffffff;
+}
+
+/* Light Mode overrides for Alarm UI */
+.tc-shell.theme-light-blue .tc-alarm-head-btn.has-active-alarm { color: #0284c7; }
+.tc-shell.theme-light-blue .tc-alarm-mini-badge { box-shadow: 0 0 0 2px #ffffff; color: #ffffff; background: #0284c7; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-bar { background: #f8fafc; border-bottom-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-bar:hover { background: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-ico { background: #e2e8f0; color: #475569; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-time { color: #0f172a; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-title { color: #334155; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-sub { color: #64748b; }
+.tc-shell.theme-light-blue .tc-upcoming-alarm-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
+.tc-shell.theme-light-blue .tc-alarm-msg-card { background: transparent; border: none; }
+.tc-shell.theme-light-blue .tc-alarm-msg-badge { color: #64748b; }
+.tc-shell.theme-light-blue .tc-alarm-msg-clock,
+.tc-shell.theme-light-blue .tc-alarm-msg-title { color: #0f172a; }
+.tc-shell.theme-light-blue .tc-alarm-msg-sub,
+.tc-shell.theme-light-blue .tc-alarm-msg-note { color: #475569; }
+.tc-shell.theme-light-blue .tc-alarm-msg-state { color: #0284c7; }
+.tc-shell.theme-light-blue .tc-alarm-msg-state.is-off { color: #94a3b8; }
+.tc-shell.theme-light-blue .tc-alarm-msg-edit-btn { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+
+/* ROLE BADGES TỐI GIẢN (TRUNG TÍNH + CHẤM MÀU NHỎ TINH TẾ, KHÔNG HỘP CẦU VỒNG) */
+.tc-role-inline-sub {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: #64748b;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tc-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1.5px 7px;
+  border-radius: 6px;
+  border: none;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tc-role-badge::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--role-dot, #64748b);
+  flex-shrink: 0;
+}
+
+.tc-shell.theme-light-blue .tc-role-badge,
+.tc-modal-card.is-light .tc-role-badge {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.tc-role-badge.is-xs {
+  padding: 1px 6px;
+  font-size: 0.61rem;
+}
+
+.tc-me-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tc-cluster-sender.is-mine {
+  justify-content: flex-end;
+  margin: 0 8px 4px 0;
+}
+
+.tc-cluster-sender-name.is-mine-nick {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.tc-ncp-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tc-grid-2-eq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tc-field-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-clear-link-btn {
+  border: none;
+  background: transparent;
+  color: #f87171;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.tc-clear-link-btn:hover {
+  text-decoration: underline;
+}
+
+.tc-role-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.tc-role-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #263449;
+  background: #0b1220;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+.tc-role-preset-chip:hover {
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.tc-role-preset-chip.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.2);
+  color: #ffffff;
+}
+
+.tc-role-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tc-color-opt.is-sm {
+  width: 22px;
+  height: 22px;
+}
+
+.tc-modal-members {
+  max-width: 560px;
+}
+
+.tc-dm-member-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.tc-dm-user-row.is-editing-role {
+  border-color: #38bdf8;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tc-dm-user-name {
+  flex-wrap: wrap;
+}
+
+.tc-dm-user-sub-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.tc-dm-user-sub-row .tc-dm-user-status {
+  margin-top: 0;
+}
+
+.tc-dm-real-name {
+  font-size: 0.71rem;
+  color: #64748b;
+}
+
+.tc-topic-alias-tag {
+  font-size: 0.62rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.tc-dm-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tc-dm-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #131f36;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.tc-dm-role-btn:hover,
+.tc-dm-role-btn.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.2);
+  color: #e0f2fe;
+}
+
+.tc-dm-open-tag {
+  border: none;
+  cursor: pointer;
+}
+
+.tc-role-editor-panel {
+  border: 1px solid #38bdf8;
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+  background: rgba(15, 23, 42, 0.92);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tc-role-scope-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #0b1220;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid #263449;
+}
+
+.tc-role-scope-btn {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  border-radius: 7px;
+  padding: 6px 8px;
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-role-scope-btn.active {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.tc-role-editor-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid #1e293b;
+  font-size: 0.78rem;
+}
+
+.tc-role-preview-lbl {
+  font-size: 0.7rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.tc-role-preview-name {
+  font-weight: 700;
+}
+
+.tc-role-editor-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+/* Light Mode overrides for Role & Nickname UI */
+.tc-shell.theme-light-blue .tc-cluster-sender-name.is-mine-nick { color: #64748b; }
+.tc-modal-card.is-light .tc-clear-link-btn { color: #dc2626; }
+.tc-modal-card.is-light .tc-role-preset-chip { background: #ffffff; border-color: #cbd5e1; color: #334155; }
+.tc-modal-card.is-light .tc-role-preset-chip:hover { border-color: #0284c7; color: #0f172a; }
+.tc-modal-card.is-light .tc-role-preset-chip.active { background: #e0f2fe; border-color: #0284c7; color: #0369a1; }
+.tc-modal-card.is-light .tc-topic-alias-tag { background: #e0f2fe; color: #0369a1; }
+.tc-modal-card.is-light .tc-dm-role-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
+.tc-modal-card.is-light .tc-dm-role-btn:hover,
+.tc-modal-card.is-light .tc-dm-role-btn.active { background: #e0f2fe; border-color: #0284c7; color: #0369a1; }
+.tc-modal-card.is-light .tc-dm-user-row.is-editing-role { border-color: #0284c7; }
+.tc-modal-card.is-light .tc-role-editor-panel { background: #f8fbff; border-color: #0284c7; }
+.tc-modal-card.is-light .tc-role-scope-bar { background: #e2e8f0; border-color: #cbd5e1; }
+.tc-modal-card.is-light .tc-role-scope-btn { color: #475569; }
+.tc-modal-card.is-light .tc-role-scope-btn.active { background: #ffffff; color: #0284c7; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
+.tc-modal-card.is-light .tc-role-editor-preview { background: #ffffff; border-color: #dbeafe; }
+
+@media (max-width: 600px) {
+  .tc-grid-2-eq {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* RIGHT SIDEBAR: KHO MEDIA, FILE & LINK */
+.tc-shell.is-vault-open {
+  grid-template-columns: 318px minmax(0, 1fr) 334px;
+}
+
+.tc-vault-slot {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.tc-vault-backdrop {
+  display: none;
+}
+
+.tc-vault-head-btn.active {
+  background: rgba(14, 165, 233, 0.2);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.tc-shell.theme-light-blue .tc-vault-head-btn.active {
+  background: #e0f2fe;
+  color: #0284c7;
+  border-color: #7dd3fc;
+}
+
+@media (max-width: 1180px) {
+  .tc-shell.is-vault-open {
+    grid-template-columns: 336px 1fr;
+  }
+  .tc-vault-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 100320;
+    background: rgba(2, 6, 23, 0.54);
+    backdrop-filter: blur(2px);
+  }
+  .tc-vault-slot {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 92vw);
+    z-index: 100330;
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+  }
+}
+
+@media (max-width: 900px) {
+  .tc-shell.is-vault-open {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
+   NEW FEATURES CSS: MENTIONS, SLASH TEMPLATES, FORWARD,
+   SCHEDULE BAR, DELIVERY TICKS, REQUIRE-ACK, MULTI-SELECT
+   ========================================================= */
+.tc-topic-badges-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.tc-mention-badge {
+  min-width: 19px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0ea5e9;
+  color: #ffffff;
+  font-size: 0.64rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tc-pill-count.is-mention-cnt {
+  background: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+
+.tc-upcoming-sched-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #1e293b;
+  background: rgba(19, 31, 52, 0.85);
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 0.76rem;
+}
+
+.tc-upcoming-sched-bar:hover {
+  background: #17253e;
+}
+
+.tc-upcoming-sched-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tc-upcoming-sched-body {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #94a3b8;
+}
+
+.tc-upcoming-sched-body strong {
+  color: #e2e8f0;
+}
+
+.tc-upcoming-sched-btn {
+  border: 1px solid #334155;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tc-select-check-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #475569;
+  background: #0f172a;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.tc-select-check-btn.checked {
+  border-color: #0ea5e9;
+  background: #0ea5e9;
+}
+
+.tc-app-bubble.is-selected-msg {
+  box-shadow: 0 0 0 2px #38bdf8;
+}
+
+.tc-multi-select-bar {
+  padding: 10px 16px;
+  background: #131f36;
+  border-top: 1px solid #38bdf8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.tc-ms-info {
+  font-size: 0.82rem;
+  color: #e0f2fe;
+}
+
+.tc-ms-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-fwd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.69rem;
+  opacity: 0.86;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.18);
+  margin-bottom: 2px;
+}
+
+.tc-app-bubble.is-ack-msg {
+  box-shadow: none;
+}
+
+.tc-ack-head-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.8;
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.tc-ack-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.tc-ack-confirm-btn {
+  border: none;
+  border-radius: 8px;
+  background: #0284c7;
+  color: #ffffff;
+  padding: 5px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.14s;
+}
+
+.tc-ack-confirm-btn:hover {
+  background: #0369a1;
+}
+
+.tc-ack-confirm-btn.is-done {
+  background: #10b981;
+}
+
+.tc-ack-stat-btn {
+  border: none;
+  background: rgba(15, 23, 42, 0.24);
+  color: inherit;
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tc-ack-detail-box {
+  margin-top: 4px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.34);
+  font-size: 0.71rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tc-ack-detail-row.is-pending {
+  opacity: 0.82;
+}
+
+.tc-seen-ticks.is-sent {
+  opacity: 0.65;
+}
+
+.tc-seen-ticks.is-delivered {
+  opacity: 0.9;
+}
+
+.tc-seen-ticks.is-seen {
+  color: #6ee7b7;
+}
+
+.tc-rich-html :deep(.tc-mention-chip) {
+  display: inline;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: transparent;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.tc-rich-html :deep(.tc-mention-chip.is-me) {
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+}
+
+.tc-rich-html :deep(.tc-mention-chip.is-all) {
+  background: rgba(148, 163, 184, 0.18);
+  color: #f8fafc;
+}
+
+.tc-ack-mode-banner {
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #131d2b;
+  border-left: 2.5px solid #38bdf8;
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-cap-btn.is-ack-cap.active {
+  background: rgba(14, 165, 233, 0.18);
+  color: #38bdf8;
+}
+
+.tc-ac-popover {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(100% + 6px);
+  z-index: 40;
+  background: #111c32;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  max-height: 270px;
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-ac-head {
+  padding: 7px 11px;
+  background: #131f36;
+  border-bottom: 1px solid #1e293b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tc-ac-manage-btn {
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-radius: 7px;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tc-ac-empty {
+  padding: 14px;
+  font-size: 0.76rem;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.tc-ac-item {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid rgba(30, 41, 59, 0.65);
+  background: transparent;
+  color: inherit;
+  padding: 8px 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tc-ac-item:hover,
+.tc-ac-item.active {
+  background: rgba(14, 165, 233, 0.18);
+}
+
+.tc-ac-ava,
+.tc-ac-ava-img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.tc-ac-ava.is-all {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+}
+
+.tc-ac-slash-code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  flex-shrink: 0;
+}
+
+.tc-ac-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.tc-ac-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tc-ac-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-ac-sub {
+  font-size: 0.71rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-shell.theme-light-blue .tc-upcoming-sched-bar { background: #f8fafc; border-bottom-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-upcoming-sched-ico { background: #e2e8f0; color: #475569; }
+.tc-shell.theme-light-blue .tc-upcoming-sched-body { color: #64748b; }
+.tc-shell.theme-light-blue .tc-upcoming-sched-body strong { color: #0f172a; }
+.tc-shell.theme-light-blue .tc-upcoming-sched-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
+.tc-shell.theme-light-blue .tc-multi-select-bar { background: #f8fafc; border-top-color: #cbd5e1; }
+.tc-shell.theme-light-blue .tc-ms-info { color: #0f172a; }
+.tc-shell.theme-light-blue .tc-select-check-btn { background: #ffffff; border-color: #94a3b8; }
+.tc-shell.theme-light-blue .tc-select-check-btn.checked { background: #0284c7; border-color: #0284c7; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-fwd-tag { border-bottom-color: #cbd5e1; color: #475569; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-ack-head-pill { background: transparent; border: none; color: #64748b; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-ack-bar { border-top-color: #e2e8f0; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-ack-stat-btn { background: #f1f5f9; border: none; color: #475569; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-ack-detail-box { background: #f8fafc; color: #334155; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-rich-html :deep(.tc-mention-chip) { background: transparent; color: #0284c7; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-rich-html :deep(.tc-mention-chip.is-me) { background: #e0f2fe; color: #0369a1; }
+.tc-shell.theme-light-blue .tc-app-bubble.is-in .tc-rich-html :deep(.tc-mention-chip.is-all) { background: #f1f5f9; color: #0f172a; }
+.tc-shell.theme-light-blue .tc-ack-mode-banner { background: #f8fafc; border-left-color: #0284c7; color: #334155; }
+.tc-shell.theme-light-blue .tc-cap-btn.is-ack-cap.active { background: #e0f2fe; color: #0284c7; }
+.tc-shell.theme-light-blue .tc-ac-popover { background: #ffffff; border-color: #cbd5e1; color: #0f172a; box-shadow: 0 16px 40px rgba(15, 23, 42, 0.14); }
+.tc-shell.theme-light-blue .tc-ac-head { background: #f8fafc; border-bottom-color: #e2e8f0; color: #475569; }
+.tc-shell.theme-light-blue .tc-ac-item { border-bottom-color: #f1f5f9; }
+.tc-shell.theme-light-blue .tc-ac-item:hover,
+.tc-shell.theme-light-blue .tc-ac-item.active { background: #e0f2fe; }
+.tc-shell.theme-light-blue .tc-ac-sub { color: #64748b; }
+.tc-shell.theme-light-blue .tc-ac-slash-code { background: #d1fae5; color: #047857; }
+.tc-todo-assignee-picker {
+  max-width: 195px;
+  min-width: 118px;
+}
+
+.tc-todo-add-sel-wrap {
+  width: 118px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .tc-todo-add-form {
+    flex-wrap: wrap;
+  }
+  .tc-todo-add-input {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .tc-todo-add-sel-wrap {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
 }
 </style>

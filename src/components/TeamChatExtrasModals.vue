@@ -30,14 +30,39 @@
 
           <div class="tcx-ctx-divider"></div>
 
+          <button
+            v-if="contextMenu.message.type === 'sticker' && contextMenu.message.sticker"
+            type="button"
+            class="tcx-ctx-item"
+            @click="emit('msg-action', { action: 'favorite-sticker', message: contextMenu.message })"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" :fill="contextMenu.isStickerFavorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+            <span>{{ contextMenu.isStickerFavorite ? 'Bỏ khỏi Nhãn dán yêu thích' : 'Lưu vào Nhãn dán yêu thích' }}</span>
+          </button>
+
           <button type="button" class="tcx-ctx-item" @click="emit('msg-action', { action: 'reply', message: contextMenu.message })">
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"></polyline><path d="M20 18v-2a4 4 0 0 0-4-4H4"></path></svg>
             <span>Trả lời tin nhắn</span>
           </button>
 
+          <button type="button" class="tcx-ctx-item" @click="emit('msg-action', { action: 'forward', message: contextMenu.message })">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 17 20 12 15 7"></polyline><path d="M4 18v-2a4 4 0 0 1 4-4h12"></path></svg>
+            <span>Chuyển tiếp tin nhắn</span>
+          </button>
+
+          <button type="button" class="tcx-ctx-item" @click="emit('msg-action', { action: 'select', message: contextMenu.message })">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+            <span>Chọn nhiều tin nhắn</span>
+          </button>
+
           <button type="button" class="tcx-ctx-item" @click="emit('msg-action', { action: 'pin', message: contextMenu.message })">
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
             <span>{{ contextMenu.isPinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn' }}</span>
+          </button>
+
+          <button type="button" class="tcx-ctx-item" @click="emit('msg-action', { action: 'alarm', message: contextMenu.message })">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path></svg>
+            <span>Đặt báo thức từ tin nhắn này</span>
           </button>
 
           <button
@@ -291,7 +316,12 @@
           <div class="tcx-field">
             <label>Danh sách đầu việc &amp; Người được phân việc</label>
             <div class="tcx-list-inputs">
-              <div v-for="(item, idx) in todoForm.items" :key="idx" class="tcx-todo-edit-row">
+              <div
+                v-for="(item, idx) in todoForm.items"
+                :key="idx"
+                class="tcx-todo-edit-row"
+                :class="{ 'is-single': todoForm.items.length <= 1 }"
+              >
                 <input
                   v-model="item.text"
                   type="text"
@@ -299,20 +329,28 @@
                   :placeholder="`Đầu việc ${idx + 1}...`"
                   @keydown.enter.prevent="addTodoDraftRow"
                 />
-                <select v-model="item.assigneeKey" class="tcx-assignee-select" title="Người được phân việc">
-                  <option value="">Chưa phân công</option>
-                  <option value="__ALL__">Cả nhóm</option>
-                  <option v-for="u in users" :key="u.uid" :value="u.uid">
-                    {{ u.displayName }}
-                  </option>
-                </select>
+                <div class="tcx-assignee-col">
+                  <TeamChatSelect
+                    v-model="item.assigneeKey"
+                    :options="todoAssigneeOptions"
+                    :light="light"
+                    size="sm"
+                    title="Chọn người được phân việc"
+                    placeholder="Chưa phân công"
+                  >
+                    <template #prefix>
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    </template>
+                  </TeamChatSelect>
+                </div>
                 <button
                   v-if="todoForm.items.length > 1"
                   type="button"
-                  class="tcx-rm-row"
+                  class="tcx-rm-row tcx-todo-rm-btn"
+                  title="Xoá đầu việc này"
                   @click="todoForm.items.splice(idx, 1)"
                 >
-                  ✕
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
               </div>
             </div>
@@ -512,6 +550,7 @@ import type {
 import { emojiToAppleUrl, handleAppleEmojiImgError, IPHONE_QUICK_REACTIONS } from '../utils/teamChatRichTools'
 import { DIAGRAM_TEMPLATES, renderDiagramSvg } from '../utils/teamChatDiagram'
 import TeamChatDiagramCanvas from './TeamChatDiagramCanvas.vue'
+import TeamChatSelect, { type TeamChatSelectOption } from './TeamChatSelect.vue'
 
 export interface ContextMenuState {
   open: boolean
@@ -524,6 +563,7 @@ export interface ContextMenuState {
   isMine?: boolean
   isPinned?: boolean
   isMuted?: boolean
+  isStickerFavorite?: boolean
   readersCount?: number
 }
 
@@ -537,6 +577,7 @@ const props = defineProps<{
   users: TeamUser[]
   currentUserUid?: string
   currentUserName?: string
+  currentUserRole?: string
 }>()
 
 const emit = defineEmits<{
@@ -660,7 +701,16 @@ const submitPoll = () => {
 }
 
 // Todo Modal State (with Creator Role + Per-item Assignee)
-const TODO_CREATOR_ROLES = ['Quản lý', 'Trưởng nhóm', 'Sale', 'Kỹ thuật', 'Admin', 'Người giao việc']
+const TODO_CREATOR_ROLES = [
+  'Giám đốc',
+  'Phó Giám đốc',
+  'Trợ lý',
+  'Quản lý',
+  'Trưởng nhóm',
+  'Kinh doanh',
+  'Kỹ thuật',
+  'Người giao việc'
+]
 
 const todoForm = reactive<{
   title: string
@@ -675,6 +725,16 @@ const todoForm = reactive<{
   ]
 })
 
+const todoAssigneeOptions = computed<TeamChatSelectOption[]>(() => [
+  { value: '', label: 'Chưa phân công' },
+  { value: '__ALL__', label: 'Cả nhóm', badge: 'Tất cả' },
+  ...props.users.map((u) => ({
+    value: u.uid,
+    label: u.nickname || u.displayName,
+    badge: u.roleTitle || undefined
+  }))
+])
+
 const addTodoDraftRow = () => {
   todoForm.items.push({ text: '', assigneeKey: '' })
 }
@@ -687,7 +747,9 @@ const resolveAssigneeFromKey = (key: string): { assigneeUid: string; assigneeNam
   if (!key) return { assigneeUid: '', assigneeName: '' }
   if (key === '__ALL__') return { assigneeUid: '__ALL__', assigneeName: 'Cả nhóm' }
   const found = props.users.find((u) => u.uid === key)
-  return found ? { assigneeUid: found.uid, assigneeName: found.displayName } : { assigneeUid: '', assigneeName: '' }
+  return found
+    ? { assigneeUid: found.uid, assigneeName: found.nickname || found.displayName }
+    : { assigneeUid: '', assigneeName: '' }
 }
 
 const submitTodo = () => {
@@ -817,6 +879,9 @@ watch(
       pollForm.anonymous = false
     } else if (m === 'todo') {
       todoForm.title = ''
+      if (props.currentUserRole && props.currentUserRole.trim()) {
+        todoForm.creatorRole = props.currentUserRole.trim()
+      }
       todoForm.items = [
         { text: '', assigneeKey: '' },
         { text: '', assigneeKey: '' }
@@ -1382,32 +1447,33 @@ watch(
 }
 
 .tcx-todo-edit-row {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px 34px;
+  gap: 7px;
   align-items: center;
 }
 
+.tcx-todo-edit-row.is-single {
+  grid-template-columns: minmax(0, 1fr) 190px;
+}
+
 .tcx-todo-task-in {
-  flex: 1;
+  width: 100%;
   min-width: 0;
 }
 
-.tcx-assignee-select {
-  width: 152px;
-  flex-shrink: 0;
-  border-radius: 9px;
-  border: 1px solid #263449;
-  background: #0b1220;
-  color: #f8fafc;
-  padding: 8px 8px;
-  font-size: 0.77rem;
-  outline: none;
+.tcx-assignee-col {
+  min-width: 0;
+  width: 100%;
 }
 
-.tcx-card.is-light .tcx-assignee-select {
-  background: #f8fafc;
-  border-color: #cbd5e1;
-  color: #0f172a;
+.tcx-todo-rm-btn {
+  width: 34px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 /* Expanded Diagram Viewer */
@@ -1498,10 +1564,33 @@ watch(
     grid-template-columns: 1fr;
   }
   .tcx-todo-edit-row {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) 36px;
+    gap: 8px;
+    padding: 9px;
+    border-radius: 12px;
+    background: rgba(2, 6, 23, 0.35);
+    border: 1px solid #1e293b;
   }
-  .tcx-assignee-select {
-    width: calc(100% - 42px);
+  .tcx-todo-edit-row.is-single {
+    grid-template-columns: 1fr;
+  }
+  .tcx-card.is-light .tcx-todo-edit-row {
+    background: #f8fbff;
+    border-color: #dbeafe;
+  }
+  .tcx-todo-task-in {
+    grid-column: 1 / 2;
+    grid-row: 1;
+  }
+  .tcx-todo-rm-btn {
+    grid-column: 2 / 3;
+    grid-row: 1;
+    width: 36px;
+    height: 38px;
+  }
+  .tcx-assignee-col {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }
 </style>

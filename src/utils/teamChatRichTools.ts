@@ -45,7 +45,8 @@ export function handleAppleEmojiImgError(ev: Event, fallbackEmoji: string): void
   el.replaceWith(document.createTextNode(fallbackEmoji))
 }
 
-export const IPHONE_QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '👏', '🙏']
+export const IPHONE_QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😭', '😡']
+export const ZALO_QUICK_REACTIONS = ['👍', '❤️', '😆', '😮', '😭', '😡']
 
 export interface EmojiCategory {
   id: string
@@ -119,6 +120,25 @@ export const IPHONE_EMOJI_CATEGORIES: EmojiCategory[] = [
   }
 ]
 
+const NOTO_ANIMATED_CDN = 'https://fonts.gstatic.com/s/e/notoemoji/latest'
+
+export function notoAnimatedStickerUrl(codepoint: string): string {
+  return `${NOTO_ANIMATED_CDN}/${codepoint}/512.webp`
+}
+
+export function handleStickerImgError(ev: Event, fallbackEmoji?: string): void {
+  const el = ev.target as HTMLImageElement | null
+  if (!el || el.dataset.stkFallbackDone) return
+  el.dataset.stkFallbackDone = '1'
+  if (fallbackEmoji) {
+    const apple = emojiToAppleUrl(fallbackEmoji)
+    if (apple && el.src !== apple) {
+      el.src = apple
+      return
+    }
+  }
+}
+
 export interface ChatStickerItem {
   id: string
   label: string
@@ -126,63 +146,164 @@ export interface ChatStickerItem {
   emoji: string
   bg: string
   accent: string
-  url?: string
+  url: string
+  packId: string
+  packName: string
+  animated?: boolean
+  keywords: string[]
 }
 
 export interface ChatStickerPack {
   id: string
   name: string
+  subtitle: string
   coverEmoji: string
+  coverUrl: string
+  animated?: boolean
   items: ChatStickerItem[]
 }
 
+const makeMascotSticker = (
+  packId: string,
+  packName: string,
+  fileBase: string,
+  label: string,
+  caption: string,
+  emoji: string,
+  keywords: string[]
+): ChatStickerItem => ({
+  id: `${packId}_${fileBase}`,
+  label,
+  caption,
+  emoji,
+  bg: 'transparent',
+  accent: '#ffffff',
+  url: `/stickers/${packId === 'meo_cong_so' ? 'meo' : 'cun'}/${fileBase}.webp`,
+  packId,
+  packName,
+  animated: false,
+  keywords
+})
+
+const makeAnimatedSticker = (
+  packId: string,
+  packName: string,
+  code: string,
+  label: string,
+  emoji: string,
+  keywords: string[]
+): ChatStickerItem => ({
+  id: `${packId}_${code}`,
+  label,
+  caption: '',
+  emoji,
+  bg: 'transparent',
+  accent: '#ffffff',
+  url: notoAnimatedStickerUrl(code),
+  packId,
+  packName,
+  animated: true,
+  keywords
+})
+
 export const STICKER_PACKS: ChatStickerPack[] = [
   {
-    id: 'work_pro',
-    name: 'Công việc',
-    coverEmoji: '🚀',
+    id: 'meo_cong_so',
+    name: 'Mèo Công Sở',
+    subtitle: 'Nhân vật văn phòng · 9 nhãn dán',
+    coverEmoji: '🐱',
+    coverUrl: '/stickers/meo/ok_sep.webp',
+    animated: false,
     items: [
-      { id: 'stk_ok_sep', label: 'OK Sếp!', caption: 'OK SẾP!', emoji: '🫡', bg: 'linear-gradient(135deg,#0d9488,#0284c7)', accent: '#5eead4' },
-      { id: 'stk_chot_don', label: 'Chốt đơn!', caption: 'CHỐT ĐƠN!', emoji: '🤝', bg: 'linear-gradient(135deg,#059669,#10b981)', accent: '#a7f3d0' },
-      { id: 'stk_done', label: 'Đã xong!', caption: 'HOÀN THÀNH', emoji: '✅', bg: 'linear-gradient(135deg,#16a34a,#0d9488)', accent: '#bbf7d0' },
-      { id: 'stk_rocket', label: 'Tăng tốc!', caption: 'CHẠY NGAY!', emoji: '🚀', bg: 'linear-gradient(135deg,#2563eb,#7c3aed)', accent: '#c4b5fd' },
-      { id: 'stk_urgent', label: 'Gấp lắm!', caption: 'GẤP LẮM!', emoji: '🔥', bg: 'linear-gradient(135deg,#dc2626,#ea580c)', accent: '#fed7aa' },
-      { id: 'stk_money', label: 'Về tiền!', caption: 'TING TING!', emoji: '💰', bg: 'linear-gradient(135deg,#ca8a04,#f59e0b)', accent: '#fef08a' },
-      { id: 'stk_loading', label: 'Đang làm', caption: 'ĐANG XỬ LÝ', emoji: '💻', bg: 'linear-gradient(135deg,#0284c7,#1d4ed8)', accent: '#bae6fd' },
-      { id: 'stk_ai_bot', label: 'Agent AI', caption: 'AI LO HẾT', emoji: '🤖', bg: 'linear-gradient(135deg,#7c3aed,#06b6d4)', accent: '#e9d5ff' }
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'ok_sep', 'OK Sếp!', 'OK SẾP!', '🫡', ['ok', 'sep', 'sếp', 'dong y', 'đồng ý', 'chao', 'meo', 'mèo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'chot_don', 'Chốt đơn!', 'CHỐT ĐƠN!', '🤝', ['chot', 'chốt', 'don', 'đơn', 'tien', 'tiền', 'sale', 'meo', 'mèo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'deadline', 'Chạy deadline', 'CHẠY DEADLINE', '💻', ['deadline', 'chay', 'chạy', 'lam viec', 'làm việc', 'gap', 'gấp', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'di_an', 'Đi ăn thôi!', 'ĐI ĂN THÔI!', '🍜', ['an', 'ăn', 'trua', 'trưa', 'doi', 'đói', 'com', 'cơm', 'pho', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'huhu', 'Huhuhu', 'HUHUHU', '😭', ['huhu', 'khoc', 'khóc', 'buon', 'buồn', 'met', 'mệt', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'cam_on', 'Cảm ơn nhé!', 'CẢM ƠN NHÉ!', '🙏', ['cam on', 'cảm ơn', 'thanks', 'thank', 'ty', 'yeu', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'qua_dinh', 'Quá đỉnh!', 'QUÁ ĐỈNH!', '😎', ['dinh', 'đỉnh', 'ngau', 'ngầu', 'gioi', 'giỏi', 'hay', 'cool', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'het_hon', 'Hết hồn!', 'HẾT HỒN!', '😱', ['het hon', 'hết hồn', 'sock', 'soc', 'sốc', 'bat ngo', 'bất ngờ', 'troi oi', 'meo']),
+      makeMascotSticker('meo_cong_so', 'Mèo Công Sở', 'cafe', 'Cà phê nhé', 'CÀ PHÊ NHÉ', '☕', ['cafe', 'ca phe', 'cà phê', 'coffee', 'tra sua', 'nghi', 'nghỉ', 'meo'])
     ]
   },
   {
-    id: 'vibes',
-    name: 'Cảm xúc',
-    coverEmoji: '🥰',
+    id: 'cun_nang_luong',
+    name: 'Cún Năng Lượng',
+    subtitle: 'Shiba đồng đội · 9 nhãn dán',
+    coverEmoji: '🐶',
+    coverUrl: '/stickers/cun/duyet_luon.webp',
+    animated: false,
     items: [
-      { id: 'stk_dinh', label: 'Đỉnh cao!', caption: 'QUÁ ĐỈNH!', emoji: '🤩', bg: 'linear-gradient(135deg,#7c3aed,#ec4899)', accent: '#fbcfe8' },
-      { id: 'stk_haha', label: 'Cười xỉu', caption: 'HAHAHA', emoji: '🤣', bg: 'linear-gradient(135deg,#f59e0b,#ef4444)', accent: '#fef08a' },
-      { id: 'stk_love', label: 'Thả tim', caption: 'YÊU THƯƠNG', emoji: '🥰', bg: 'linear-gradient(135deg,#e11d48,#ec4899)', accent: '#fecdd3' },
-      { id: 'stk_thanks', label: 'Cảm ơn', caption: 'CẢM ƠN NHÉ', emoji: '🙏', bg: 'linear-gradient(135deg,#0ea5e9,#6366f1)', accent: '#c7d2fe' },
-      { id: 'stk_clap', label: 'Vỗ tay', caption: 'TUYỆT VỜI!', emoji: '👏', bg: 'linear-gradient(135deg,#10b981,#14b8a6)', accent: '#99f6e4' },
-      { id: 'stk_cool', label: 'Quá ngầu', caption: 'QUÁ NGẦU', emoji: '😎', bg: 'linear-gradient(135deg,#1e293b,#0284c7)', accent: '#7dd3fc' },
-      { id: 'stk_cry', label: 'Khóc ròng', caption: 'HUHUHU', emoji: '😭', bg: 'linear-gradient(135deg,#3b82f6,#1d4ed8)', accent: '#bfdbfe' },
-      { id: 'stk_shock', label: 'Hết hồn', caption: 'TRỜI ƠI!', emoji: '🤯', bg: 'linear-gradient(135deg,#ea580c,#db2777)', accent: '#fed7aa' }
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'duyet_luon', 'Duyệt luôn!', 'DUYỆT LUÔN!', '✅', ['duyet', 'duyệt', 'ok', 'chuan', 'chuẩn', 'dong y', 'cun', 'cún', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'co_len', 'Cố lên nào!', 'CỐ LÊN NÀO!', '💪', ['co len', 'cố lên', 'quyet tam', 'quyết tâm', 'fighting', 'chien', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'xong_roi', 'Xong rồi!', 'XONG RỒI!', '🏆', ['xong', 'hoan thanh', 'hoàn thành', 'done', 'cup', 'thang', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'gap_lam', 'Gấp lắm!', 'GẤP LẮM!', '🔔', ['gap', 'gấp', 'khan', 'khẩn', 'nhanh', 'urgent', 'bao thuc', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'xin_loi', 'Xin lỗi ạ', 'XIN LỖI Ạ', '🥺', ['xin loi', 'xin lỗi', 'sorry', 'sory', 'sr', 'loi', 'lỗi', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'khong_sao', 'Không sao!', 'KHÔNG SAO!', '✌', ['khong sao', 'không sao', 'ksao', 'oke', 'chill', 'thoai mai', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'tuyet_voi', 'Tuyệt vời!', 'TUYỆT VỜI!', '👏', ['tuyet voi', 'tuyệt vời', 'vo tay', 'vỗ tay', 'khen', 'gioi', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'cho_xiu', 'Chờ xíu nhé', 'CHỜ XÍU NHÉ', '⏳', ['cho', 'chờ', 'doi', 'đợi', 'xiu', 'xíu', 'chut', 'chút', 'wait', 'cun', 'shiba']),
+      makeMascotSticker('cun_nang_luong', 'Cún Năng Lượng', 'tan_ca', 'Tan ca thôi!', 'TAN CA THÔI!', '🎒', ['tan ca', 've', 'về', 'nghi', 'nghỉ', 'bye', 'tam biet', 'cun', 'shiba'])
     ]
   },
   {
-    id: 'daily',
-    name: 'Đời sống',
-    coverEmoji: '☕',
+    id: 'animated_faces',
+    name: 'Biểu Cảm Động',
+    subtitle: 'Sticker động 3D · 18 nhãn dán',
+    coverEmoji: '😂',
+    coverUrl: notoAnimatedStickerUrl('1f602'),
+    animated: true,
     items: [
-      { id: 'stk_coffee', label: 'Cà phê', caption: 'CÀ PHÊ THÔI', emoji: '☕', bg: 'linear-gradient(135deg,#78350f,#b45309)', accent: '#fde68a' },
-      { id: 'stk_lunch', label: 'Đi ăn thôi', caption: 'ĐI ĂN THÔI!', emoji: '🍜', bg: 'linear-gradient(135deg,#ea580c,#f59e0b)', accent: '#ffedd5' },
-      { id: 'stk_party', label: 'Chúc mừng', caption: 'CHÚC MỪNG!', emoji: '🎉', bg: 'linear-gradient(135deg,#9333ea,#ec4899)', accent: '#f5d0fe' },
-      { id: 'stk_cheers', label: 'Dzô nào', caption: 'DZÔ NÀO!', emoji: '🍻', bg: 'linear-gradient(135deg,#d97706,#eab308)', accent: '#fef9c3' },
-      { id: 'stk_sleep', label: 'Ngủ ngon', caption: 'NGỦ NGON', emoji: '😴', bg: 'linear-gradient(135deg,#1e1b4b,#4338ca)', accent: '#c7d2fe' },
-      { id: 'stk_morning', label: 'Chào buổi sáng', caption: 'CHÀO SÁNG!', emoji: '☀', bg: 'linear-gradient(135deg,#0284c7,#f59e0b)', accent: '#fef08a' },
-      { id: 'stk_hi', label: 'Xin chào', caption: 'XIN CHÀO!', emoji: '👋', bg: 'linear-gradient(135deg,#0891b2,#10b981)', accent: '#a7f3d0' },
-      { id: 'stk_trophy', label: 'Quán quân', caption: 'SỐ 1 LUÔN!', emoji: '🏆', bg: 'linear-gradient(135deg,#b45309,#facc15)', accent: '#fef08a' }
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f602', 'Cười ra nước mắt', '😂', ['cuoi', 'cười', 'haha', 'hihi', 'vui', 'lol']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f923', 'Cười lăn lộn', '🤣', ['cuoi', 'cười', 'xiu', 'xỉu', 'haha', 'rofl']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f60d', 'Mắt trái tim', '😍', ['yeu', 'yêu', 'thich', 'thích', 'me', 'mê', 'tim', 'love']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f970', 'Thả tim ấm áp', '🥰', ['yeu', 'yêu', 'thuong', 'thương', 'cam on', 'love']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f929', 'Quá đỉnh', '🤩', ['dinh', 'đỉnh', 'wow', 'tuyet', 'tuyệt', 'sao']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f60e', 'Ngầu lòi', '😎', ['ngau', 'ngầu', 'cool', 'chất', 'chat', 'kinh']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f973', 'Chúc mừng', '🥳', ['chuc mung', 'chúc mừng', 'party', 'sinh nhat', 'vui']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1fae1', 'OK Sếp', '🫡', ['ok', 'sep', 'sếp', 'chao', 'ro', 'rõ', 'nhan lenh']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f618', 'Hôn gió', '😘', ['hon', 'hôn', 'kiss', 'yeu', 'yêu', 'cam on']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f607', 'Ngây thơ', '😇', ['ngay tho', 'ngây thơ', 'ngoan', 'thien than']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f92a', 'Lầy lội', '🤪', ['lay', 'lầy', 'hai', 'hài', 'troll', 'vui']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f911', 'Ting ting tiền về', '🤑', ['tien', 'tiền', 'ting ting', 'chot don', 'chốt đơn', 'giau']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f914', 'Đang suy nghĩ', '🤔', ['nghi', 'nghĩ', 'suy nghi', 'hoi', 'hỏi', 'hmm']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1fae0', 'Tan chảy', '🫠', ['tan chay', 'tan chảy', 'met', 'mệt', 'nong', 'ngai']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f97a', 'Năn nỉ', '🥺', ['nan ni', 'năn nỉ', 'xin', 'thuong', 'thương', 'xin loi']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f979', 'Xúc động', '🥹', ['xuc dong', 'xúc động', 'cam dong', 'cam on']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f62d', 'Khóc ròng', '😭', ['khoc', 'khóc', 'huhu', 'buon', 'buồn', 'toang']),
+      makeAnimatedSticker('animated_faces', 'Biểu Cảm Động', '1f92f', 'Nổ não / Sốc', '🤯', ['no nao', 'nổ não', 'soc', 'sốc', 'het hon', 'wow'])
+    ]
+  },
+  {
+    id: 'animated_vibes',
+    name: 'Hiệu Ứng Động',
+    subtitle: 'Cử chỉ & Công việc · 18 nhãn dán',
+    coverEmoji: '🔥',
+    coverUrl: notoAnimatedStickerUrl('1f525'),
+    animated: true,
+    items: [
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f44d', 'Đồng ý / Like', '👍', ['like', 'ok', 'dong y', 'đồng ý', 'tot', 'tốt', 'duyet']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f44c', 'Chuẩn OK', '👌', ['ok', 'chuan', 'chuẩn', 'ngon', 'duoc', 'được']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f44f', 'Vỗ tay', '👏', ['vo tay', 'vỗ tay', 'khen', 'tuyet voi', 'gioi']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f64f', 'Cảm ơn / Nhờ nhé', '🙏', ['cam on', 'cảm ơn', 'thanks', 'nho', 'nhờ', 'xin']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f64c', 'Hoan hô', '🙌', ['hoan ho', 'hoan hô', 'tuyet', 'xong', 'yeah']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f91d', 'Chốt deal / Bắt tay', '🤝', ['chot', 'chốt', 'deal', 'bat tay', 'bắt tay', 'hop tac']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1faf6', 'Thả tim tay', '🫶', ['tim', 'yeu', 'yêu', 'cam on', 'love']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '2764_fe0f', 'Trái tim đỏ', '❤️', ['tim', 'yeu', 'yêu', 'love', 'heart']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f496', 'Tim lấp lánh', '💖', ['tim', 'lap lanh', 'yeu', 'love']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f525', 'Cháy quá / Gấp', '🔥', ['chay', 'cháy', 'hot', 'gap', 'gấp', 'fire', 'dinh']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f389', 'Pháo hoa chúc mừng', '🎉', ['chuc mung', 'chúc mừng', 'phao hoa', 'party', 'chot']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '2728', 'Lấp lánh', '✨', ['lap lanh', 'lấp lánh', 'dep', 'đẹp', 'xin', 'xịn']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f680', 'Tăng tốc ngay', '🚀', ['ten lua', 'tên lửa', 'tang toc', 'tăng tốc', 'chay', 'nhanh']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f4af', '100 điểm chuẩn', '💯', ['100', 'chuan', 'chuẩn', 'diem', 'điểm', 'tuyet doi']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f3c6', 'Cúp vô địch', '🏆', ['cup', 'cúp', 'vo dich', 'so 1', 'số 1', 'xong']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f4b8', 'Tiền về tài khoản', '💸', ['tien', 'tiền', 'ting ting', 'chuyen khoan', 'luong', 'lương']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '2615', 'Cà phê thôi', '☕', ['cafe', 'ca phe', 'cà phê', 'coffee', 'sang', 'sáng']),
+      makeAnimatedSticker('animated_vibes', 'Hiệu Ứng Động', '1f37b', 'Dzô liên hoan', '🍻', ['dzo', 'dzô', 'bia', 'nhau', 'nhậu', 'lien hoan', 'tan ca'])
     ]
   }
 ]
+
+export const ALL_BUILT_IN_STICKERS: ChatStickerItem[] = STICKER_PACKS.flatMap((p) => p.items)
 
 export const NAME_COLOR_PALETTE = [
   '#34d399',
@@ -313,7 +434,10 @@ export function formatUserActivityStatus(
   return { isOnline: false, label: `Hoạt động ${dateStr}`, shortBadge: '' }
 }
 
-export function renderFormattedChatHtml(rawText: string): string {
+export function renderFormattedChatHtml(
+  rawText: string,
+  opts?: { myNameHints?: string[] }
+): string {
   if (!rawText) return ''
 
   const codeBlocks: string[] = []
@@ -361,6 +485,48 @@ export function renderFormattedChatHtml(rawText: string): string {
       return `@@LINK_${idx}@@${trailing}`
     })
 
+    // Mention pills (@all, @Cả nhóm, @[Tên], or @Tên) — parsed before inline formatting
+    const myHints = (opts?.myNameHints || [])
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+    const mentionTokens: string[] = []
+    safe = safe.replace(
+      /(^|[\s(>])(@(?:all|cả nhóm|\[[^\]]+\]|[^\s@.,;:!?<>()[\]]+(?:\s+[^\s@.,;:!?<>()[\]]+){0,2}))/gi,
+      (full, prefix: string, rawToken: string) => {
+        const cleanBody = rawToken
+          .slice(1)
+          .replace(/^\[|\]$/g, '')
+          .trim()
+        if (!cleanBody) return full
+        const lower = cleanBody.toLowerCase()
+        const isAll = lower === 'all' || lower === 'cả nhóm'
+        const isBracketed = rawToken.startsWith('@[') && rawToken.endsWith(']')
+        const isKnownHint = myHints.some((h) => h === lower)
+        // Only highlight @all, bracketed @[Name], exact known names, or single-token @mention (avoid swallowing whole sentences)
+        let displayToken = rawToken
+        let trailing = ''
+        if (!isAll && !isBracketed && !isKnownHint) {
+          // Keep only the first word after @ for free-form mentions
+          const firstWord = rawToken.slice(1).split(/\s+/)[0] || ''
+          if (!firstWord) return full
+          displayToken = `@${firstWord}`
+          trailing = rawToken.slice(displayToken.length)
+        } else if (isBracketed) {
+          displayToken = `@${cleanBody}`
+        }
+        const checkLower = displayToken.slice(1).trim().toLowerCase()
+        const isMe = isAll || myHints.some((h) => h === checkLower)
+        const cls = isAll
+          ? 'tc-mention-chip is-all'
+          : isMe
+            ? 'tc-mention-chip is-me'
+            : 'tc-mention-chip'
+        const idx = mentionTokens.length
+        mentionTokens.push(`<span class="${cls}">${displayToken}</span>`)
+        return `${prefix}@@MENTION_${idx}@@${trailing}`
+      }
+    )
+
     // Rich text inline tokens
     safe = safe.replace(
       /\[color=(#[0-9a-fA-F]{3,8})\]([\s\S]*?)\[\/color\]/g,
@@ -378,8 +544,9 @@ export function renderFormattedChatHtml(rawText: string): string {
       .map((part) => (part.startsWith('<') ? part : replaceInlineAppleEmojis(part)))
       .join('')
 
-    // Restore links
+    // Restore links & mentions
     safe = safe.replace(/@@LINK_(\d+)@@/g, (_m, i) => linkTokens[Number(i)] || '')
+    safe = safe.replace(/@@MENTION_(\d+)@@/g, (_m, i) => mentionTokens[Number(i)] || '')
 
     if (isQuote) return `<div class="tc-rich-quote">${safe}</div>`
     if (isBullet) return `<div class="tc-rich-bullet"><span class="tc-rich-dot">•</span><span>${safe}</span></div>`

@@ -25,10 +25,52 @@ import {
   useTeamChatNotifications
 } from './teamChatNotifications'
 
+export interface TeamRolePreset {
+  label: string
+  color: string
+}
+
+export const TEAM_ROLE_PRESETS: TeamRolePreset[] = [
+  { label: 'Giám đốc', color: '#f59e0b' },
+  { label: 'Phó Giám đốc', color: '#ea580c' },
+  { label: 'Trợ lý', color: '#8b5cf6' },
+  { label: 'Quản lý', color: '#0ea5e9' },
+  { label: 'Trưởng nhóm', color: '#06b6d4' },
+  { label: 'Kinh doanh', color: '#10b981' },
+  { label: 'Kỹ thuật', color: '#3b82f6' },
+  { label: 'Kế toán', color: '#ec4899' },
+  { label: 'Nhân sự', color: '#14b8a6' },
+  { label: 'CSKH', color: '#a855f7' }
+]
+
+export const TEAM_ROLE_COLORS: string[] = [
+  '#f59e0b',
+  '#ea580c',
+  '#ef4444',
+  '#ec4899',
+  '#8b5cf6',
+  '#6366f1',
+  '#3b82f6',
+  '#0ea5e9',
+  '#14b8a6',
+  '#10b981'
+]
+
+export interface TeamMemberAlias {
+  nickname?: string
+  roleTitle?: string
+  roleColor?: string
+  updatedAt?: number
+  updatedBy?: string
+}
+
 export interface TeamUser {
   uid: string
   email: string
   displayName: string
+  nickname?: string
+  roleTitle?: string
+  roleColor?: string
   photoURL?: string
   color?: string
   nameColor?: string
@@ -46,7 +88,7 @@ export interface TeamPinnedMessageMeta {
 
 export interface TeamLatestInteractiveMeta {
   msgId: string
-  kind: 'poll' | 'todo' | 'diagram'
+  kind: 'poll' | 'todo' | 'diagram' | 'alarm' | 'ack'
   title: string
   updatedAt: number
   lastActivityText: string
@@ -60,12 +102,14 @@ export interface TeamTopic {
   name: string
   description: string
   emoji: string
+  avatarUrl?: string
   color: string
   pinned?: boolean
   isLocked?: boolean
   passwordHash?: string
   clearedAt?: number
   pinnedMessages?: Record<string, TeamPinnedMessageMeta>
+  memberAliases?: Record<string, TeamMemberAlias>
   latestInteractive?: TeamLatestInteractiveMeta | null
   createdByUid: string
   createdByName: string
@@ -75,6 +119,7 @@ export interface TeamTopic {
   lastMessageSenderUid?: string
   lastMessageIsAgent?: boolean
   lastMessageType?: string
+  lastMessageMentions?: Record<string, boolean>
   lastMessageAt: number
 }
 
@@ -155,6 +200,26 @@ export interface TeamStickerPayload {
   bg: string
   accent: string
   url?: string
+  packId?: string
+  packName?: string
+  animated?: boolean
+}
+
+export interface TeamAlarmCardPayload {
+  alarmId: string
+  title: string
+  note?: string
+  timeOfDay: string
+  dateStr?: string
+  repeat: 'once' | 'daily' | 'weekdays' | 'weekly'
+  daysOfWeek?: number[]
+  sound: 'classic' | 'chime' | 'radar' | 'gentle'
+  scope: 'self' | 'topic' | 'members'
+  nextTriggerAt: number | null
+  enabled: boolean
+  updatedAt?: number
+  lastActivityText?: string
+  lastActivityBy?: string
 }
 
 export interface TeamReadReceipt {
@@ -164,6 +229,33 @@ export interface TeamReadReceipt {
   color?: string
   nameColor?: string
   readAt: number
+}
+
+export interface TeamDeliveryReceipt {
+  uid: string
+  displayName: string
+  deliveredAt: number
+}
+
+export interface TeamForwardMeta {
+  topicId: string
+  topicName: string
+  senderName: string
+  originalMsgId?: string
+  createdAt?: number
+}
+
+export interface TeamMessageAck {
+  uid: string
+  name: string
+  at: number
+}
+
+export interface TeamSearchHit {
+  topicId: string
+  topicName: string
+  topicKind: 'group' | 'dm'
+  message: TeamChatMessage
 }
 
 export interface TeamChatMessage {
@@ -186,6 +278,7 @@ export interface TeamChatMessage {
     | 'todo'
     | 'diagram'
     | 'sticker'
+    | 'alarm'
   text: string
   attachments?: TeamChatAttachment[]
   replyTo?: TeamChatReplyMeta | null
@@ -201,6 +294,15 @@ export interface TeamChatMessage {
   todo?: TeamTodoPayload | null
   diagram?: TeamDiagramPayload | null
   sticker?: TeamStickerPayload | null
+  alarm?: TeamAlarmCardPayload | null
+  forwardedFrom?: TeamForwardMeta | null
+  mentions?: Record<string, boolean>
+  requireAck?: boolean
+  acks?: Record<string, TeamMessageAck>
+  ackUpdatedAt?: number | null
+  ackLastActivityText?: string
+  ackLastActivityBy?: string
+  scheduledId?: string
   editedAt?: number | null
   updatedAt?: number | null
   deleted?: boolean
@@ -234,6 +336,7 @@ const chatState = reactive<{
   users: TeamUser[]
   readState: Record<string, number>
   unreadCounts: Record<string, number>
+  unreadMentionCounts: Record<string, number>
   topicOrder: string[]
   activeTopicId: string
 }>({
@@ -241,6 +344,7 @@ const chatState = reactive<{
   users: [],
   readState: {},
   unreadCounts: {},
+  unreadMentionCounts: {},
   topicOrder: loadLocalTopicOrder(),
   activeTopicId: ''
 })
@@ -268,6 +372,7 @@ let unsubTopics: (() => void) | null = null
 let unsubUsers: (() => void) | null = null
 let unsubReadState: (() => void) | null = null
 let unsubUnreadMsgs: (() => void) | null = null
+let unsubUnreadMentions: (() => void) | null = null
 let unsubTopicOrder: (() => void) | null = null
 let initialTopicsLoaded = false
 const lastNotifiedTopicTs = new Map<string, number>()
@@ -335,12 +440,101 @@ export function getDmPeerUser(topic: TeamTopic, users: TeamUser[], myUid: string
   return users.find((u) => u.uid === peerUid) || null
 }
 
+export interface ResolvedTeamIdentity {
+  displayName: string
+  realName: string
+  nickname: string
+  roleTitle: string
+  roleColor: string
+  hasTopicAlias: boolean
+}
+
+export function resolveUserIdentity(
+  user: TeamUser | null | undefined,
+  topic?: TeamTopic | null,
+  fallbackName = 'Thành viên'
+): ResolvedTeamIdentity {
+  const realName = (user?.displayName || fallbackName || 'Thành viên').trim()
+  const topicAlias = user?.uid ? topic?.memberAliases?.[user.uid] : undefined
+  const topicNick = (topicAlias?.nickname || '').trim()
+  const globalNick = (user?.nickname || '').trim()
+  const nickname = topicNick || globalNick
+
+  const topicRole = (topicAlias?.roleTitle || '').trim()
+  const globalRole = (user?.roleTitle || '').trim()
+  const roleTitle = topicRole || globalRole
+  const roleColor =
+    (topicRole ? (topicAlias?.roleColor || '').trim() : '') ||
+    (user?.roleColor || '').trim() ||
+    TEAM_ROLE_PRESETS.find((p) => p.label.toLowerCase() === roleTitle.toLowerCase())?.color ||
+    '#8b5cf6'
+
+  return {
+    displayName: nickname || realName,
+    realName,
+    nickname,
+    roleTitle,
+    roleColor,
+    hasTopicAlias: Boolean(topicNick || topicRole)
+  }
+}
+
 export function getTopicDisplayName(topic: TeamTopic, users: TeamUser[], myUid: string): string {
   if (topic.kind === 'dm') {
     const peer = getDmPeerUser(topic, users, myUid)
-    return peer?.displayName || peer?.email || topic.name || 'Chat cá nhân'
+    if (peer) {
+      const ident = resolveUserIdentity(peer, topic, peer.displayName || peer.email || topic.name || 'Chat cá nhân')
+      return ident.displayName
+    }
+    return topic.name || 'Chat cá nhân'
   }
   return topic.name || 'Topic'
+}
+
+export async function updateTeamUserRoleProfile(
+  targetUid: string,
+  patch: {
+    nickname?: string
+    roleTitle?: string
+    roleColor?: string
+  }
+): Promise<void> {
+  if (!targetUid) return
+  const payload: Record<string, unknown> = {}
+  if (patch.nickname !== undefined) payload.nickname = patch.nickname.trim().slice(0, 40)
+  if (patch.roleTitle !== undefined) payload.roleTitle = patch.roleTitle.trim().slice(0, 32)
+  if (patch.roleColor !== undefined) payload.roleColor = (patch.roleColor || '').trim() || '#8b5cf6'
+  await update(dbRef(getDb(), `team_chat/users/${targetUid}`), payload)
+}
+
+export async function updateTopicMemberAlias(
+  topicId: string,
+  targetUid: string,
+  alias: {
+    nickname?: string
+    roleTitle?: string
+    roleColor?: string
+  } | null
+): Promise<void> {
+  if (!topicId || !targetUid) return
+  const path = `team_chat/topics/${topicId}/memberAliases/${targetUid}`
+  const nick = (alias?.nickname || '').trim().slice(0, 40)
+  const role = (alias?.roleTitle || '').trim().slice(0, 32)
+  const color = (alias?.roleColor || '').trim() || '#8b5cf6'
+
+  if (!alias || (!nick && !role)) {
+    await remove(dbRef(getDb(), path))
+    return
+  }
+
+  const { user } = useFirebaseAuth()
+  await set(dbRef(getDb(), path), {
+    nickname: nick,
+    roleTitle: role,
+    roleColor: color,
+    updatedAt: Date.now(),
+    updatedBy: user.value?.uid || ''
+  })
 }
 
 export async function saveTopicOrder(orderIds: string[]): Promise<void> {
@@ -413,6 +607,10 @@ export function startTeamChatGlobalWatchers(): void {
               item.pinnedMessages && typeof item.pinnedMessages === 'object'
                 ? item.pinnedMessages
                 : undefined
+            const memberAliases =
+              item.memberAliases && typeof item.memberAliases === 'object'
+                ? (item.memberAliases as Record<string, TeamMemberAlias>)
+                : undefined
             return {
               id,
               kind,
@@ -420,12 +618,14 @@ export function startTeamChatGlobalWatchers(): void {
               name: String(item.name || (kind === 'dm' ? 'Chat cá nhân' : 'Topic')),
               description: String(item.description || ''),
               emoji: String(item.emoji || 'chat'),
+              avatarUrl: item.avatarUrl ? String(item.avatarUrl) : '',
               color: String(item.color || '#10b981'),
               pinned: Boolean(item.pinned),
               isLocked: Boolean(item.isLocked && item.passwordHash),
               passwordHash: String(item.passwordHash || ''),
               clearedAt: item.clearedAt ? Number(item.clearedAt) : undefined,
               pinnedMessages,
+              memberAliases,
               latestInteractive:
                 item.latestInteractive && typeof item.latestInteractive === 'object'
                   ? (item.latestInteractive as TeamLatestInteractiveMeta)
@@ -438,6 +638,10 @@ export function startTeamChatGlobalWatchers(): void {
               lastMessageSenderUid: String(item.lastMessageSenderUid || ''),
               lastMessageIsAgent: Boolean(item.lastMessageIsAgent),
               lastMessageType: String(item.lastMessageType || 'text'),
+              lastMessageMentions:
+                item.lastMessageMentions && typeof item.lastMessageMentions === 'object'
+                  ? (item.lastMessageMentions as Record<string, boolean>)
+                  : undefined,
               lastMessageAt: Number(item.lastMessageAt || item.createdAt || 0)
             }
           })
@@ -457,15 +661,31 @@ export function startTeamChatGlobalWatchers(): void {
             const isViewingTopic =
               !document.hidden && onTeamChatRoute && chatState.activeTopicId === t.id
             const isMuted = Boolean(notif.settings.value.mutedTopics?.[t.id])
+            const isMentionedMe = Boolean(
+              t.lastMessageMentions &&
+                (t.lastMessageMentions[myUid] || t.lastMessageMentions['__ALL__'])
+            )
 
-            if (isNewMsg && !isClearedEvent && isFromOtherOrAgent && !isMuted && t.lastMessageType !== 'call') {
+            // Automatically acknowledge delivery ("Đã nhận") whenever receiver's browser is online
+            if (isNewMsg && !isClearedEvent && isFromOtherOrAgent && t.lastMessageType !== 'call') {
+              void markTopicDelivered(t.id, t.lastMessageAt)
+            }
+
+            if (
+              isNewMsg &&
+              !isClearedEvent &&
+              isFromOtherOrAgent &&
+              (!isMuted || isMentionedMe) &&
+              t.lastMessageType !== 'call'
+            ) {
               const isSelfHuman = t.lastMessageSenderUid === myUid && !t.lastMessageIsAgent
               if (!isSelfHuman && !isViewingTopic) {
                 const displayName = getTopicDisplayName(t, chatState.users, myUid)
                 const senderObj = chatState.users.find((u) => u.uid === t.lastMessageSenderUid)
+                const mentionPrefix = isMentionedMe ? '[Nhắc đến bạn] ' : ''
                 const formatted = formatTeamNotification({
                   topicName: displayName,
-                  senderName: t.lastMessageSender || 'Thành viên',
+                  senderName: `${mentionPrefix}${t.lastMessageSender || 'Thành viên'}`,
                   body: t.lastMessageText || 'Tin nhắn mới',
                   isAgent: Boolean(t.lastMessageIsAgent),
                   isLocked: Boolean(t.isLocked),
@@ -530,6 +750,9 @@ export function startTeamChatGlobalWatchers(): void {
             uid,
             email: String(u.email || ''),
             displayName: String(u.displayName || u.email || 'Thành viên'),
+            nickname: String(u.nickname || '').trim(),
+            roleTitle: String(u.roleTitle || '').trim(),
+            roleColor: String(u.roleColor || '').trim(),
             photoURL: String(u.photoURL || ''),
             color: String(u.color || '#10b981'),
             nameColor: String(u.nameColor || u.color || '#38bdf8'),
@@ -573,6 +796,23 @@ export function startTeamChatGlobalWatchers(): void {
     )
   }
 
+  if (!unsubUnreadMentions) {
+    unsubUnreadMentions = onValue(
+      dbRef(db, `team_chat/unread_mentions/${currentUid}`),
+      (snap) => {
+        const val = snap.exists() ? snap.val() : {}
+        const map: Record<string, number> = {}
+        for (const [tid, msgsObj] of Object.entries(val || {})) {
+          if (msgsObj && typeof msgsObj === 'object') {
+            map[tid] = Object.keys(msgsObj).length
+          }
+        }
+        chatState.unreadMentionCounts = map
+      },
+      () => {}
+    )
+  }
+
   if (!unsubTopicOrder) {
     unsubTopicOrder = onValue(
       dbRef(db, `team_chat/user_settings/${currentUid}/topicOrder`),
@@ -608,6 +848,10 @@ export function stopTeamChatGlobalWatchers(): void {
     unsubUnreadMsgs()
     unsubUnreadMsgs = null
   }
+  if (typeof unsubUnreadMentions === 'function') {
+    unsubUnreadMentions()
+    unsubUnreadMentions = null
+  }
   if (typeof unsubTopicOrder === 'function') {
     unsubTopicOrder()
     unsubTopicOrder = null
@@ -619,6 +863,7 @@ export function stopTeamChatGlobalWatchers(): void {
   chatState.users = []
   chatState.readState = {}
   chatState.unreadCounts = {}
+  chatState.unreadMentionCounts = {}
   chatState.activeTopicId = ''
 }
 
@@ -644,6 +889,46 @@ export function getTopicUnreadCount(topic: TeamTopic): number {
   return topic.lastMessageAt > lastRead ? 1 : 0
 }
 
+export function getTopicUnreadMentionsCount(topicId: string): number {
+  return chatState.unreadMentionCounts[topicId] || 0
+}
+
+export async function markTopicDelivered(topicId: string, deliveredAt = Date.now()): Promise<void> {
+  const { user } = useFirebaseAuth()
+  const u = user.value
+  if (!u?.uid || !topicId) return
+  const liveUser = chatState.users.find((x) => x.uid === u.uid)
+  try {
+    await set(dbRef(getDb(), `team_chat/topic_delivered/${topicId}/${u.uid}`), {
+      uid: u.uid,
+      displayName: liveUser?.nickname || liveUser?.displayName || u.displayName || u.email,
+      deliveredAt: Math.max(Date.now(), deliveredAt)
+    })
+  } catch {}
+}
+
+export function subscribeTopicDeliveries(
+  topicId: string,
+  onUpdate: (receipts: TeamDeliveryReceipt[]) => void
+): () => void {
+  return onValue(
+    dbRef(getDb(), `team_chat/topic_delivered/${topicId}`),
+    (snap) => {
+      const val = snap.exists() ? snap.val() : {}
+      const list: TeamDeliveryReceipt[] = Object.entries(val || {})
+        .filter(([, item]) => item && typeof item === 'object')
+        .map(([uid, item]: [string, any]) => ({
+          uid,
+          displayName: String(item.displayName || 'Thành viên'),
+          deliveredAt: Number(item.deliveredAt || 0)
+        }))
+        .filter((r) => r.deliveredAt > 0)
+      onUpdate(list)
+    },
+    () => {}
+  )
+}
+
 export async function markTopicRead(topicId: string): Promise<void> {
   const { user } = useFirebaseAuth()
   const u = user.value
@@ -655,6 +940,11 @@ export async function markTopicRead(topicId: string): Promise<void> {
     delete nextUnread[topicId]
     chatState.unreadCounts = nextUnread
   }
+  if (chatState.unreadMentionCounts[topicId]) {
+    const nextMentions = { ...chatState.unreadMentionCounts }
+    delete nextMentions[topicId]
+    chatState.unreadMentionCounts = nextMentions
+  }
   const db = getDb()
   const liveUser = chatState.users.find((x) => x.uid === u.uid)
   try {
@@ -663,9 +953,15 @@ export async function markTopicRead(topicId: string): Promise<void> {
         lastReadAt: now
       }),
       remove(dbRef(db, `team_chat/unread_msgs/${u.uid}/${topicId}`)),
+      remove(dbRef(db, `team_chat/unread_mentions/${u.uid}/${topicId}`)),
+      set(dbRef(db, `team_chat/topic_delivered/${topicId}/${u.uid}`), {
+        uid: u.uid,
+        displayName: liveUser?.nickname || liveUser?.displayName || u.displayName || u.email,
+        deliveredAt: now
+      }),
       set(dbRef(db, `team_chat/topic_reads/${topicId}/${u.uid}`), {
         uid: u.uid,
-        displayName: liveUser?.displayName || u.displayName || u.email,
+        displayName: liveUser?.nickname || liveUser?.displayName || u.displayName || u.email,
         photoURL: liveUser?.photoURL || u.photoURL || '',
         color: liveUser?.color || u.avatarColor || '#10b981',
         nameColor: liveUser?.nameColor || u.nameColor || '#34d399',
@@ -786,6 +1082,7 @@ export async function createTeamTopic(params: {
   name: string
   description?: string
   emoji?: string
+  avatarUrl?: string
   color?: string
   password?: string
   pinned?: boolean
@@ -805,6 +1102,7 @@ export async function createTeamTopic(params: {
     name: params.name.trim().slice(0, 60),
     description: (params.description || '').trim().slice(0, 180),
     emoji: (params.emoji || 'chat').trim() || 'chat',
+    avatarUrl: (params.avatarUrl || '').trim(),
     color: params.color || '#10b981',
     pinned: Boolean(params.pinned),
     isLocked: Boolean(passwordHash),
@@ -824,7 +1122,7 @@ export async function createTeamTopic(params: {
 
 export async function updateTeamTopic(
   topicId: string,
-  patch: Partial<Pick<TeamTopic, 'name' | 'description' | 'emoji' | 'color' | 'pinned'>>
+  patch: Partial<Pick<TeamTopic, 'name' | 'description' | 'emoji' | 'avatarUrl' | 'color' | 'pinned'>>
 ): Promise<void> {
   await update(dbRef(getDb(), `team_chat/topics/${topicId}`), patch)
 }
@@ -924,6 +1222,44 @@ function normalizeMessage(id: string, topicId: string, raw: any): TeamChatMessag
         }
       : null,
     sticker: raw?.sticker || null,
+    alarm:
+      raw?.alarm && typeof raw.alarm === 'object'
+        ? {
+            ...raw.alarm,
+            updatedAt: raw.alarm.updatedAt ? Number(raw.alarm.updatedAt) : undefined,
+            lastActivityText: raw.alarm.lastActivityText
+              ? String(raw.alarm.lastActivityText)
+              : undefined,
+            lastActivityBy: raw.alarm.lastActivityBy
+              ? String(raw.alarm.lastActivityBy)
+              : undefined
+          }
+        : null,
+    forwardedFrom:
+      raw?.forwardedFrom && typeof raw.forwardedFrom === 'object'
+        ? {
+            topicId: String(raw.forwardedFrom.topicId || ''),
+            topicName: String(raw.forwardedFrom.topicName || ''),
+            senderName: String(raw.forwardedFrom.senderName || 'Thành viên'),
+            originalMsgId: raw.forwardedFrom.originalMsgId
+              ? String(raw.forwardedFrom.originalMsgId)
+              : undefined,
+            createdAt: raw.forwardedFrom.createdAt ? Number(raw.forwardedFrom.createdAt) : undefined
+          }
+        : null,
+    mentions:
+      raw?.mentions && typeof raw.mentions === 'object'
+        ? (raw.mentions as Record<string, boolean>)
+        : undefined,
+    requireAck: Boolean(raw?.requireAck),
+    acks:
+      raw?.acks && typeof raw.acks === 'object'
+        ? (raw.acks as Record<string, TeamMessageAck>)
+        : undefined,
+    ackUpdatedAt: raw?.ackUpdatedAt ? Number(raw.ackUpdatedAt) : null,
+    ackLastActivityText: raw?.ackLastActivityText ? String(raw.ackLastActivityText) : undefined,
+    ackLastActivityBy: raw?.ackLastActivityBy ? String(raw.ackLastActivityBy) : undefined,
+    scheduledId: raw?.scheduledId ? String(raw.scheduledId) : undefined,
     editedAt: raw?.editedAt ? Number(raw.editedAt) : null,
     updatedAt: raw?.updatedAt ? Number(raw.updatedAt) : null,
     deleted: Boolean(raw?.deleted),
@@ -1019,6 +1355,24 @@ export async function loadOlderTopicMessages(
   return { messages: list, hasMore: list.length >= pageSize }
 }
 
+// Tải toàn bộ tin nhắn của 1 cuộc trò chuyện để lập chỉ mục Kho Media / File / Link
+export async function fetchAllTopicMessagesForVault(
+  topicId: string
+): Promise<TeamChatMessage[]> {
+  if (!topicId) return []
+  try {
+    const snap = await get(dbRef(getDb(), `team_chat/messages/${topicId}`))
+    if (!snap.exists() || !snap.val()) return []
+    const val = snap.val() as Record<string, any>
+    return Object.entries(val)
+      .filter(([, raw]) => raw && typeof raw === 'object')
+      .map(([id, raw]) => normalizeMessage(id, topicId, raw))
+      .sort((a, b) => b.createdAt - a.createdAt)
+  } catch {
+    return []
+  }
+}
+
 // Tải liền mạch mọi tin nhắn trong khoảng [fromKey, beforeKey) — dùng khi nhảy tới tin nhắn gốc nằm ở trang cũ
 export async function loadTopicMessagesRange(
   topicId: string,
@@ -1100,9 +1454,47 @@ export async function uploadChatAttachment(
   throw new Error(lastErr)
 }
 
-export async function uploadImageToCloudinary(file: File, customFileName?: string): Promise<string> {
-  const uploaded = await uploadChatAttachment(file, 'image', customFileName || file.name)
+export async function uploadImageToCloudinary(file: Blob | File, customFileName?: string): Promise<string> {
+  const uploaded = await uploadChatAttachment(
+    file,
+    'image',
+    customFileName || (file instanceof File ? file.name : undefined)
+  )
   return uploaded.url
+}
+
+export function extractMentionsFromText(
+  text: string,
+  users: TeamUser[],
+  topic?: TeamTopic | null
+): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  const src = String(text || '')
+  if (!src || !src.includes('@')) return out
+  const lower = src.toLowerCase()
+
+  if (/(^|[\s(>])@(?:all|cả nhóm)(?=$|[\s.,;:!?)\]])/i.test(lower)) {
+    out['__ALL__'] = true
+  }
+
+  for (const u of users) {
+    if (!u.uid) continue
+    const ident = resolveUserIdentity(u, topic, u.displayName)
+    const candidates = Array.from(
+      new Set(
+        [ident.displayName, ident.realName, ident.nickname, u.email.split('@')[0]]
+          .map((s) => (s || '').trim().toLowerCase())
+          .filter((s) => s.length >= 2)
+      )
+    )
+    for (const c of candidates) {
+      if (lower.includes(`@${c}`) || lower.includes(`@[${c}]`)) {
+        out[u.uid] = true
+        break
+      }
+    }
+  }
+  return out
 }
 
 export async function sendTopicMessage(params: {
@@ -1120,6 +1512,11 @@ export async function sendTopicMessage(params: {
   todo?: TeamTodoPayload | null
   diagram?: TeamDiagramPayload | null
   sticker?: TeamStickerPayload | null
+  alarm?: TeamAlarmCardPayload | null
+  forwardedFrom?: TeamForwardMeta | null
+  mentions?: Record<string, boolean>
+  requireAck?: boolean
+  scheduledId?: string
 }): Promise<TeamChatMessage> {
   const { user } = useFirebaseAuth()
   if (!user.value) throw new Error('Bạn chưa đăng nhập.')
@@ -1127,7 +1524,13 @@ export async function sendTopicMessage(params: {
   const attachments = params.attachments || []
   const cleanText = (params.text || '').trim()
   const hasRichPayload = Boolean(
-    params.callMeta || params.location || params.poll || params.todo || params.diagram || params.sticker
+    params.callMeta ||
+      params.location ||
+      params.poll ||
+      params.todo ||
+      params.diagram ||
+      params.sticker ||
+      params.alarm
   )
   if (!cleanText && attachments.length === 0 && !hasRichPayload) {
     throw new Error('Nội dung tin nhắn trống.')
@@ -1137,29 +1540,38 @@ export async function sendTopicMessage(params: {
     params.type ||
     (params.callMeta
       ? 'call'
-      : params.location
-        ? 'location'
-        : params.poll
-          ? 'poll'
-          : params.todo
-            ? 'todo'
-            : params.diagram
-              ? 'diagram'
-              : params.sticker
-                ? 'sticker'
-                : attachments.some((a) => a.kind === 'voice')
-                  ? 'voice'
-                  : attachments.some((a) => a.kind === 'image')
-                    ? 'image'
-                    : attachments.length > 0
-                      ? 'file'
-                      : 'text')
+      : params.alarm
+        ? 'alarm'
+        : params.location
+          ? 'location'
+          : params.poll
+            ? 'poll'
+            : params.todo
+              ? 'todo'
+              : params.diagram
+                ? 'diagram'
+                : params.sticker
+                  ? 'sticker'
+                  : attachments.some((a) => a.kind === 'voice')
+                    ? 'voice'
+                    : attachments.some((a) => a.kind === 'image')
+                      ? 'image'
+                      : attachments.length > 0
+                        ? 'file'
+                        : 'text')
 
   const db = getDb()
   const msgListRef = dbRef(db, `team_chat/messages/${params.topicId}`)
   const newMsgRef = push(msgListRef)
   const id = newMsgRef.key || `msg_${Date.now()}`
   const now = Date.now()
+  const topicObj = chatState.topics.find((t) => t.id === params.topicId)
+
+  const mergedMentions: Record<string, boolean> = {
+    ...extractMentionsFromText(cleanText, chatState.users, topicObj),
+    ...(params.mentions || {})
+  }
+  const hasMentions = Object.keys(mergedMentions).length > 0
 
   const message: TeamChatMessage = {
     id,
@@ -1180,30 +1592,36 @@ export async function sendTopicMessage(params: {
     todo: params.todo || null,
     diagram: params.diagram || null,
     sticker: params.sticker || null,
+    alarm: params.alarm || null,
+    forwardedFrom: params.forwardedFrom || null,
+    ...(hasMentions ? { mentions: mergedMentions } : {}),
+    ...(params.requireAck ? { requireAck: true } : {}),
+    ...(params.scheduledId ? { scheduledId: params.scheduledId } : {}),
     createdAt: now
   }
 
   const snippet =
     cleanText ||
-    (params.location
-      ? `Vị trí: ${params.location.label || `${params.location.lat.toFixed(4)}, ${params.location.lng.toFixed(4)}`}`
-      : params.poll
-        ? `Bình chọn: ${params.poll.question}`
-        : params.todo
-          ? `Todo: ${params.todo.title}`
-          : params.diagram
-            ? `Sơ đồ: ${params.diagram.title}`
-            : params.sticker
-              ? `Nhãn dán: ${params.sticker.label}`
-              : inferredType === 'voice'
-                ? 'Tin nhắn ghi âm'
-                : inferredType === 'image'
-                  ? `Đã gửi ${attachments.length} hình ảnh`
-                  : inferredType === 'file'
-                    ? `${attachments[0]?.name || 'Tệp đính kèm'}`
-                    : 'Cuộc gọi')
+    (params.alarm
+      ? `Lịch hẹn báo thức ${params.alarm.timeOfDay}: ${params.alarm.title}`
+      : params.location
+        ? `Vị trí: ${params.location.label || `${params.location.lat.toFixed(4)}, ${params.location.lng.toFixed(4)}`}`
+        : params.poll
+          ? `Bình chọn: ${params.poll.question}`
+          : params.todo
+            ? `Todo: ${params.todo.title}`
+            : params.diagram
+              ? `Sơ đồ: ${params.diagram.title}`
+              : params.sticker
+                ? `Nhãn dán: ${params.sticker.label}`
+                : inferredType === 'voice'
+                  ? 'Tin nhắn ghi âm'
+                  : inferredType === 'image'
+                    ? `Đã gửi ${attachments.length} hình ảnh`
+                    : inferredType === 'file'
+                      ? `${attachments[0]?.name || 'Tệp đính kèm'}`
+                      : 'Cuộc gọi')
 
-  const topicObj = chatState.topics.find((t) => t.id === params.topicId)
   const recipientUids =
     topicObj?.kind === 'dm' && topicObj.memberUids ? Object.keys(topicObj.memberUids) : undefined
 
@@ -1218,18 +1636,30 @@ export async function sendTopicMessage(params: {
     set(dbRef(db, `team_chat/unread_msgs/${uid}/${params.topicId}/${id}`), now).catch(() => {})
   )
 
+  const mentionedTargetUids = hasMentions
+    ? mergedMentions['__ALL__']
+      ? targetUnreadUids
+      : targetUnreadUids.filter((uid) => Boolean(mergedMentions[uid]))
+    : []
+
+  const mentionWriteTasks = mentionedTargetUids.map((uid) =>
+    set(dbRef(db, `team_chat/unread_mentions/${uid}/${params.topicId}/${id}`), now).catch(() => {})
+  )
+
   await Promise.all([
     set(newMsgRef, message),
     update(dbRef(db, `team_chat/topics/${params.topicId}`), {
-      lastMessageText: snippet.slice(0, 180),
+      lastMessageText: (params.requireAck ? `[Cần xác nhận] ${snippet}` : snippet).slice(0, 180),
       lastMessageSender: message.senderName,
       lastMessageSenderUid: message.senderUid,
       lastMessageIsAgent: message.isAgent,
       lastMessageType: inferredType,
+      lastMessageMentions: hasMentions ? mergedMentions : null,
       lastMessageAt: now
     }),
     markTopicRead(params.topicId),
-    ...unreadWriteTasks
+    ...unreadWriteTasks,
+    ...mentionWriteTasks
   ])
 
   const isLocked = Boolean(topicObj?.isLocked)
@@ -1251,19 +1681,38 @@ export async function sendTopicMessage(params: {
   return message
 }
 
-async function bumpInteractiveCardActivity(params: {
+function resolveActorDisplayName(topicId: string, fallbackName?: string): string {
+  const { user } = useFirebaseAuth()
+  const u = user.value
+  if (!u?.uid) return (fallbackName || '').trim() || 'Thành viên'
+  const topicObj = chatState.topics.find((t) => t.id === topicId)
+  const topicAlias = topicObj?.memberAliases?.[u.uid]?.nickname?.trim()
+  const liveUser = chatState.users.find((x) => x.uid === u.uid)
+  return (
+    topicAlias ||
+    liveUser?.nickname?.trim() ||
+    liveUser?.displayName?.trim() ||
+    u.displayName ||
+    u.email ||
+    (fallbackName || '').trim() ||
+    'Thành viên'
+  )
+}
+
+export async function bumpInteractiveCardActivity(params: {
   topicId: string
   msgId: string
-  kind: 'poll' | 'todo' | 'diagram'
+  kind: 'poll' | 'todo' | 'diagram' | 'alarm' | 'ack'
   title: string
   activityText: string
   now: number
+  actorName?: string
 }): Promise<void> {
   const { user } = useFirebaseAuth()
   const u = user.value
-  if (!u?.uid) return
+  if (!u?.uid || !params.topicId || !params.msgId) return
   const db = getDb()
-  const actorName = u.displayName || u.email || 'Thành viên'
+  const actorName = (params.actorName || '').trim() || resolveActorDisplayName(params.topicId)
   const topicObj = chatState.topics.find((t) => t.id === params.topicId)
   const recipientUids =
     topicObj?.kind === 'dm' && topicObj.memberUids
@@ -1297,6 +1746,95 @@ async function bumpInteractiveCardActivity(params: {
       set(dbRef(db, `team_chat/unread_msgs/${uid}/${params.topicId}/${unreadKey}`), params.now).catch(() => {})
     )
   ])
+}
+
+export async function syncAndBumpAlarmCardMessage(params: {
+  topicId: string
+  alarmId: string
+  cardMsgId?: string
+  alarmPatch: Partial<TeamAlarmCardPayload>
+  title: string
+  activityText: string
+  now?: number
+  actorName?: string
+}): Promise<string | null> {
+  if (!params.topicId || !params.alarmId) return null
+  const db = getDb()
+  let targetMsgId = (params.cardMsgId || '').trim()
+
+  if (targetMsgId) {
+    const existing = await fetchTopicMessageById(params.topicId, targetMsgId)
+    if (!existing || existing.deleted || !existing.alarm) {
+      targetMsgId = ''
+    }
+  }
+
+  if (!targetMsgId) {
+    try {
+      const snap = await get(dbRef(db, `team_chat/messages/${params.topicId}`))
+      if (snap.exists() && snap.val()) {
+        const entries = Object.entries(snap.val() as Record<string, any>)
+        let bestId = ''
+        let bestTs = -1
+        for (const [id, raw] of entries) {
+          if (!raw || typeof raw !== 'object' || raw.deleted) continue
+          if (raw.alarm && String(raw.alarm.alarmId || '') === params.alarmId) {
+            const ts = Math.max(Number(raw.updatedAt || 0), Number(raw.createdAt || 0))
+            if (ts >= bestTs) {
+              bestTs = ts
+              bestId = id
+            }
+          }
+        }
+        targetMsgId = bestId
+      }
+    } catch {
+      targetMsgId = ''
+    }
+  }
+
+  if (!targetMsgId) return null
+
+  const now = params.now || Date.now()
+  const actorName = (params.actorName || '').trim() || resolveActorDisplayName(params.topicId)
+  const msgPatch: Record<string, unknown> = {
+    updatedAt: now,
+    'alarm/updatedAt': now,
+    'alarm/lastActivityText': params.activityText,
+    'alarm/lastActivityBy': actorName
+  }
+
+  const patchKeys: Array<keyof TeamAlarmCardPayload> = [
+    'title',
+    'note',
+    'timeOfDay',
+    'dateStr',
+    'repeat',
+    'daysOfWeek',
+    'sound',
+    'scope',
+    'nextTriggerAt',
+    'enabled'
+  ]
+  for (const key of patchKeys) {
+    if (params.alarmPatch[key] !== undefined) {
+      msgPatch[`alarm/${key}`] = params.alarmPatch[key]
+    }
+  }
+
+  await update(dbRef(db, `team_chat/messages/${params.topicId}/${targetMsgId}`), msgPatch)
+
+  await bumpInteractiveCardActivity({
+    topicId: params.topicId,
+    msgId: targetMsgId,
+    kind: 'alarm',
+    title: params.title || 'Lịch hẹn báo thức',
+    activityText: params.activityText,
+    now,
+    actorName
+  })
+
+  return targetMsgId
 }
 
 export async function votePollOption(
@@ -1569,11 +2107,54 @@ export async function toggleMessageReaction(
   const uid = user.value?.uid
   if (!uid) return
   const hasReacted = Boolean(msg.reactions?.[emoji]?.[uid])
-  const path = `team_chat/messages/${topicId}/${msg.id}/reactions/${emoji}/${uid}`
-  if (hasReacted) {
-    await remove(dbRef(getDb(), path))
-  } else {
-    await set(dbRef(getDb(), path), true)
+  const patch: Record<string, boolean | null> = {}
+  // Giống Zalo: mỗi thành viên giữ 1 biểu cảm hiện tại trên mỗi tin (đổi icon sẽ tự gỡ icon cũ)
+  for (const [em, usersMap] of Object.entries(msg.reactions || {})) {
+    if (usersMap && usersMap[uid]) {
+      patch[`${em}/${uid}`] = null
+    }
+  }
+  if (!hasReacted) {
+    patch[`${emoji}/${uid}`] = true
+  }
+  if (Object.keys(patch).length > 0) {
+    await update(dbRef(getDb(), `team_chat/messages/${topicId}/${msg.id}/reactions`), patch)
+  }
+}
+
+export async function setMessageReaction(
+  topicId: string,
+  msg: TeamChatMessage,
+  emoji: string
+): Promise<void> {
+  const { user } = useFirebaseAuth()
+  const uid = user.value?.uid
+  if (!uid || !emoji) return
+  const patch: Record<string, boolean | null> = {}
+  for (const [em, usersMap] of Object.entries(msg.reactions || {})) {
+    if (em !== emoji && usersMap && usersMap[uid]) {
+      patch[`${em}/${uid}`] = null
+    }
+  }
+  patch[`${emoji}/${uid}`] = true
+  await update(dbRef(getDb(), `team_chat/messages/${topicId}/${msg.id}/reactions`), patch)
+}
+
+export async function clearMyMessageReactions(
+  topicId: string,
+  msg: TeamChatMessage
+): Promise<void> {
+  const { user } = useFirebaseAuth()
+  const uid = user.value?.uid
+  if (!uid) return
+  const patch: Record<string, null> = {}
+  for (const [em, usersMap] of Object.entries(msg.reactions || {})) {
+    if (usersMap && usersMap[uid]) {
+      patch[`${em}/${uid}`] = null
+    }
+  }
+  if (Object.keys(patch).length > 0) {
+    await update(dbRef(getDb(), `team_chat/messages/${topicId}/${msg.id}/reactions`), patch)
   }
 }
 
@@ -1622,12 +2203,204 @@ export function subscribeTopicTyping(
   )
 }
 
+export async function toggleMessageAck(
+  topicId: string,
+  msg: TeamChatMessage
+): Promise<boolean> {
+  const { user } = useFirebaseAuth()
+  const u = user.value
+  if (!u?.uid || !topicId || !msg?.id) return false
+  const actorName = resolveActorDisplayName(topicId)
+  const hasAcked = Boolean(msg.acks?.[u.uid])
+  const now = Date.now()
+  const topicObj = chatState.topics.find((t) => t.id === topicId)
+  const prevCount = Object.values(msg.acks || {}).filter((a) => a && a.uid).length
+  const nextCount = hasAcked ? Math.max(0, prevCount - 1) : prevCount + 1
+
+  const activityText = hasAcked
+    ? `${actorName} đã huỷ xác nhận tin nhắn`
+    : topicObj?.kind === 'dm'
+      ? `${actorName} đã xác nhận đã nhận tin nhắn`
+      : `${actorName} đã xác nhận đã nhận (${nextCount} người)`
+
+  await update(dbRef(getDb(), `team_chat/messages/${topicId}/${msg.id}`), {
+    [`acks/${u.uid}`]: hasAcked
+      ? null
+      : {
+          uid: u.uid,
+          name: actorName,
+          at: now
+        },
+    updatedAt: now,
+    ackUpdatedAt: now,
+    ackLastActivityText: activityText,
+    ackLastActivityBy: actorName
+  })
+
+  const msgSnippet =
+    (msg.text || '').trim().replace(/\s+/g, ' ').slice(0, 60) || 'Tin nhắn cần xác nhận'
+
+  await bumpInteractiveCardActivity({
+    topicId,
+    msgId: msg.id,
+    kind: 'ack',
+    title: msgSnippet,
+    activityText,
+    now,
+    actorName
+  })
+
+  return !hasAcked
+}
+
+export async function forwardMessagesToTopics(params: {
+  messages: TeamChatMessage[]
+  sourceTopicName: string
+  targets: Array<{ topicId: string; topicName: string }>
+  note?: string
+}): Promise<number> {
+  const cleanNote = (params.note || '').trim()
+  const validMsgs = params.messages.filter((m) => m && !m.deleted && m.type !== 'call')
+  if (validMsgs.length === 0 || params.targets.length === 0) return 0
+
+  let sentCount = 0
+  for (const target of params.targets) {
+    if (cleanNote) {
+      await sendTopicMessage({
+        topicId: target.topicId,
+        topicName: target.topicName,
+        text: cleanNote,
+        isAgent: false
+      })
+    }
+    for (const msg of validMsgs) {
+      const senderObj = chatState.users.find((u) => u.uid === msg.senderUid)
+      const senderLabel = msg.isAgent
+        ? `Agent AI (${senderObj?.displayName || msg.senderName})`
+        : senderObj?.nickname || senderObj?.displayName || msg.senderName || 'Thành viên'
+
+      await sendTopicMessage({
+        topicId: target.topicId,
+        topicName: target.topicName,
+        text: msg.text || '',
+        attachments: msg.attachments ? [...msg.attachments] : [],
+        isAgent: false,
+        type: msg.type,
+        location: msg.location || null,
+        poll: msg.poll || null,
+        todo: msg.todo || null,
+        diagram: msg.diagram || null,
+        sticker: msg.sticker || null,
+        alarm: msg.alarm || null,
+        forwardedFrom: {
+          topicId: msg.topicId,
+          topicName: params.sourceTopicName || 'Cuộc trò chuyện',
+          senderName: senderLabel,
+          originalMsgId: msg.id,
+          createdAt: msg.createdAt
+        }
+      })
+      sentCount++
+    }
+  }
+  return sentCount
+}
+
+export async function searchTeamChatMessages(opts: {
+  query: string
+  topicId?: string
+  senderUid?: string
+  typeFilter?: 'all' | 'media' | 'file' | 'link' | 'todo_poll' | 'alarm' | 'ack' | 'mention'
+  dateFromMs?: number | null
+  dateToMs?: number | null
+  myUid?: string
+}): Promise<TeamSearchHit[]> {
+  const q = (opts.query || '').trim().toLowerCase()
+  const senderUid = (opts.senderUid || '').trim()
+  const typeFilter = opts.typeFilter || 'all'
+  const myUid = opts.myUid || useFirebaseAuth().user.value?.uid || ''
+
+  const candidateTopics = opts.topicId
+    ? chatState.topics.filter((t) => t.id === opts.topicId)
+    : chatState.topics.filter((t) => !t.isLocked || isTopicUnlockedInSession(t.id))
+
+  const allHits: TeamSearchHit[] = []
+  const URL_RE = /(?:https?:\/\/|www\.)[^\s]+/i
+
+  await Promise.all(
+    candidateTopics.map(async (topic) => {
+      const msgs = await fetchAllTopicMessagesForVault(topic.id)
+      const tTitle = getTopicDisplayName(topic, chatState.users, myUid)
+      for (const m of msgs) {
+        if (m.deleted || m.type === 'call') continue
+        if (senderUid && m.senderUid !== senderUid) continue
+        if (opts.dateFromMs && m.createdAt < opts.dateFromMs) continue
+        if (opts.dateToMs && m.createdAt > opts.dateToMs) continue
+
+        if (typeFilter === 'media') {
+          if (!(m.attachments || []).some((a) => a.kind === 'image')) continue
+        } else if (typeFilter === 'file') {
+          if (!(m.attachments || []).some((a) => a.kind === 'file' || a.kind === 'voice')) continue
+        } else if (typeFilter === 'link') {
+          if (!URL_RE.test(m.text || '')) continue
+        } else if (typeFilter === 'todo_poll') {
+          if (!m.todo && !m.poll && !m.diagram) continue
+        } else if (typeFilter === 'alarm') {
+          if (!m.alarm) continue
+        } else if (typeFilter === 'ack') {
+          if (!m.requireAck) continue
+        } else if (typeFilter === 'mention') {
+          if (!m.mentions || (!m.mentions[myUid] && !m.mentions['__ALL__'])) continue
+        }
+
+        if (q) {
+          const senderObj = chatState.users.find((u) => u.uid === m.senderUid)
+          const haystacks = [
+            m.text || '',
+            m.senderName || '',
+            senderObj?.displayName || '',
+            senderObj?.nickname || '',
+            m.todo?.title || '',
+            ...(m.todo?.items || []).map((i) => i.text || ''),
+            m.poll?.question || '',
+            ...(m.poll?.options || []).map((o) => o.text || ''),
+            m.diagram?.title || '',
+            m.alarm?.title || '',
+            m.alarm?.note || '',
+            m.location?.label || '',
+            m.location?.address || '',
+            ...(m.attachments || []).map((a) => a.name || '')
+          ]
+            .join(' ')
+            .toLowerCase()
+
+          if (!haystacks.includes(q)) continue
+        }
+
+        allHits.push({
+          topicId: topic.id,
+          topicName: tTitle,
+          topicKind: topic.kind,
+          message: m
+        })
+      }
+    })
+  )
+
+  return allHits
+    .sort((a, b) => (b.message.createdAt || 0) - (a.message.createdAt || 0))
+    .slice(0, 150)
+}
+
 export function useTeamChatState() {
   const unreadTopicsCount = computed(() =>
     chatState.topics.reduce((acc, t) => acc + (isTopicUnread(t) ? 1 : 0), 0)
   )
   const totalUnreadMessagesCount = computed(() =>
     chatState.topics.reduce((acc, t) => acc + getTopicUnreadCount(t), 0)
+  )
+  const totalUnreadMentionsCount = computed(() =>
+    Object.values(chatState.unreadMentionCounts).reduce((acc, n) => acc + (Number(n) || 0), 0)
   )
   const usersMap = computed(() => {
     const map: Record<string, TeamUser> = {}
@@ -1655,12 +2428,15 @@ export function useTeamChatState() {
     usersMap,
     readState: computed(() => chatState.readState),
     unreadCounts: computed(() => chatState.unreadCounts),
+    unreadMentionCounts: computed(() => chatState.unreadMentionCounts),
     topicOrder: computed(() => chatState.topicOrder),
     activeTopicId: computed(() => chatState.activeTopicId),
     unreadTopicsCount,
     totalUnreadMessagesCount,
+    totalUnreadMentionsCount,
     isTopicUnread,
     getTopicUnreadCount,
+    getTopicUnreadMentionsCount,
     isTopicUnlockedInSession,
     markTopicUnlockedInSession,
     lockTopicInSession
