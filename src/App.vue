@@ -130,7 +130,7 @@
             <svg :style="{ transform: openGroups.overview ? 'rotate(180deg)' : 'rotate(0)' }" class="nav-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </div>
           <div class="nav-group-items" :class="{ 'group-collapsed': !openGroups.overview && isSidebarOpen }">
-            <router-link to="/team-chat" class="nav-item" title="Nhắn tin nhóm">
+            <router-link to="/team-chat" class="nav-item" title="Trao đổi">
               <div style="position: relative; display: inline-flex;">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h.01"></path><path d="M12 10h.01"></path><path d="M16 10h.01"></path></svg>
                 <div
@@ -149,7 +149,7 @@
                 </div>
               </div>
               <div class="nav-text-container" style="flex: 1; display: flex; align-items: center; justify-content: space-between;">
-                <span class="nav-text" style="white-space: nowrap;">Nhắn tin nhóm</span>
+                <span class="nav-text" style="white-space: nowrap;">Trao đổi</span>
                 <div
                   v-if="teamChatActiveCallsCount > 0"
                   class="task-badge-inline task-badge-dup-inline team-call-live-badge"
@@ -480,7 +480,7 @@
         <div v-show="openGroups.overview" class="drawer-group-items">
           <router-link to="/team-chat" class="drawer-item" @click="isMobileDrawerOpen = false">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path><path d="M8 10h.01"></path><path d="M12 10h.01"></path><path d="M16 10h.01"></path></svg>
-            <span style="flex: 1;">Nhắn tin nhóm</span>
+            <span style="flex: 1;">Trao đổi</span>
             <div v-if="teamChatActiveCallsCount > 0" class="drawer-dup-badge team-call-live-badge">Live</div>
             <div v-else-if="teamChatUnreadCount > 0" class="drawer-dup-badge">{{ teamChatUnreadCount > 99 ? '99+' : teamChatUnreadCount }}</div>
           </router-link>

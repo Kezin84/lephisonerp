@@ -6,6 +6,7 @@
       'theme-light-blue': uiTheme === 'light',
       'is-vault-open': vaultOpen && Boolean(activeTopic) && !isActiveTopicLocked
     }"
+    :style="shellFontStyle"
     @click="activePopover = ''; headerMenuOpen = false; quickReactMsgId = null; reactionDetailMsgId = null"
   >
     <!-- Lớp nền đặc vùng status bar trên mobile PWA (tránh hiệu ứng blur mờ của iOS phủ lên header) -->
@@ -32,6 +33,15 @@
             </span>
           </div>
           <div class="tc-side-head-actions">
+            <button
+              type="button"
+              class="tc-ghost-btn tc-font-head-btn"
+              :class="{ active: fontModalOpen }"
+              :title="`Cỡ chữ tin nhắn (${chatFontSizePx}px)`"
+              @click.stop="fontModalOpen = true"
+            >
+              <span class="tc-font-aa-icon">Aa</span>
+            </button>
             <button
               type="button"
               class="tc-ghost-btn"
@@ -321,7 +331,7 @@
                 <svg v-else xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" v-html="getTopicIconPaths(activeTopic.emoji)"></svg>
               </div>
 
-              <div class="tc-chat-head-info">
+              <div class="tc-chat-head-info" :key="`head_${activeTopic.id}`" :class="{ 'is-head-swap': topicEnteringAnim }">
                 <div class="tc-chat-head-name-row">
                   <h2 class="tc-chat-head-name">{{ resolveTopicTitle(activeTopic) }}</h2>
                   <span
@@ -517,6 +527,23 @@
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                   <span>{{ activeTopic.isLocked ? 'Khoá lại ngay' : 'Đặt mật khẩu khoá' }}</span>
                 </button>
+                <button
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; fontModalOpen = true"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+                  <span>Cỡ chữ tin nhắn ({{ chatFontSizePx }}px)</span>
+                </button>
+                <button
+                  v-if="activeTopic.kind !== 'dm'"
+                  type="button"
+                  class="tc-dd-item"
+                  @click="headerMenuOpen = false; triggerQuickTopicAvatarPicker(activeTopic)"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                  <span>Thay ảnh nhóm</span>
+                </button>
                 <button type="button" class="tc-dd-item" @click="headerMenuOpen = false; openEditTopicModal()">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                   <span>Cài đặt cuộc trò chuyện</span>
@@ -675,7 +702,12 @@
           </div>
 
           <!-- LUỒNG TIN NHẮN CHUẨN APP -->
-          <div ref="msgScrollRef" class="tc-messages" @scroll.passive="handleMessagesScroll">
+          <div
+            ref="msgScrollRef"
+            class="tc-messages"
+            :class="{ 'is-topic-entering': topicEnteringAnim }"
+            @scroll.passive="handleMessagesScroll"
+          >
             <div v-if="messages.length > 0" class="tc-older-row">
               <span v-if="loadingOlder" class="tc-older-chip">Đang tải thêm tin nhắn cũ...</span>
               <button v-else-if="hasMoreOlder" type="button" class="tc-older-btn" @click="handleLoadOlder">
@@ -686,7 +718,14 @@
               </span>
             </div>
 
-            <div v-if="groupedMessages.length === 0" class="tc-empty-chat">
+            <div v-if="loadingTopicMessages && groupedMessages.length === 0" class="tc-msg-skeleton-list" aria-hidden="true">
+              <div class="tc-skel-row is-in"><span class="tc-skel-ava"></span><span class="tc-skel-bub w-md"></span></div>
+              <div class="tc-skel-row is-out"><span class="tc-skel-bub w-sm"></span></div>
+              <div class="tc-skel-row is-in"><span class="tc-skel-ava"></span><span class="tc-skel-bub w-lg"></span></div>
+              <div class="tc-skel-row is-out"><span class="tc-skel-bub w-md"></span></div>
+            </div>
+
+            <div v-else-if="groupedMessages.length === 0" class="tc-empty-chat">
               <div class="tc-empty-icon-box">
                 <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
               </div>
@@ -716,7 +755,8 @@
                   'is-cluster-mid': !row.isFirstInCluster && !row.isLastInCluster,
                   'is-highlighted': highlightedMsgId === row.msg.id,
                   'is-react-open': quickReactMsgId === row.msg.id || reactionDetailMsgId === row.msg.id,
-                  'has-reactions': !row.msg.deleted && getReactionTotalCount(row.msg) > 0
+                  'has-reactions': !row.msg.deleted && getReactionTotalCount(row.msg) > 0,
+                  'is-msg-enter': animatedMsgIds.has(row.msg.id)
                 }"
               >
                 <!-- Call log -->
@@ -1663,9 +1703,12 @@
             </Transition>
           </div>
 
-          <div v-if="typingUsers.length > 0" class="tc-typing-bar">
-            {{ typingUsers.map((u) => (u.isAgent ? `Agent AI (${u.name})` : u.name)).join(', ') }} đang nhập...
-          </div>
+          <Transition name="tc-slide-up">
+            <div v-if="typingUsers.length > 0" class="tc-typing-bar">
+              <span class="tc-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span>{{ typingUsers.map((u) => (u.isAgent ? `Agent AI (${u.name})` : u.name)).join(', ') }} đang nhập...</span>
+            </div>
+          </Transition>
 
           <!-- THANH HÀNH ĐỘNG CHỌN NHIỀU TIN NHẮN (SAO CHÉP, CHUYỂN TIẾP, XOÁ 1/2 CHIỀU) -->
           <div v-if="selectionMode" class="tc-multi-select-bar" @click.stop>
@@ -2225,7 +2268,11 @@
                 data-testid="send-message-btn"
                 type="button"
                 class="tc-circle-send"
-                :class="{ 'is-agent': agentMode }"
+                :class="{
+                  'is-agent': agentMode,
+                  'is-ready': Boolean(draftText.trim() || pendingAttachments.length > 0),
+                  'is-just-sent': sendPlanePulse
+                }"
                 :disabled="sending || uploadingCount > 0 || (!draftText.trim() && pendingAttachments.length === 0)"
                 title="Gửi tin nhắn (Enter)"
                 @click="handleSend(agentMode)"
@@ -3340,6 +3387,123 @@
       @toast="showToast"
     />
 
+    <!-- MODAL CÀI ĐẶT CỠ CHỮ & HIỂN THỊ TIN NHẮN (LIVE PREVIEW) -->
+    <Transition name="tc-fade">
+      <div v-if="fontModalOpen" class="tc-modal-overlay" @click.self="fontModalOpen = false">
+        <div class="tc-modal-card tc-font-modal-card" :class="{ 'is-light': uiTheme === 'light' }">
+          <div class="tc-modal-head">
+            <div class="tc-modal-head-title">
+              <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
+              <h3>Cỡ chữ &amp; Hiển thị tin nhắn</h3>
+            </div>
+            <button type="button" class="tc-modal-close" @click="fontModalOpen = false">✕</button>
+          </div>
+
+          <div class="tc-modal-body">
+            <!-- Xem trước trực tiếp -->
+            <div class="tc-font-preview-stage" :style="shellFontStyle">
+              <div class="tc-fp-row is-in">
+                <span class="tc-fp-ava">N</span>
+                <div class="tc-fp-bub is-in">
+                  <div class="tc-fp-text">Chào anh, báo giá bản mới đã gửi qua nhé!</div>
+                  <span class="tc-fp-time">14:28</span>
+                </div>
+              </div>
+              <div class="tc-fp-row is-out">
+                <div class="tc-fp-bub is-out">
+                  <div class="tc-fp-text">Ok em, cỡ chữ {{ chatFontSizePx }}px đọc rất rõ và mượt luôn 👍</div>
+                  <span class="tc-fp-time">14:29 ✓✓</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Thanh trượt tinh chỉnh 12px - 22px -->
+            <div class="tc-font-slider-block">
+              <div class="tc-font-slider-head">
+                <span class="tc-font-slider-label">Kích thước chữ tin nhắn</span>
+                <strong class="tc-font-size-badge">{{ chatFontSizePx }}px</strong>
+              </div>
+              <div class="tc-font-slider-row">
+                <button
+                  type="button"
+                  class="tc-font-step-btn"
+                  :disabled="chatFontSizePx <= 12"
+                  title="Giảm cỡ chữ"
+                  @click="setChatFontSize(chatFontSizePx - 1)"
+                >
+                  A-
+                </button>
+                <input
+                  type="range"
+                  min="12"
+                  max="22"
+                  step="1"
+                  class="tc-font-range"
+                  :value="chatFontSizePx"
+                  @input="setChatFontSize(Number(($event.target as HTMLInputElement).value))"
+                />
+                <button
+                  type="button"
+                  class="tc-font-step-btn"
+                  :disabled="chatFontSizePx >= 22"
+                  title="Tăng cỡ chữ"
+                  @click="setChatFontSize(chatFontSizePx + 1)"
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            <!-- 5 mức cài nhanh -->
+            <div class="tc-font-presets">
+              <button
+                v-for="preset in CHAT_FONT_PRESETS"
+                :key="preset.key"
+                type="button"
+                class="tc-font-preset-pill"
+                :class="{ active: chatFontSizePx === preset.px }"
+                @click="setChatFontSize(preset.px)"
+              >
+                <span class="tc-fp-p-label">{{ preset.label }}</span>
+                <span class="tc-fp-p-px">{{ preset.px }}px</span>
+              </button>
+            </div>
+
+            <!-- Chuyển nhanh chế độ Sáng / Tối -->
+            <div class="tc-font-theme-row">
+              <span>Giao diện khung chat</span>
+              <button type="button" class="tc-secondary-btn" @click="toggleUiTheme">
+                {{ uiTheme === 'light' ? 'Chuyển sang Tối' : 'Chuyển sang Sáng' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="tc-modal-foot">
+            <button
+              type="button"
+              class="tc-secondary-btn"
+              :disabled="chatFontSizePx === DEFAULT_CHAT_FONT_SIZE"
+              @click="setChatFontSize(DEFAULT_CHAT_FONT_SIZE)"
+            >
+              Mặc định (14px)
+            </button>
+            <button type="button" class="tc-primary-btn" style="margin-left: auto;" @click="fontModalOpen = false">
+              Xong
+            </button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- INPUT ẨN CHỌN NHANH ẢNH NHÓM TỪ MENU NGỮ CẢNH / HEADER -->
+    <input
+      ref="quickTopicAvatarInputRef"
+      type="file"
+      accept="image/*"
+      hidden
+      @change="handleQuickTopicAvatarPick"
+    />
+
     <!-- MODAL CĂN CHỈNH KHUNG HÌNH TRÒN CHO AVATAR CÁ NHÂN & ẢNH NHÓM -->
     <TeamChatAvatarCropModal
       :open="avatarCropModal.open"
@@ -3619,6 +3783,119 @@ const toggleUiTheme = () => {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('sonai-team-chat-theme', { detail: uiTheme.value }))
   }
+}
+
+// CÀI ĐẶT KÍCH THƯỚC CHỮ TIN NHẮN (LƯU LOCALSTORAGE, XEM TRƯỚC LIVE)
+const FONT_SIZE_STORAGE_KEY = 'sonai_team_chat_font_size_v1'
+const DEFAULT_CHAT_FONT_SIZE = 14
+const CHAT_FONT_PRESETS = [
+  { key: 'xs', label: 'Nhỏ', px: 13 },
+  { key: 'sm', label: 'Chuẩn', px: 14 },
+  { key: 'md', label: 'Vừa', px: 16 },
+  { key: 'lg', label: 'Lớn', px: 18 },
+  { key: 'xl', label: 'Rất lớn', px: 20 }
+] as const
+
+const readSavedChatFontSize = (): number => {
+  if (typeof window === 'undefined') return DEFAULT_CHAT_FONT_SIZE
+  try {
+    const raw = Number(window.localStorage.getItem(FONT_SIZE_STORAGE_KEY))
+    if (Number.isFinite(raw) && raw >= 12 && raw <= 22) return Math.round(raw)
+  } catch {}
+  return DEFAULT_CHAT_FONT_SIZE
+}
+
+const chatFontSizePx = ref<number>(readSavedChatFontSize())
+const fontModalOpen = ref(false)
+
+const setChatFontSize = (nextPx: number) => {
+  const clamped = Math.max(12, Math.min(22, Math.round(nextPx)))
+  chatFontSizePx.value = clamped
+  try {
+    window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, String(clamped))
+  } catch {}
+}
+
+const shellFontStyle = computed(() => {
+  const px = chatFontSizePx.value
+  return {
+    '--tc-msg-size': `${px}px`,
+    '--tc-msg-lh': px >= 18 ? '1.54' : '1.46',
+    '--tc-quote-size': `${Math.max(11, px - 2)}px`,
+    '--tc-input-size': `${Math.max(14, px)}px`,
+    '--tc-preview-size': `${Math.min(16, Math.max(12, Math.round((px - 1.5) * 10) / 10))}px`
+  }
+})
+
+// HIỆU ỨNG MƯỢT GỬI TIN NHẮN & CHUYỂN CUỘC TRÒ CHUYỆN
+const sendPlanePulse = ref(false)
+let sendPlaneTimer: number | null = null
+const triggerSendPlanePulse = () => {
+  sendPlanePulse.value = false
+  if (sendPlaneTimer !== null) window.clearTimeout(sendPlaneTimer)
+  requestAnimationFrame(() => {
+    sendPlanePulse.value = true
+    sendPlaneTimer = window.setTimeout(() => {
+      sendPlanePulse.value = false
+      sendPlaneTimer = null
+    }, 320)
+  })
+}
+
+const loadingTopicMessages = ref(false)
+const topicEnteringAnim = ref(false)
+let topicEnterTimer: number | null = null
+const triggerTopicEnteringAnim = () => {
+  if (typeof window !== 'undefined' && window.innerWidth <= 900) return
+  topicEnteringAnim.value = false
+  if (topicEnterTimer !== null) window.clearTimeout(topicEnterTimer)
+  requestAnimationFrame(() => {
+    topicEnteringAnim.value = true
+    topicEnterTimer = window.setTimeout(() => {
+      topicEnteringAnim.value = false
+      topicEnterTimer = null
+    }, 240)
+  })
+}
+
+const MAX_CACHED_TOPICS = 25
+const topicMessagesCache = new Map<string, TeamChatMessage[]>()
+const cacheTopicMessages = (topicId: string, list: TeamChatMessage[]) => {
+  if (!topicId) return
+  if (topicMessagesCache.has(topicId)) topicMessagesCache.delete(topicId)
+  topicMessagesCache.set(topicId, list.slice(-PAGE_SIZE))
+  if (topicMessagesCache.size > MAX_CACHED_TOPICS) {
+    const oldestKey = topicMessagesCache.keys().next().value
+    if (oldestKey) topicMessagesCache.delete(oldestKey)
+  }
+}
+
+const animatedMsgIds = ref<Set<string>>(new Set())
+const animatedMsgTimers = new Map<string, number>()
+const markMessagesAnimated = (ids: string[]) => {
+  if (!ids.length) return
+  const nextSet = new Set(animatedMsgIds.value)
+  for (const id of ids) {
+    nextSet.add(id)
+    const prevTimer = animatedMsgTimers.get(id)
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer)
+    animatedMsgTimers.set(
+      id,
+      window.setTimeout(() => {
+        animatedMsgTimers.delete(id)
+        const pruned = new Set(animatedMsgIds.value)
+        pruned.delete(id)
+        animatedMsgIds.value = pruned
+      }, 460)
+    )
+  }
+  animatedMsgIds.value = nextSet
+}
+
+const clearAnimatedMessages = () => {
+  for (const timer of animatedMsgTimers.values()) window.clearTimeout(timer)
+  animatedMsgTimers.clear()
+  if (animatedMsgIds.value.size > 0) animatedMsgIds.value = new Set()
 }
 
 const PAGE_SIZE = 30
@@ -4303,6 +4580,8 @@ const topicModalOpen = ref(false)
 const topicModalMode = ref<'create' | 'edit'>('create')
 const uploadingTopicAvatar = ref(false)
 const topicAvatarInputRef = ref<HTMLInputElement | null>(null)
+const quickTopicAvatarInputRef = ref<HTMLInputElement | null>(null)
+const quickAvatarTopicId = ref('')
 const topicForm = reactive({
   name: '',
   description: '',
@@ -4317,12 +4596,14 @@ const topicForm = reactive({
 const avatarCropModal = reactive<{
   open: boolean
   target: 'profile' | 'topic'
+  quickTopicId: string
   imageSrc: string
   fileName: string
   tempBlobUrl: string
 }>({
   open: false,
   target: 'profile',
+  quickTopicId: '',
   imageSrc: '',
   fileName: '',
   tempBlobUrl: ''
@@ -5133,7 +5414,13 @@ function subscribeSelectedTopic(topicId: string) {
   if (typeof unsubReads === 'function') { unsubReads(); unsubReads = null }
   if (typeof unsubDeliveries === 'function') { unsubDeliveries(); unsubDeliveries = null }
 
-  messages.value = []
+  clearAnimatedMessages()
+  const cachedMsgs = topicId && !isActiveTopicLocked.value ? topicMessagesCache.get(topicId) : undefined
+  messages.value = cachedMsgs ? [...cachedMsgs] : []
+  loadingTopicMessages.value = Boolean(topicId && !isActiveTopicLocked.value && !cachedMsgs)
+  if (topicId && !isActiveTopicLocked.value) {
+    triggerTopicEnteringAnim()
+  }
   topicReads.value = []
   topicDeliveries.value = []
   typingUsers.value = []
@@ -5159,6 +5446,14 @@ function subscribeSelectedTopic(topicId: string) {
   setActiveTeamChatTopicId(topicId)
   if (!topicId || isActiveTopicLocked.value) return
 
+  if (cachedMsgs && cachedMsgs.length > 0) {
+    void nextTick(() => {
+      if (msgScrollRef.value && selectedTopicId.value === topicId) {
+        msgScrollRef.value.scrollTop = msgScrollRef.value.scrollHeight
+      }
+    })
+  }
+
   void markTopicRead(topicId)
 
   unsubReads = subscribeTopicReads(topicId, (receipts) => {
@@ -5169,20 +5464,32 @@ function subscribeSelectedTopic(topicId: string) {
     topicDeliveries.value = receipts
   })
 
+  let receivedFirstSnapshot = false
+
   unsubMessages = subscribeLatestTopicMessages(
     topicId,
     PAGE_SIZE,
     async (latest, maybeMore, wasCleared) => {
+      loadingTopicMessages.value = false
       if (wasCleared) {
         messages.value = []
+        topicMessagesCache.delete(topicId)
         hasMoreOlder.value = false
         oldestPageKey = ''
         showScrollBottom.value = false
         newBelowCount.value = 0
+        receivedFirstSnapshot = true
         return
       }
+      const isInitialSnap = !receivedFirstSnapshot
+      receivedFirstSnapshot = true
+
       const knownIds = new Set(messages.value.map((m) => m.id))
-      const freshCount = oldestPageKey
+      const nowMs = Date.now()
+      const newlyArrivedMsgs = !isInitialSnap
+        ? latest.filter((m) => !knownIds.has(m.id) && nowMs - (m.createdAt || 0) < 20_000)
+        : []
+      const freshCount = !isInitialSnap
         ? latest.filter((m) => !knownIds.has(m.id) && (m.senderUid !== myUid.value || m.isAgent)).length
         : 0
       const latestIdSet = new Set(latest.map((m) => m.id))
@@ -5212,7 +5519,11 @@ function subscribeSelectedTopic(topicId: string) {
         ? `${messages.value[messages.value.length - 1].id}_${getMsgSortTs(messages.value[messages.value.length - 1])}`
         : ''
       const merged = Array.from(map.values()).sort((a, b) => getMsgSortTs(a) - getMsgSortTs(b))
+      if (newlyArrivedMsgs.length > 0) {
+        markMessagesAnimated(newlyArrivedMsgs.map((m) => m.id))
+      }
       messages.value = merged
+      cacheTopicMessages(topicId, merged)
       if (!oldestPageKey && latest.length > 0) {
         oldestPageKey = latest.reduce((minId, m) => (m.id < minId ? m.id : minId), latest[0].id)
         hasMoreOlder.value = maybeMore
@@ -5228,8 +5539,12 @@ function subscribeSelectedTopic(topicId: string) {
       if (!el) return
       const distBottom = el.scrollHeight - el.scrollTop - el.clientHeight
       if (!preserveScrollFlag && (forceScrollBottomOnce || distBottom < 220)) {
-        el.scrollTop = el.scrollHeight
-        forceScrollBottomOnce = false
+        if (forceScrollBottomOnce) {
+          el.scrollTop = el.scrollHeight
+          forceScrollBottomOnce = false
+        } else {
+          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+        }
       } else {
         newBelowCount.value += freshCount
       }
@@ -5399,6 +5714,9 @@ const handleContextTopicAction = async (payload: { action: string; topic: TeamTo
       } else {
         openEditTopicModal()
       }
+      break
+    case 'avatar':
+      triggerQuickTopicAvatarPicker(t)
       break
     case 'edit':
       selectedTopicId.value = t.id
@@ -5732,6 +6050,7 @@ const handleClearMemberRole = async (u: TeamUser) => {
 
 const closeAvatarCropModal = () => {
   avatarCropModal.open = false
+  avatarCropModal.quickTopicId = ''
   if (avatarCropModal.tempBlobUrl) {
     URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
     avatarCropModal.tempBlobUrl = ''
@@ -5739,12 +6058,13 @@ const closeAvatarCropModal = () => {
   avatarCropModal.imageSrc = ''
 }
 
-const openAvatarCropForFile = (target: 'profile' | 'topic', file: File) => {
+const openAvatarCropForFile = (target: 'profile' | 'topic', file: File, quickTopicId = '') => {
   if (avatarCropModal.tempBlobUrl) {
     URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
   }
   const blobUrl = URL.createObjectURL(file)
   avatarCropModal.target = target
+  avatarCropModal.quickTopicId = quickTopicId
   avatarCropModal.tempBlobUrl = blobUrl
   avatarCropModal.imageSrc = blobUrl
   avatarCropModal.fileName = file.name || `${target}_avatar.png`
@@ -5759,6 +6079,7 @@ const openExistingAvatarCrop = (target: 'profile' | 'topic') => {
     avatarCropModal.tempBlobUrl = ''
   }
   avatarCropModal.target = target
+  avatarCropModal.quickTopicId = ''
   avatarCropModal.imageSrc = url
   avatarCropModal.fileName = target === 'topic' ? 'group_avatar.png' : 'profile_avatar.png'
   avatarCropModal.open = true
@@ -5780,8 +6101,23 @@ const handleTopicAvatarPick = (ev: Event) => {
   openAvatarCropForFile('topic', file)
 }
 
+const triggerQuickTopicAvatarPicker = (topic: TeamTopic) => {
+  if (!topic || topic.kind === 'dm') return
+  quickAvatarTopicId.value = topic.id
+  quickTopicAvatarInputRef.value?.click()
+}
+
+const handleQuickTopicAvatarPick = (ev: Event) => {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || !quickAvatarTopicId.value) return
+  openAvatarCropForFile('topic', file, quickAvatarTopicId.value)
+}
+
 const handleAvatarCropApply = async (payload: { blob: Blob; fileName: string }) => {
   const target = avatarCropModal.target
+  const directTopicId = avatarCropModal.quickTopicId
   closeAvatarCropModal()
   if (target === 'profile') {
     uploadingProfileAvatar.value = true
@@ -5799,11 +6135,21 @@ const handleAvatarCropApply = async (payload: { blob: Blob; fileName: string }) 
   } else {
     uploadingTopicAvatar.value = true
     try {
-      topicForm.avatarUrl = await uploadImageToCloudinary(
+      const uploadedUrl = await uploadImageToCloudinary(
         payload.blob,
         `topic_ava_${Date.now()}.webp`
       )
-      showToast('Đã căn chỉnh & tải ảnh đại diện nhóm!')
+      if (directTopicId) {
+        await updateTeamTopic(directTopicId, { avatarUrl: uploadedUrl })
+        if (topicModalOpen.value && activeTopic.value?.id === directTopicId) {
+          topicForm.avatarUrl = uploadedUrl
+        }
+        quickAvatarTopicId.value = ''
+        showToast('Đã cập nhật ảnh đại diện nhóm!')
+      } else {
+        topicForm.avatarUrl = uploadedUrl
+        showToast('Đã căn chỉnh & tải ảnh đại diện nhóm!')
+      }
     } catch (err) {
       showToast((err as Error).message || 'Tải ảnh nhóm thất bại.')
     } finally {
@@ -6506,35 +6852,48 @@ const handleSend = async (asAgent: boolean) => {
   const text = draftText.value.trim()
   const atts = [...pendingAttachments.value]
   if (!text && !atts.length) return
+
+  const targetTopic = activeTopic.value
+  const replySnapshot = replyingTo.value ? { ...replyingTo.value } : null
+  const ackSnapshot = requireAckMode.value
+  const explicitMentions: Record<string, boolean> = {}
+  for (const uid of pendingMentionUids) {
+    explicitMentions[uid] = true
+  }
+
+  // Phản hồi tức thì kiểu app Pro: xóa khung nhập và tạo hiệu ứng nút gửi ngay khi bấm
+  triggerSendPlanePulse()
+  draftText.value = ''
+  pendingAttachments.value = []
+  replyingTo.value = null
+  requireAckMode.value = false
+  pendingMentionUids.clear()
+  mentionMenu.open = false
+  slashMenu.open = false
+  activePopover.value = ''
+  if (composerInputRef.value) composerInputRef.value.style.height = 'auto'
+  setTopicTypingState(targetTopic.id, false, asAgent)
+
   sending.value = true
   try {
-    const explicitMentions: Record<string, boolean> = {}
-    for (const uid of pendingMentionUids) {
-      explicitMentions[uid] = true
-    }
     await sendTopicMessage({
-      topicId: activeTopic.value.id,
-      topicName: resolveTopicTitle(activeTopic.value),
+      topicId: targetTopic.id,
+      topicName: resolveTopicTitle(targetTopic),
       text,
       attachments: atts,
-      replyTo: replyingTo.value,
+      replyTo: replySnapshot,
       isAgent: Boolean(asAgent),
       mentions: Object.keys(explicitMentions).length > 0 ? explicitMentions : undefined,
-      requireAck: requireAckMode.value
+      requireAck: ackSnapshot
     })
-    draftText.value = ''
-    pendingAttachments.value = []
-    replyingTo.value = null
-    requireAckMode.value = false
-    pendingMentionUids.clear()
-    mentionMenu.open = false
-    slashMenu.open = false
-    activePopover.value = ''
-    if (composerInputRef.value) composerInputRef.value.style.height = 'auto'
-    setTopicTypingState(activeTopic.value.id, false, asAgent)
     await nextTick()
-    if (msgScrollRef.value) msgScrollRef.value.scrollTop = msgScrollRef.value.scrollHeight
+    if (msgScrollRef.value && selectedTopicId.value === targetTopic.id) {
+      msgScrollRef.value.scrollTo({ top: msgScrollRef.value.scrollHeight, behavior: 'smooth' })
+    }
   } catch (err) {
+    if (!draftText.value) draftText.value = text
+    if (!pendingAttachments.value.length && atts.length) pendingAttachments.value = atts
+    if (!replyingTo.value && replySnapshot) replyingTo.value = replySnapshot
     showToast((err as Error).message)
   } finally {
     sending.value = false
@@ -6868,6 +7227,9 @@ onBeforeUnmount(() => {
   if (avatarCropModal.tempBlobUrl) URL.revokeObjectURL(avatarCropModal.tempBlobUrl)
   if (typingClearTimer !== null) window.clearTimeout(typingClearTimer)
   if (toastTimer !== null) window.clearTimeout(toastTimer)
+  if (sendPlaneTimer !== null) window.clearTimeout(sendPlaneTimer)
+  if (topicEnterTimer !== null) window.clearTimeout(topicEnterTimer)
+  clearAnimatedMessages()
   cleanupRecordingResources()
 })
 </script>
@@ -6942,10 +7304,13 @@ onBeforeUnmount(() => {
 
 /* Danh sách cuộc trò chuyện tối giản 2 dòng giống marketingtool */
 .tc-topic-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0; display: flex; flex-direction: column; scrollbar-width: thin; }
-.tc-topic-item { width: 100%; text-align: left; display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-bottom: 1px solid rgba(30, 41, 59, 0.55); background: transparent; color: inherit; cursor: pointer; transition: background 0.14s; user-select: none; box-sizing: border-box; }
+.tc-topic-item { position: relative; width: 100%; text-align: left; display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-bottom: 1px solid rgba(30, 41, 59, 0.55); background: transparent; color: inherit; cursor: pointer; transition: background-color 0.16s ease, transform 0.12s ease; user-select: none; box-sizing: border-box; touch-action: manipulation; }
+.tc-topic-item::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: #38bdf8; transform: scaleY(0); opacity: 0; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease; }
+.tc-topic-item:active { transform: scale(0.985); }
 .tc-topic-item:hover { background: rgba(30, 41, 59, 0.45); }
 .tc-topic-item.is-pinned-row:not(.active) { background: rgba(30, 41, 59, 0.2); }
 .tc-topic-item.active { background: rgba(14, 165, 233, 0.14); }
+.tc-topic-item.active::before { transform: scaleY(1); opacity: 1; }
 .tc-topic-item.is-dragging-topic { opacity: 0.4; }
 .tc-topic-item.is-drag-target { border-top: 2px solid #38bdf8; background: rgba(56, 189, 248, 0.12); }
 
@@ -6974,7 +7339,7 @@ onBeforeUnmount(() => {
 .tc-topic-more-btn:hover { background: rgba(51, 65, 85, 0.8); color: #fff; }
 
 .tc-topic-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.tc-topic-preview { font-size: 0.76rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-topic-preview { font-size: var(--tc-preview-size, 0.76rem); color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-topic-item.has-unread .tc-topic-preview { color: #e2e8f0; font-weight: 600; }
 .tc-preview-sender { color: #cbd5e1; font-weight: 600; }
 .tc-preview-agent { color: #c084fc; font-weight: 700; }
@@ -7141,7 +7506,7 @@ onBeforeUnmount(() => {
 .tc-app-bubble.is-rich-surface .tc-seen-ticks { color: #38bdf8; }
 
 .tc-msg-body-line { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
-.tc-msg-text { font-size: 0.87rem; line-height: 1.46; white-space: pre-wrap; word-break: break-word; }
+.tc-msg-text { font-size: var(--tc-msg-size, 0.87rem); line-height: var(--tc-msg-lh, 1.46); white-space: pre-wrap; word-break: break-word; }
 .tc-inline-meta { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 0.65rem; line-height: 1.15; color: rgba(226, 232, 240, 0.76); white-space: nowrap; }
 .tc-pin-mini-ico { color: #fbbf24; flex-shrink: 0; }
 .tc-seen-ticks { color: #bae6fd; }
@@ -7190,7 +7555,7 @@ onBeforeUnmount(() => {
 .tc-poll-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tc-poll-badge { font-size: 0.68rem; font-weight: 600; color: #94a3b8; letter-spacing: 0.01em; }
 .tc-poll-sub { font-size: 0.68rem; opacity: 0.75; }
-.tc-poll-q { font-size: 0.9rem; font-weight: 700; }
+.tc-poll-q { font-size: var(--tc-msg-size, 0.9rem); font-weight: 700; }
 .tc-poll-opts { display: flex; flex-direction: column; gap: 6px; }
 .tc-poll-opt { position: relative; overflow: hidden; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(11, 18, 32, 0.45); color: inherit; border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer; }
 .tc-poll-opt.is-voted { border-color: #34d399; }
@@ -7206,7 +7571,7 @@ onBeforeUnmount(() => {
 .tc-todo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tc-todo-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .tc-todo-head-ico { width: 22px; height: 22px; border-radius: 6px; background: rgba(148, 163, 184, 0.14); color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.tc-todo-title { font-size: 0.9rem; font-weight: 700; line-height: 1.3; word-break: break-word; }
+.tc-todo-title { font-size: var(--tc-msg-size, 0.9rem); font-weight: 700; line-height: 1.3; word-break: break-word; }
 .tc-todo-stat { font-size: 0.7rem; font-weight: 600; color: #94a3b8; flex-shrink: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .tc-todo-creator { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 0.73rem; color: #94a3b8; }
@@ -7315,7 +7680,7 @@ onBeforeUnmount(() => {
 .tc-reply-quote:hover { opacity: 0.82; }
 .tc-reply-quote:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
 .tc-reply-quote-name { font-weight: 700; color: #7dd3fc; }
-.tc-reply-quote-text { color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-reply-quote-text { font-size: var(--tc-quote-size, 0.76rem); color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tc-deleted-text { margin: 0; font-size: 0.82rem; }
 
 /* TELEGRAM-STYLE BORDERLESS PHOTO & SMART MULTI-PHOTO ALBUM COLLAGE */
@@ -7556,7 +7921,15 @@ onBeforeUnmount(() => {
 .tc-inline-edit-btns { display: flex; justify-content: flex-end; gap: 6px; margin-top: 5px; }
 .tc-inline-edit-btns button { border: none; border-radius: 7px; padding: 4px 10px; font-size: 0.74rem; font-weight: 700; cursor: pointer; background: #334155; color: #fff; }
 .tc-inline-edit-btns .tc-save-edit { background: #10b981; }
-.tc-typing-bar { padding: 4px 20px; font-size: 0.74rem; color: #38bdf8; font-style: italic; }
+.tc-typing-bar { display: flex; align-items: center; gap: 7px; padding: 5px 20px; font-size: 0.74rem; color: #38bdf8; font-style: italic; }
+.tc-typing-dots { display: inline-flex; align-items: center; gap: 3px; }
+.tc-typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; display: inline-block; animation: tcTypingWave 1.15s ease-in-out infinite; }
+.tc-typing-dots i:nth-child(2) { animation-delay: 0.16s; }
+.tc-typing-dots i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes tcTypingWave {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3.5px); opacity: 1; }
+}
 
 /* === CAPSULE COMPOSER DOCK TỐI GIẢN GIỐNG MARKETINGTOOL / TELEGRAM === */
 .tc-composer-wrap { position: relative; padding: 9px 14px 10px; background: #0d1520; border-top: 1px solid rgba(30, 41, 59, 0.85); display: flex; flex-direction: column; gap: 7px; flex-shrink: 0; }
@@ -7695,7 +8068,7 @@ onBeforeUnmount(() => {
 .tc-cap-aa { font-size: 0.78rem; font-weight: 700; }
 .tc-cap-right { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
 
-.tc-capsule-input { flex: 1; min-width: 0; min-height: 34px; max-height: 140px; resize: none; border: none; background: transparent; color: inherit; padding: 7px 6px; font-family: inherit; font-size: 0.86rem; line-height: 1.42; outline: none; }
+.tc-capsule-input { flex: 1; min-width: 0; min-height: 34px; max-height: 140px; resize: none; border: none; background: transparent; color: inherit; padding: 7px 6px; font-family: inherit; font-size: var(--tc-input-size, 0.86rem); line-height: 1.42; outline: none; }
 /* style.css có textarea:focus { ... !important } vẽ khung quanh ô nhập -> phải ghi đè bằng !important */
 .tc-capsule-input:focus { border-color: transparent !important; box-shadow: none !important; outline: none; }
 .tc-capsule-input::placeholder { color: #64748b; }
@@ -7703,10 +8076,237 @@ onBeforeUnmount(() => {
 .tc-circle-agent-send { width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(168, 85, 247, 0.45); background: rgba(168, 85, 247, 0.16); color: #d8b4fe; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: transform 0.13s, background 0.13s; }
 .tc-circle-agent-send:hover:not(:disabled) { background: rgba(168, 85, 247, 0.3); transform: scale(1.05); }
 
-.tc-circle-send { width: 40px; height: 40px; border-radius: 50%; border: none; background: #0ea5e9; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28); transition: transform 0.13s, background 0.13s; }
-.tc-circle-send:hover:not(:disabled) { background: #38bdf8; transform: scale(1.04); }
-.tc-circle-send.is-agent { background: #9333ea; box-shadow: 0 4px 14px rgba(147, 51, 234, 0.32); }
-.tc-circle-send:disabled { background: #1e293b; color: #475569; box-shadow: none; cursor: not-allowed; }
+.tc-circle-send { width: 40px; height: 40px; border-radius: 50%; border: none; background: #0ea5e9; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28); transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, box-shadow 0.16s ease; overflow: hidden; }
+.tc-circle-send.is-ready { background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%); box-shadow: 0 4px 16px rgba(14, 165, 233, 0.38); }
+.tc-circle-send:hover:not(:disabled) { background: linear-gradient(135deg, #38bdf8 0%, #0ea5e9 100%); transform: scale(1.06); }
+.tc-circle-send:active:not(:disabled) { transform: scale(0.9); }
+.tc-circle-send.is-just-sent,
+.tc-circle-send.is-just-sent:disabled { background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%); color: #fff; box-shadow: 0 4px 16px rgba(14, 165, 233, 0.36); }
+.tc-circle-send.is-just-sent svg { animation: tcPlaneFly 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.tc-circle-send.is-agent,
+.tc-circle-send.is-agent.is-just-sent:disabled { background: #9333ea; color: #fff; box-shadow: 0 4px 14px rgba(147, 51, 234, 0.32); }
+.tc-circle-send:disabled { background: #1e293b; color: #475569; box-shadow: none; cursor: not-allowed; transform: none; }
+
+@keyframes tcPlaneFly {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  42% { transform: translate3d(13px, -13px, 0) scale(0.72); opacity: 0; }
+  48% { transform: translate3d(-11px, 11px, 0) scale(0.75); opacity: 0; }
+  100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+
+/* === HIỆU ỨNG MƯỢT PRO: GỬI/NHẬN TIN NHẮN, CHUYỂN HỘI THOẠI & SKELETON === */
+.tc-msg-row.is-out.is-msg-enter .tc-bubble-and-actions {
+  transform-origin: bottom right;
+  will-change: transform, opacity;
+  animation: tcMsgSendIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tc-msg-row.is-in.is-msg-enter .tc-bubble-and-actions {
+  transform-origin: bottom left;
+  will-change: transform, opacity;
+  animation: tcMsgRecvIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tc-msg-row.is-in.is-msg-enter .tc-msg-ava-col {
+  animation: tcAvaPop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tcMsgSendIn {
+  0% { opacity: 0; transform: translate3d(12px, 16px, 0) scale(0.92); }
+  70% { opacity: 1; transform: translate3d(0, -1px, 0) scale(1.008); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes tcMsgRecvIn {
+  0% { opacity: 0; transform: translate3d(-12px, 12px, 0) scale(0.94); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes tcAvaPop {
+  0% { opacity: 0; transform: scale(0.8); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.tc-messages.is-topic-entering {
+  animation: tcTopicStageIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-chat-head-info.is-head-swap {
+  animation: tcHeadSwapIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tcTopicStageIn {
+  0% { opacity: 0.35; transform: translate3d(0, 8px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes tcHeadSwapIn {
+  0% { opacity: 0.45; transform: translate3d(8px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.tc-slide-up-enter-active,
+.tc-slide-up-leave-active {
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tc-slide-up-enter-from,
+.tc-slide-up-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+.tc-reply-bar {
+  animation: tcReplyBarIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes tcReplyBarIn {
+  0% { opacity: 0; transform: translate3d(0, 6px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Skeleton mượt khi tải lần đầu 1 hội thoại mới (không nháy chữ rỗng) */
+.tc-msg-skeleton-list {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 4px;
+}
+.tc-skel-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+}
+.tc-skel-row.is-out {
+  justify-content: flex-end;
+}
+.tc-skel-ava {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.14);
+  flex-shrink: 0;
+  animation: tcSkelPulse 1.2s ease-in-out infinite;
+}
+.tc-skel-bub {
+  height: 40px;
+  border-radius: 16px;
+  background: rgba(148, 163, 184, 0.12);
+  animation: tcSkelPulse 1.2s ease-in-out infinite;
+}
+.tc-skel-row.is-out .tc-skel-bub {
+  background: rgba(14, 165, 233, 0.18);
+}
+.tc-skel-bub.w-sm { width: 130px; }
+.tc-skel-bub.w-md { width: 210px; }
+.tc-skel-bub.w-lg { width: 265px; height: 54px; }
+@keyframes tcSkelPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+/* === NÚT & MODAL CÀI ĐẶT CỠ CHỮ === */
+.tc-font-head-btn { width: auto; min-width: 32px; padding: 0 7px; }
+.tc-font-aa-icon { font-size: 0.77rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+.tc-font-modal-card { max-width: 440px; }
+.tc-font-preview-stage {
+  background: #071020;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tc-modal-card.is-light .tc-font-preview-stage {
+  background: #eef4fb;
+  border-color: #cbd5e1;
+}
+.tc-fp-row { display: flex; align-items: flex-end; gap: 8px; }
+.tc-fp-row.is-out { justify-content: flex-end; }
+.tc-fp-ava {
+  width: 28px; height: 28px; border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #0ea5e9);
+  color: #fff; font-size: 0.72rem; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.tc-fp-bub {
+  max-width: 82%;
+  padding: 8px 12px 7px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: all 0.14s ease;
+}
+.tc-fp-bub.is-in { background: #1e293b; color: #f1f5f9; border-bottom-left-radius: 5px; }
+.tc-fp-bub.is-out { background: linear-gradient(135deg, #0284c7, #2563eb); color: #fff; border-bottom-right-radius: 5px; }
+.tc-modal-card.is-light .tc-fp-bub.is-in { background: #ffffff; color: #0f172a; border: 1px solid #dbe4ef; }
+.tc-fp-text { font-size: var(--tc-msg-size, 14px); line-height: var(--tc-msg-lh, 1.46); word-break: break-word; }
+.tc-fp-time { font-size: 0.65rem; opacity: 0.7; align-self: flex-end; }
+
+.tc-font-slider-block { display: flex; flex-direction: column; gap: 8px; }
+.tc-font-slider-head { display: flex; align-items: center; justify-content: space-between; font-size: 0.82rem; color: #cbd5e1; }
+.tc-modal-card.is-light .tc-font-slider-head { color: #334155; }
+.tc-font-size-badge {
+  padding: 2px 9px; border-radius: 999px;
+  background: rgba(14, 165, 233, 0.16); color: #38bdf8;
+  font-size: 0.78rem; font-variant-numeric: tabular-nums;
+}
+.tc-modal-card.is-light .tc-font-size-badge { background: #e0f2fe; color: #0284c7; }
+.tc-font-slider-row { display: flex; align-items: center; gap: 10px; }
+.tc-font-step-btn {
+  width: 34px; height: 32px; border-radius: 9px;
+  border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+  font-size: 0.76rem; font-weight: 800; cursor: pointer; flex-shrink: 0;
+  transition: background-color 0.14s, border-color 0.14s, transform 0.1s;
+}
+.tc-font-step-btn:hover:not(:disabled) { border-color: #38bdf8; color: #fff; }
+.tc-font-step-btn:active:not(:disabled) { transform: scale(0.94); }
+.tc-font-step-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.tc-modal-card.is-light .tc-font-step-btn { border-color: #cbd5e1; background: #f8fafc; color: #0f172a; }
+.tc-font-range { flex: 1; accent-color: #0ea5e9; cursor: pointer; height: 6px; }
+
+.tc-font-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.tc-font-preset-pill {
+  border: 1px solid #263449; background: #0b1322; color: #cbd5e1;
+  border-radius: 10px; padding: 7px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  cursor: pointer; transition: border-color 0.15s, background-color 0.15s, transform 0.12s;
+}
+.tc-font-preset-pill:active { transform: scale(0.95); }
+.tc-font-preset-pill.active {
+  border-color: #38bdf8; background: rgba(14, 165, 233, 0.18); color: #ffffff;
+}
+.tc-modal-card.is-light .tc-font-preset-pill { border-color: #dbe4ef; background: #f8fafc; color: #334155; }
+.tc-modal-card.is-light .tc-font-preset-pill.active { border-color: #0284c7; background: #e0f2fe; color: #0369a1; }
+.tc-fp-p-label { font-size: 0.72rem; font-weight: 700; }
+.tc-fp-p-px { font-size: 0.65rem; opacity: 0.72; font-variant-numeric: tabular-nums; }
+
+.tc-font-theme-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.8rem; color: #94a3b8;
+}
+.tc-modal-card.is-light .tc-font-theme-row { color: #475569; border-top-color: #e2e8f0; }
+
+.tc-shell.theme-light-blue .tc-topic-item::before { background: #0284c7; }
+@media (max-width: 440px) {
+  .tc-side-head { padding-left: 10px; padding-right: 10px; }
+  .tc-side-head-actions { gap: 2px; }
+  .tc-side-head-actions .tc-ghost-btn { width: 28px; height: 28px; border-radius: 8px; }
+  .tc-font-head-btn { min-width: 28px; padding: 0 4px; }
+  .tc-create-topic-btn { padding: 0 7px; font-size: 0.7rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-msg-row.is-msg-enter .tc-bubble-and-actions,
+  .tc-msg-row.is-msg-enter .tc-msg-ava-col,
+  .tc-messages.is-topic-entering,
+  .tc-chat-head-info.is-head-swap,
+  .tc-circle-send.is-just-sent svg {
+    animation: none !important;
+  }
+}
 
 
 /* === MODALS === */
@@ -8190,7 +8790,47 @@ onBeforeUnmount(() => {
 
 /* MOBILE RESPONSIVE */
 @media (max-width: 900px) {
-  .tc-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; margin: 0; border-radius: 0; border: none; box-shadow: none; }
+  .tc-shell { position: relative; display: block; height: 100%; margin: 0; border-radius: 0; border: none; box-shadow: none; overflow: hidden; }
+  .tc-sidebar,
+  .tc-main {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    will-change: transform;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, visibility 0s linear 0s;
+  }
+  .tc-sidebar {
+    z-index: 1;
+    border-right: none;
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    visibility: visible;
+  }
+  .tc-sidebar.tc-mobile-hidden {
+    transform: translate3d(-24%, 0, 0);
+    opacity: 0.72;
+    pointer-events: none;
+    visibility: hidden;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, visibility 0s linear 0.28s;
+  }
+  .tc-main {
+    z-index: 2;
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    visibility: visible;
+    box-shadow: -10px 0 28px rgba(0, 0, 0, 0.34);
+  }
+  .tc-shell.theme-light-blue .tc-main {
+    box-shadow: -10px 0 26px rgba(15, 23, 42, 0.14);
+  }
+  .tc-main.tc-mobile-hidden {
+    transform: translate3d(100%, 0, 0);
+    pointer-events: none;
+    visibility: hidden;
+    box-shadow: none;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease, visibility 0s linear 0.28s;
+  }
   .tc-pwa-status-shield {
     display: block;
     position: fixed;
@@ -8206,7 +8846,6 @@ onBeforeUnmount(() => {
   .tc-side-head, .tc-chat-head { padding-top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px)); }
   .tc-topic-list { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
   .tc-composer-wrap { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
-  .tc-mobile-hidden { display: none !important; }
   .tc-mobile-back { display: inline-flex; }
   .tc-side-foot { display: none; }
   .tc-head-me-btn { display: inline-flex; }
@@ -8271,7 +8910,7 @@ onBeforeUnmount(() => {
   }
   .tc-capsule-input {
     min-width: 120px;
-    font-size: 0.94rem;
+    font-size: max(16px, var(--tc-msg-size, 14px));
     padding: 6px 6px;
     line-height: 1.4;
   }

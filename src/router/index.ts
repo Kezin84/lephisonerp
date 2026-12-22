@@ -266,7 +266,7 @@ const routes = [
     alias: ['/nhan-tin', '/chat-nhom', '/teamchat'],
     name: 'TeamChatFirebase',
     component: TeamChatFirebase,
-    meta: { title: 'Nhắn tin nhóm & Topic' }
+    meta: { title: 'Trao đổi' }
   },
   {
     path: '/r/:pathMatch(.*)*',
