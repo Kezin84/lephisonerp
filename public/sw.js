@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sonai-pwa-v2';
+const CACHE_NAME = 'sonai-pwa-v4';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -36,6 +36,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname === 'localhost' ||
     url.hostname === '127.0.0.1' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/f/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/')

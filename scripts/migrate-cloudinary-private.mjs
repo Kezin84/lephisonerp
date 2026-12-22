@@ -227,12 +227,14 @@ async function main() {
     try {
       const version = await makePrivate(links[0].asset)
       let changed = 0
+      let newUrl = ''
       for (const { url, trails, asset } of links) {
         const next = buildPrivateUrl({ ...asset, ext: asset.ext || links[0].asset.ext }, version)
+        newUrl = next
         for (const trail of trails) if (await updateDbString(token, trail, url, next)) changed++
       }
       done++
-      console.log(`OK   ${key}  (đổi ${changed} link)`)
+      console.log(`OK   ${key}  (đổi ${changed} link)\n     ${newUrl}`)
     } catch (err) {
       failed++
       console.error(`LỖI  ${key}: ${err.message}`)

@@ -251,7 +251,7 @@ const parseOwnFilePath = (cfg, requestOrigin, rawUrl) => {
 // /f/office/view?src=... và /f/office/embed?src=... -> Microsoft Office Viewer
 const redirectToOffice = async (request, cfg, url, mode) => {
   let src = url.searchParams.get('src') || ''
-  if (!/^https:\/\//i.test(src)) return new Response('Thiếu link file', { status: 400 })
+  if (!/^https:\/\//i.test(src)) return new Response('Thiếu link file', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
 
   const ownPath = parseOwnFilePath(cfg, url.origin, src)
   if (ownPath) {
@@ -285,8 +285,8 @@ export const handlePrivateFiles = async (request, env, { verifyIdToken, cors = {
     const office = url.pathname.match(/^\/f\/office\/(view|embed)$/)
     if (office) return redirectToOffice(request, cfg, url, office[1])
     const match = url.pathname.match(FILE_PATH_RX)
-    if (!match) return new Response('Không tìm thấy file', { status: 404 })
-    if (!isConfigured(cfg)) return new Response('Worker chưa cấu hình kho file', { status: 503 })
+    if (!match) return new Response('Không tìm thấy file', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+    if (!isConfigured(cfg)) return new Response('Worker chưa cấu hình kho file', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
     return serveFile(request, cfg, url, match)
   }
 

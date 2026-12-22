@@ -1,8 +1,6 @@
-/* eslint-disable no-undef */
-importScripts('https://www.gstatic.com/firebasejs/11.1.0/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/11.1.0/firebase-messaging-compat.js');
-
-const CACHE_NAME = 'sonai-pwa-v3';
+// Tự xử lý push thay vì dùng Firebase SDK: SDK bỏ qua thông báo khi app đang mở,
+// mà iPhone sẽ hủy đăng ký push của app nào nhận push nhưng không hiện thông báo.
+const CACHE_NAME = 'sonai-pwa-v4';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
@@ -44,6 +42,7 @@ self.addEventListener('fetch', (event) => {
     url.hostname === 'localhost' ||
     url.hostname === '127.0.0.1' ||
     url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/f/') || // file riêng tư: không lưu vào máy
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/')
@@ -64,23 +63,31 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-firebase.initializeApp({
-  apiKey: 'AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8',
-  authDomain: 'chusonproject.firebaseapp.com',
-  databaseURL: 'https://chusonproject-default-rtdb.asia-southeast1.firebasedatabase.app',
-  projectId: 'chusonproject',
-  storageBucket: 'chusonproject.firebasestorage.app',
-  messagingSenderId: '929199941311',
-  appId: '1:929199941311:web:ca8d86f9fd7f8dff61480a',
-  measurementId: 'G-48VVPGFSFK'
+const isAppleDevice = () => {
+  const ua = self.navigator.userAgent || '';
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && !/Chrome|Firefox|Edg/.test(ua));
+};
+
+const readPushPayload = (event) => {
+  try {
+    return event.data ? event.data.json() : {};
+  } catch {
+    return {};
+  }
+};
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(handlePush(readPushPayload(event)));
 });
 
-const messaging = firebase.messaging();
+async function handlePush(payload) {
+  // App đang mở trước mặt thì đã có popup trong app. Riêng thiết bị Apple luôn phải hiện thông báo.
+  if (!isAppleDevice()) {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.some((c) => c.visibilityState === 'visible')) return;
+  }
 
-messaging.onBackgroundMessage((payload) => {
-  if (payload.notification) return;
-
-  const data = payload.data || {};
+  const data = (payload && payload.data) || {};
   const title = data.title || 'SONAI Team Chat';
   const body = data.body || 'Bạn có tin nhắn mới';
   const topicId = data.topicId || '';
@@ -129,7 +136,7 @@ messaging.onBackgroundMessage((payload) => {
       url: targetUrl
     }
   });
-});
+}
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();

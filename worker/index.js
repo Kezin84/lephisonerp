@@ -140,6 +140,11 @@ const verifyFirebaseIdTokenRest = async (idToken, env = {}) => {
   }
 }
 
+// INVALID_ARGUMENT cũng xảy ra khi nội dung push sai, lúc đó không được xóa token đang tốt
+const isDeadFcmToken = (errCode, errJson) =>
+  errCode === 'UNREGISTERED' ||
+  (errCode === 'INVALID_ARGUMENT' && /registration token/i.test(String(errJson?.error?.message || '')))
+
 const handleTeamChatPush = async (request, env) => {
   const cors = buildCorsHeaders(request)
   const authHeader = request.headers.get('Authorization') || ''
@@ -288,7 +293,7 @@ const handleTeamChatPush = async (request, env) => {
         const errCode =
           errJson?.error?.details?.[0]?.errorCode || errJson?.error?.status || String(res.status)
         errors.push({ uid: t.uid, code: errCode })
-        if (errCode === 'UNREGISTERED' || errCode === 'INVALID_ARGUMENT') {
+        if (isDeadFcmToken(errCode, errJson)) {
           await rtdb.set(`team_chat/fcm_tokens/${t.uid}/${t.tokenKey}`, null).catch(() => {})
         }
       } catch (err) {
@@ -878,7 +883,7 @@ const sendAlarmFcmPush = async ({ rtdb, env, alarm, alarmId, title, body, target
         const errJson = await res.json().catch(() => ({}))
         const errCode =
           errJson?.error?.details?.[0]?.errorCode || errJson?.error?.status || String(res.status)
-        if (errCode === 'UNREGISTERED' || errCode === 'INVALID_ARGUMENT') {
+        if (isDeadFcmToken(errCode, errJson)) {
           await rtdb.set(`team_chat/fcm_tokens/${t.uid}/${t.tokenKey}`, null).catch(() => {})
         }
       } catch {

@@ -285,6 +285,9 @@ const notifState = reactive<{
 const popupTimers = new Map<string, number>()
 let unsubUserSettings: (() => void) | null = null
 let fcmSyncing = false
+let fcmLastSyncAt = 0
+let fcmResumeListenerBound = false
+const FCM_RESYNC_MS = 10 * 60 * 1000
 let fcmSwRegPromise: Promise<ServiceWorkerRegistration | null> | null = null
 let audioCtx: AudioContext | null = null
 let ringtoneTimer: number | null = null
@@ -422,6 +425,11 @@ export async function checkWorkerPushServerStatus(): Promise<boolean> {
   }
 }
 
+// iPhone có thể hủy đăng ký push lúc app ngủ. Mỗi lần mở lại app thì kiểm tra và đăng ký lại.
+const handleAppResume = () => {
+  if (!document.hidden && unsubUserSettings) void syncFcmTokenSilently()
+}
+
 export function startNotifSettingsSync(): void {
   const { user } = useFirebaseAuth()
   const uid = user.value?.uid
@@ -429,6 +437,10 @@ export function startNotifSettingsSync(): void {
   stopNotifSettingsSync()
   refreshPermissionStatus()
   void checkWorkerPushServerStatus()
+  if (!fcmResumeListenerBound) {
+    fcmResumeListenerBound = true
+    document.addEventListener('visibilitychange', handleAppResume)
+  }
 
   try {
     const db = getDatabase(getSharedFirebaseApp())
@@ -548,7 +560,7 @@ export async function syncFcmTokenSilently(): Promise<boolean> {
   if (fcmSyncing || typeof window === 'undefined') return false
   if (!('Notification' in window) || Notification.permission !== 'granted') return false
   if (detectIsIos() && !detectIsStandalone()) return false
-  if (notifState.fcmTokenRegistered) return true
+  if (notifState.fcmTokenRegistered && Date.now() - fcmLastSyncAt < FCM_RESYNC_MS) return true
 
   const vapidKey = (notifState.settings.vapidKey || DEFAULT_TEAM_CHAT_VAPID_KEY).trim()
   if (!vapidKey) return false
@@ -556,6 +568,7 @@ export async function syncFcmTokenSilently(): Promise<boolean> {
   fcmSyncing = true
   try {
     await registerFcmTokenInternal(vapidKey)
+    fcmLastSyncAt = Date.now()
     return true
   } catch (err) {
     notifState.fcmTokenRegistered = false
