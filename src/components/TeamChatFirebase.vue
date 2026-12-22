@@ -3616,6 +3616,9 @@ const toggleUiTheme = () => {
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, uiTheme.value)
   } catch {}
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('sonai-team-chat-theme', { detail: uiTheme.value }))
+  }
 }
 
 const PAGE_SIZE = 30
@@ -3665,6 +3668,15 @@ const onAppleImgError = handleAppleEmojiImgError
 // Core State
 const selectedTopicId = ref<string>('')
 const mobileShowChat = ref(false)
+watch(
+  mobileShowChat,
+  (val) => {
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('tc-mobile-chat-open-active', Boolean(val))
+    }
+  },
+  { immediate: true }
+)
 const topicSearch = ref('')
 const topicFilter = ref<'all' | 'group' | 'dm' | 'unread' | 'pinned' | 'mentions'>('all')
 const visibleTopicsLimit = ref(TOPICS_PAGE_SIZE)
@@ -6836,6 +6848,9 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('tc-mobile-chat-open-active')
+  }
   window.removeEventListener('keydown', handleGlobalKeydown)
   window.visualViewport?.removeEventListener('resize', syncKeyboardViewport)
   window.visualViewport?.removeEventListener('scroll', syncKeyboardViewport)

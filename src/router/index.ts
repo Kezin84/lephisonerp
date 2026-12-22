@@ -1,7 +1,21 @@
+import { ref } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { isLocalDevHost } from '../services/systemConfig'
 import { waitForAuthReady } from '../services/firebaseAuth'
 import { resolveShortReportRedirect } from '../utils/zaloBotCore.js'
+
+export const pendingNavPath = ref<string>('')
+export const isRouteNavigating = ref<boolean>(false)
+let navProgressTimer: ReturnType<typeof setTimeout> | null = null
+
+const clearPendingNav = () => {
+  if (navProgressTimer !== null) {
+    clearTimeout(navProgressTimer)
+    navProgressTimer = null
+  }
+  pendingNavPath.value = ''
+  isRouteNavigating.value = false
+}
 
 const Login = () => import('../components/Login.vue')
 const ChangePassword = () => import('../components/ChangePassword.vue')
@@ -274,7 +288,57 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach(async (to, _from, next) => {
+const prefetchedRoutePaths = new Set<string>()
+
+export function prefetchRouteByPath(rawPath: string): void {
+  const path = String(rawPath || '').split('?')[0].split('#')[0].trim()
+  if (!path || prefetchedRoutePaths.has(path)) return
+  prefetchedRoutePaths.add(path)
+  try {
+    const resolved = router.resolve(path)
+    for (const rec of resolved.matched) {
+      const comp = rec.components?.default
+      if (typeof comp === 'function') {
+        Promise.resolve((comp as () => Promise<unknown>)()).catch(() => {
+          prefetchedRoutePaths.delete(path)
+        })
+      }
+    }
+  } catch {
+    prefetchedRoutePaths.delete(path)
+  }
+}
+
+export function prefetchCoreRoutes(): void {
+  if (typeof window === 'undefined') return
+  const navAny = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+  if (navAny.connection?.saveData) return
+  if (navAny.connection?.effectiveType === 'slow-2g' || navAny.connection?.effectiveType === '2g') return
+  const corePaths = ['/team-chat', '/report-firebase', '/baogiafirebase', '/quanlybaogiafirebase']
+  const schedule = (fn: () => void, delayMs: number) => {
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+    if (typeof ric === 'function') {
+      ric(() => window.setTimeout(fn, delayMs), { timeout: 3000 })
+    } else {
+      window.setTimeout(fn, delayMs + 900)
+    }
+  }
+  corePaths.forEach((p, idx) => {
+    schedule(() => prefetchRouteByPath(p), idx * 450)
+  })
+}
+
+router.beforeEach(async (to, from, next) => {
+  if (to.path && to.path !== from.path) {
+    pendingNavPath.value = to.path
+    if (navProgressTimer !== null) clearTimeout(navProgressTimer)
+    navProgressTimer = setTimeout(() => {
+      if (pendingNavPath.value) {
+        isRouteNavigating.value = true
+      }
+    }, 90)
+  }
+
   const shortRedirectTarget = resolveShortReportRedirect(to.path)
   if (shortRedirectTarget) {
     next(shortRedirectTarget)
@@ -307,11 +371,16 @@ router.beforeEach(async (to, _from, next) => {
 })
 
 router.afterEach((to) => {
+  clearPendingNav()
   if (to.meta && to.meta.title) {
     document.title = to.meta.title as string
   } else {
     document.title = 'Reminder'
   }
+})
+
+router.onError(() => {
+  clearPendingNav()
 })
 
 export default router

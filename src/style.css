@@ -167,7 +167,8 @@ code {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  transition: width 0.3s ease;
+  contain: layout style;
+  transition: width 0.18s cubic-bezier(0.2, 0, 0, 1);
   position: sticky;
   top: 0;
   height: 100vh;
@@ -251,7 +252,8 @@ code {
   text-decoration: none;
   color: #94a3b8;
   border-radius: 10px;
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  touch-action: manipulation;
   font-weight: 500;
   font-size: 14px;
   white-space: nowrap;
@@ -278,10 +280,17 @@ code {
   color: #ffffff;
 }
 
-.nav-item.router-link-active {
+.nav-item.router-link-active,
+.nav-item.is-nav-pending {
   background: linear-gradient(90deg, #185a59, #113f3e);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(24, 90, 89, 0.3);
+}
+
+.app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) {
+  background: transparent;
+  color: #94a3b8;
+  box-shadow: none;
 }
 
 .toggle-btn {
@@ -295,7 +304,8 @@ code {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .toggle-btn:hover {
@@ -304,20 +314,15 @@ code {
 }
 
 .main-content {
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
   background: #0f172a;
   overflow-y: auto;
   position: relative;
-  max-width: calc(100% - 260px);
-  transition: max-width 0.3s ease;
 }
 
 html[data-app-theme="light"] .main-content {
   background: #eef4fb;
-}
-
-.app-layout.sidebar-collapsed .main-content {
-  max-width: calc(100% - 76px);
 }
 
 /* ==========================================================================
@@ -327,70 +332,72 @@ html[data-app-theme="light"] .main-content {
    - Accent borders: #38bdf8 / #7dd3fc | Ink: #ffffff / #f0f9ff / #e0f2fe
    ========================================================================== */
 @media (min-width: 769px) {
-  .app-layout:has(.theme-light-blue) > .sidebar,
+  .app-layout.is-light-theme > .sidebar,
   body.baogia-light-theme .app-layout > .sidebar {
     background: linear-gradient(160deg, #0284c7 0%, #2563eb 55%, #1d4ed8 100%);
     border-right: 1px solid #38bdf8;
     box-shadow: 4px 0 24px -4px rgba(2, 132, 199, 0.25);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .logo,
+  .app-layout.is-light-theme > .sidebar .logo,
   body.baogia-light-theme .app-layout > .sidebar .logo {
     border-bottom: 1px solid rgba(125, 211, 252, 0.35);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .logo h2,
+  .app-layout.is-light-theme > .sidebar .logo h2,
   body.baogia-light-theme .app-layout > .sidebar .logo h2 {
     color: #ffffff;
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .toggle-btn,
+  .app-layout.is-light-theme > .sidebar .toggle-btn,
   body.baogia-light-theme .app-layout > .sidebar .toggle-btn {
     color: #f0f9ff;
     background: rgba(255, 255, 255, 0.14);
     border-color: rgba(255, 255, 255, 0.28);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .toggle-btn:hover,
+  .app-layout.is-light-theme > .sidebar .toggle-btn:hover,
   body.baogia-light-theme .app-layout > .sidebar .toggle-btn:hover {
     background: #ffffff;
     border-color: #ffffff;
     color: #0284c7;
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-menu,
+  .app-layout.is-light-theme > .sidebar .nav-menu,
   body.baogia-light-theme .app-layout > .sidebar .nav-menu {
     scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-menu::-webkit-scrollbar-thumb,
+  .app-layout.is-light-theme > .sidebar .nav-menu::-webkit-scrollbar-thumb,
   body.baogia-light-theme .app-layout > .sidebar .nav-menu::-webkit-scrollbar-thumb {
     background: rgba(255, 255, 255, 0.35);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-menu::-webkit-scrollbar-thumb:hover,
+  .app-layout.is-light-theme > .sidebar .nav-menu::-webkit-scrollbar-thumb:hover,
   body.baogia-light-theme .app-layout > .sidebar .nav-menu::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.55);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-item,
+  .app-layout.is-light-theme > .sidebar .nav-item,
   body.baogia-light-theme .app-layout > .sidebar .nav-item {
     color: #f0f9ff;
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-item:hover,
+  .app-layout.is-light-theme > .sidebar .nav-item:hover,
   body.baogia-light-theme .app-layout > .sidebar .nav-item:hover {
     background: rgba(255, 255, 255, 0.18);
     color: #ffffff;
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-item:active,
+  .app-layout.is-light-theme > .sidebar .nav-item:active,
   body.baogia-light-theme .app-layout > .sidebar .nav-item:active {
     background: rgba(255, 255, 255, 0.26);
   }
 
-  .app-layout:has(.theme-light-blue) > .sidebar .nav-item.router-link-active,
-  body.baogia-light-theme .app-layout > .sidebar .nav-item.router-link-active {
+  .app-layout.is-light-theme > .sidebar .nav-item.router-link-active,
+  .app-layout.is-light-theme > .sidebar .nav-item.is-nav-pending,
+  body.baogia-light-theme .app-layout > .sidebar .nav-item.router-link-active,
+  body.baogia-light-theme .app-layout > .sidebar .nav-item.is-nav-pending {
     background: linear-gradient(90deg, rgba(12, 74, 110, 0.46) 0%, rgba(30, 58, 138, 0.46) 100%);
     color: #ffffff;
     font-weight: 600;
@@ -399,7 +406,15 @@ html[data-app-theme="light"] .main-content {
       inset 0 0 0 1px rgba(125, 211, 252, 0.42);
   }
 
-  .app-layout:has(.theme-light-blue) > .main-content,
+  .app-layout.is-light-theme.is-nav-switching > .sidebar .nav-item.router-link-active:not(.is-nav-pending),
+  body.baogia-light-theme .app-layout.is-nav-switching > .sidebar .nav-item.router-link-active:not(.is-nav-pending) {
+    background: transparent;
+    color: #f0f9ff;
+    font-weight: 500;
+    box-shadow: none;
+  }
+
+  .app-layout.is-light-theme > .main-content,
   body.baogia-light-theme .app-layout > .main-content {
     background:
       radial-gradient(1100px 460px at 12% -5%, rgba(2, 132, 199, 0.14), transparent 60%),
@@ -454,18 +469,16 @@ html[data-app-theme="light"] .main-content {
     justify-content: center !important;
     padding: 5px 6px !important;
     box-sizing: border-box !important;
+    will-change: transform;
+    contain: layout style;
     transition:
-      transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.28s ease,
-      background 0.28s ease,
-      box-shadow 0.3s ease !important;
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.2s ease !important;
   }
   .app-layout.mobile-nav-hidden .sidebar,
   .app-layout.has-open-modal .sidebar,
   body.has-open-modal .app-layout .sidebar,
-  body.app-has-open-modal .app-layout .sidebar,
-  body:has(.modal, .modal-overlay, .vip-modal-overlay, .load-invoice-modal-overlay, .pipeline-modal-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .report-guide-modal-overlay, .report-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet) .app-layout .sidebar,
-  .app-layout:has(.modal, .modal-overlay, .vip-modal-overlay, .load-invoice-modal-overlay, .pipeline-modal-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .report-guide-modal-overlay, .report-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet) .sidebar {
+  body.app-has-open-modal .app-layout .sidebar {
     transform: translateX(-50%) translateY(calc(100% + 26px + env(safe-area-inset-bottom, 0px))) scale(0.92) !important;
     opacity: 0 !important;
     visibility: hidden !important;
@@ -531,16 +544,14 @@ html[data-app-theme="light"] .main-content {
     margin: 0 !important;
     text-decoration: none !important;
     -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
     transition:
-      background 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      color 0.25s ease,
-      padding 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 0.34s ease !important;
+      background-color 0.16s ease,
+      color 0.16s ease,
+      transform 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   .nav-item:not(.hide-on-mobile):active {
-    transform: scale(0.91) !important;
+    transform: scale(0.92) !important;
   }
   .nav-item > .nav-text,
   .nav-item > .nav-text-container,
@@ -561,9 +572,9 @@ html[data-app-theme="light"] .main-content {
     margin-left: 0 !important;
     line-height: 1.2 !important;
     transition:
-      max-width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.24s ease,
-      margin-left 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
+      max-width 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.15s ease,
+      margin-left 0.18s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   .nav-item .nav-text-container span {
     display: inline !important;
@@ -578,13 +589,14 @@ html[data-app-theme="light"] .main-content {
     height: 21px !important;
     flex-shrink: 0 !important;
     filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.4));
-    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), color 0.25s ease !important;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease !important;
   }
   .nav-item:hover {
     background: rgba(255, 255, 255, 0.05);
     color: #ffffff !important;
   }
-  .nav-item.router-link-active {
+  .nav-item.router-link-active,
+  .nav-item.is-nav-pending {
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.14) 0%,
@@ -601,22 +613,44 @@ html[data-app-theme="light"] .main-content {
       0 3px 10px rgba(0, 0, 0, 0.14),
       inset 0 1px 1.5px rgba(255, 255, 255, 0.45) !important;
   }
-  .nav-item.router-link-active svg {
+  .nav-item.router-link-active svg,
+  .nav-item.is-nav-pending svg {
     color: #2dd4bf !important;
     transform: scale(1.05);
   }
   .nav-item.router-link-active > .nav-text,
   .nav-item.router-link-active > .nav-text-container,
   .nav-item.router-link-active > span,
+  .nav-item.is-nav-pending > .nav-text,
+  .nav-item.is-nav-pending > .nav-text-container,
+  .nav-item.is-nav-pending > span,
   .app-layout.sidebar-collapsed .nav-item.router-link-active > .nav-text,
-  .app-layout.sidebar-collapsed .nav-item.router-link-active > .nav-text-container {
+  .app-layout.sidebar-collapsed .nav-item.router-link-active > .nav-text-container,
+  .app-layout.sidebar-collapsed .nav-item.is-nav-pending > .nav-text,
+  .app-layout.sidebar-collapsed .nav-item.is-nav-pending > .nav-text-container {
     max-width: 150px !important;
     opacity: 1 !important;
     margin-left: 8px !important;
   }
+  .app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+  .app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) svg {
+    color: inherit !important;
+    transform: none !important;
+  }
+  .app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) > .nav-text,
+  .app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) > .nav-text-container,
+  .app-layout.is-nav-switching .nav-item.router-link-active:not(.is-nav-pending) > span {
+    max-width: 0 !important;
+    opacity: 0 !important;
+    margin-left: 0 !important;
+  }
 
   /* iOS Liquid Glass Ultra-Clear (Clear Water Crystal cho nền sáng .theme-light-blue) */
-  .app-layout:has(.theme-light-blue) .sidebar {
+  .app-layout.is-light-theme .sidebar {
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.15) 0%,
@@ -635,20 +669,21 @@ html[data-app-theme="light"] .main-content {
       inset 0 -1px 1.5px rgba(255, 255, 255, 0.52),
       inset 0 0 12px rgba(255, 255, 255, 0.12) !important;
   }
-  .app-layout:has(.theme-light-blue) .nav-item:not(.hide-on-mobile) {
+  .app-layout.is-light-theme .nav-item:not(.hide-on-mobile) {
     color: #0f172a !important;
     text-shadow:
       0 1px 6px rgba(255, 255, 255, 0.92),
       0 0 2px rgba(255, 255, 255, 0.96) !important;
   }
-  .app-layout:has(.theme-light-blue) .nav-item svg {
+  .app-layout.is-light-theme .nav-item svg {
     filter: drop-shadow(0 1px 3px rgba(255, 255, 255, 0.9));
   }
-  .app-layout:has(.theme-light-blue) .nav-item:hover {
+  .app-layout.is-light-theme .nav-item:hover {
     background: rgba(255, 255, 255, 0.14) !important;
     color: #0f172a !important;
   }
-  .app-layout:has(.theme-light-blue) .nav-item.router-link-active {
+  .app-layout.is-light-theme .nav-item.router-link-active,
+  .app-layout.is-light-theme .nav-item.is-nav-pending {
     background: linear-gradient(
       135deg,
       rgba(255, 255, 255, 0.24) 0%,
@@ -662,7 +697,8 @@ html[data-app-theme="light"] .main-content {
       0 3px 10px rgba(15, 23, 42, 0.07),
       inset 0 1px 1.5px rgba(255, 255, 255, 0.96) !important;
   }
-  .app-layout:has(.theme-light-blue) .nav-item.router-link-active svg {
+  .app-layout.is-light-theme .nav-item.router-link-active svg,
+  .app-layout.is-light-theme .nav-item.is-nav-pending svg {
     color: #2563eb !important;
   }
   .main-content {
@@ -671,7 +707,7 @@ html[data-app-theme="light"] .main-content {
     padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     -webkit-overflow-scrolling: touch;
   }
-  .app-layout:has(.theme-light-blue) > .main-content {
+  .app-layout.is-light-theme > .main-content {
     background: #eef4fb !important;
   }
   .hide-on-mobile {
@@ -688,8 +724,8 @@ html[data-app-theme="light"] .main-content {
 }
 
 @media screen and (max-width: 1100px) {
-  html:has(.baogia-firebase-page),
-  body:has(.baogia-firebase-page),
+  html.is-baogia-firebase-route,
+  body.is-baogia-firebase-route,
   body.baogia-mobile-shell {
     height: 100vh !important;
     height: 100dvh !important;
@@ -698,9 +734,8 @@ html[data-app-theme="light"] .main-content {
     overscroll-behavior: none !important;
   }
 
-  #app:has(.baogia-firebase-page),
-  .app-layout.is-baogia-firebase-route,
-  .app-layout:has(.baogia-firebase-page) {
+  html.is-baogia-firebase-route #app,
+  .app-layout.is-baogia-firebase-route {
     height: 100vh !important;
     height: 100dvh !important;
     max-height: 100dvh !important;
@@ -708,8 +743,7 @@ html[data-app-theme="light"] .main-content {
     overflow: hidden !important;
   }
 
-  .app-layout.is-baogia-firebase-route .main-content,
-  .app-layout:has(.baogia-firebase-page) .main-content {
+  .app-layout.is-baogia-firebase-route .main-content {
     height: 100% !important;
     max-height: 100% !important;
     min-height: 0 !important;
@@ -720,7 +754,7 @@ html[data-app-theme="light"] .main-content {
     background: #09090b !important;
   }
 
-  .app-layout:has(.baogia-firebase-page.theme-light-blue) .main-content,
+  .app-layout.is-baogia-firebase-route.is-light-theme .main-content,
   body.baogia-light-theme .app-layout.is-baogia-firebase-route .main-content {
     background: #eef4fb !important;
   }
@@ -730,14 +764,14 @@ html[data-app-theme="light"] .main-content {
 /* Trang chat trên mobile: khoá khung trang, chỉ danh sách và luồng tin nhắn bên trong được cuộn.
    --tc-vh do TeamChatFirebase.vue đặt khi bàn phím ảo mở */
 @media screen and (max-width: 900px) {
-  html:has(.app-layout.is-team-chat-route),
-  body:has(.app-layout.is-team-chat-route) {
+  html.is-team-chat-route,
+  body.is-team-chat-route {
     height: 100dvh;
     overflow: hidden;
     overscroll-behavior: none;
   }
 
-  #app:has(.app-layout.is-team-chat-route),
+  html.is-team-chat-route #app,
   .app-layout.is-team-chat-route {
     height: var(--tc-vh, 100dvh);
     min-height: 0;

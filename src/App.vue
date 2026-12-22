@@ -10,10 +10,19 @@
       'mobile-nav-hidden': isMobileNavHidden && !isMobileDrawerOpen && !isTeamChatRoute,
       'has-open-modal': hasGlobalOpenModal,
       'is-baogia-firebase-route': isBaoGiaFirebaseRoute,
-      'is-team-chat-route': isTeamChatRoute
+      'is-team-chat-route': isTeamChatRoute,
+      'is-light-theme': isLightThemeSidebar,
+      'is-nav-switching': Boolean(pendingNavPath)
     }"
   >
-    <aside class="sidebar">
+    <div v-if="isRouteNavigating" class="sonai-route-progress-bar" aria-hidden="true"></div>
+    <aside
+      ref="sidebarRef"
+      class="sidebar"
+      @pointerover="handleSidebarPrefetch"
+      @touchstart.passive="handleSidebarPrefetch"
+      @focusin="handleSidebarPrefetch"
+    >
       <div class="logo">
         <div v-if="isSidebarOpen" class="logo-brand-info">
           <div class="logo-avatar-wrap">
@@ -371,7 +380,7 @@
     </aside>
     <main class="main-content" ref="mainContentRef" @scroll="handleScroll">
       <router-view v-slot="{ Component, route }">
-        <keep-alive include="BaoGia,BaoGiaFirebase,report,Report,ReportFIREBASE,Pipeline,PipelineFirebase,KhoLuuTru,KhoLuuTruFirebase">
+        <keep-alive :max="8" include="BaoGia,BaoGiaFirebase,report,Report,ReportFIREBASE,Pipeline,PipelineFirebase,KhoLuuTru,KhoLuuTruFirebase,QuanLyBaoGiaFirebase">
           <component :is="Component" :key="route.name === 'BaoGiaFirebase' ? route.path : route.fullPath" />
         </keep-alive>
       </router-view>
@@ -392,7 +401,14 @@
     <div class="mobile-drawer-overlay" v-if="isMobileDrawerOpen" @click="isMobileDrawerOpen = false"></div>
     
     <!-- Mobile Drawer -->
-    <div class="mobile-drawer" :class="{ 'open': isMobileDrawerOpen }">
+    <div
+      ref="mobileDrawerRef"
+      class="mobile-drawer"
+      :class="{ 'open': isMobileDrawerOpen }"
+      @pointerover="handleSidebarPrefetch"
+      @touchstart.passive="handleSidebarPrefetch"
+      @focusin="handleSidebarPrefetch"
+    >
       <div class="drawer-header">
         <h3 style="margin:0; font-size: 18px; color: #f8fafc;">Menu</h3>
         <button class="toggle-btn" @click="isMobileDrawerOpen = false" style="margin:0;">
@@ -666,6 +682,8 @@
 <script setup>
 import { ref, reactive, watch, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { isRouteNavigating, pendingNavPath, prefetchRouteByPath, prefetchCoreRoutes } from './router'
+import { globalThemeState } from './composables/useAppTheme'
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, onValue } from 'firebase/database'
 import {
@@ -738,7 +756,61 @@ const teamChatUnreadCount = computed(() => teamChatState.totalUnreadMessagesCoun
 const teamChatActiveCallsCount = computed(() => teamChatCall.activeCalls.value.length)
 const isLocalHost = isLocalDevHost()
 const isMockActive = computed(() => isMockDbActive())
-const isTeamChatRoute = computed(() => route.path === '/team-chat' || route.path.startsWith('/team-chat/'))
+const isTeamChatRoute = computed(() => route.name === 'TeamChatFirebase' || route.path === '/team-chat' || route.path.startsWith('/team-chat/'))
+const LIGHT_THEME_ROUTE_NAMES = new Set([
+  'DashboardFirebase',
+  'ReportFIREBASE',
+  'SaleReportFirebase',
+  'BaoGiaFirebase',
+  'QuanLyBaoGiaFirebase',
+  'PipelineFirebase',
+  'CustomerFirebase',
+  'QuanLyHangHoaFirebase',
+  'LicenseOldDataFirebase',
+  'KhoLuuTruFirebase',
+  'SystemConfig',
+  'DatabaseViewer'
+])
+const teamChatUiTheme = ref(
+  typeof window !== 'undefined' && window.localStorage.getItem('sonai_team_chat_theme_v1') === 'light'
+    ? 'light'
+    : 'dark'
+)
+const handleTeamChatThemeEvent = (ev) => {
+  const mode = ev?.detail === 'light' ? 'light' : 'dark'
+  teamChatUiTheme.value = mode
+}
+const isLightThemeSidebar = computed(() => {
+  if (isTeamChatRoute.value) return teamChatUiTheme.value === 'light'
+  return LIGHT_THEME_ROUTE_NAMES.has(String(route.name || '')) && globalThemeState.value === 'light'
+})
+const sidebarRef = ref(null)
+const mobileDrawerRef = ref(null)
+const handleSidebarPrefetch = (e) => {
+  const target = e?.target
+  if (!(target instanceof Element)) return
+  const link = target.closest('a[href]')
+  if (!link) return
+  const href = link.getAttribute('href') || ''
+  if (!href || href === '#' || href.startsWith('http')) return
+  prefetchRouteByPath(href)
+}
+const syncPendingSidebarLinkClass = (targetPath) => {
+  const cleanTarget = String(targetPath || '').split('?')[0].split('#')[0]
+  const containers = [sidebarRef.value, mobileDrawerRef.value]
+  for (const box of containers) {
+    if (!box) continue
+    const links = box.querySelectorAll('a[href]')
+    for (let i = 0; i < links.length; i++) {
+      const a = links[i]
+      const href = (a.getAttribute('href') || '').split('?')[0].split('#')[0]
+      a.classList.toggle('is-nav-pending', Boolean(cleanTarget) && href === cleanTarget)
+    }
+  }
+}
+watch(pendingNavPath, (nextPath) => {
+  syncPendingSidebarLinkClass(nextPath)
+})
 const isGuestFullscreenRoute = computed(
   () => route.path === '/login' || (route.name === 'SystemConfig' && !fbAuth.isSignedIn.value && !hasAuthSession())
 )
@@ -939,8 +1011,23 @@ const isGroupActive = (key) => {
 const isBaoGiaFirebaseRoute = computed(() => route.path === '/baogiafirebase' || route.path.startsWith('/baogiafirebase/'))
 const hasGlobalOpenModal = ref(false)
 
+watch(
+  [isBaoGiaFirebaseRoute, isTeamChatRoute],
+  ([isBg, isTc]) => {
+    if (typeof document === 'undefined') return
+    document.documentElement.classList.toggle('is-baogia-firebase-route', Boolean(isBg))
+    document.body.classList.toggle('is-baogia-firebase-route', Boolean(isBg))
+    document.documentElement.classList.toggle('is-team-chat-route', Boolean(isTc))
+    document.body.classList.toggle('is-team-chat-route', Boolean(isTc))
+    if (!isTc) {
+      document.body.classList.remove('tc-mobile-chat-open-active')
+    }
+  },
+  { immediate: true }
+)
+
 const GLOBAL_MODAL_SELECTORS =
-  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet, .tc-modal-overlay, .tc-lightbox, .tcx-overlay, .tcx-ctx-backdrop, .tca-overlay, .tca-ring-backdrop, .tcf-overlay, .tcs-overlay, .tcsr-overlay, .tcq-overlay, .tcsel-backdrop'
+  '.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .report-guide-modal-overlay, .report-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet, .tc-modal-overlay, .tc-lightbox, .tcx-overlay, .tcx-ctx-backdrop, .tca-overlay, .tca-ring-backdrop, .tcf-overlay, .tcs-overlay, .tcsr-overlay, .tcq-overlay, .tcsel-backdrop'
 
 const EXCLUDED_SCROLL_SELECTORS =
   `${GLOBAL_MODAL_SELECTORS}, .quote-col-setting-dropdown, .mobile-drawer, .sidebar`
@@ -967,7 +1054,12 @@ const syncGlobalOpenModalState = () => {
     const candidates = document.querySelectorAll(GLOBAL_MODAL_SELECTORS)
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i]
-      if (el instanceof HTMLElement && el.getClientRects().length > 0 && window.getComputedStyle(el).display !== 'none') {
+      if (
+        el instanceof HTMLElement &&
+        el.style.display !== 'none' &&
+        el.getClientRects().length > 0 &&
+        window.getComputedStyle(el).display !== 'none'
+      ) {
         found = true
         break
       }
@@ -990,6 +1082,56 @@ const scheduleGlobalModalCheck = () => {
     modalCheckRaf = 0
     syncGlobalOpenModalState()
   })
+}
+
+const nodeCouldContainModal = (node) => {
+  if (!(node instanceof Element)) return false
+  if (node.closest('.sidebar, .mobile-drawer')) return false
+  if (node.matches(GLOBAL_MODAL_SELECTORS)) return true
+  return Boolean(node.querySelector(GLOBAL_MODAL_SELECTORS))
+}
+
+const handleModalMutations = (mutations) => {
+  if (modalCheckRaf) return
+  let shouldCheck = false
+  for (let i = 0; i < mutations.length; i++) {
+    const m = mutations[i]
+    const target = m.target
+    if (target === document.body) {
+      if (m.type === 'attributes' && m.attributeName === 'class') {
+        shouldCheck = true
+        break
+      }
+    }
+    if (target instanceof Element && target.closest('.sidebar, .mobile-drawer')) {
+      continue
+    }
+    if (m.type === 'attributes') {
+      if (target instanceof Element && target.matches(GLOBAL_MODAL_SELECTORS)) {
+        shouldCheck = true
+        break
+      }
+      if (hasGlobalOpenModal.value && m.attributeName === 'class') {
+        shouldCheck = true
+        break
+      }
+    } else if (m.type === 'childList') {
+      if (hasGlobalOpenModal.value && m.removedNodes.length > 0) {
+        shouldCheck = true
+        break
+      }
+      for (let j = 0; j < m.addedNodes.length; j++) {
+        if (nodeCouldContainModal(m.addedNodes[j])) {
+          shouldCheck = true
+          break
+        }
+      }
+      if (shouldCheck) break
+    }
+  }
+  if (shouldCheck) {
+    scheduleGlobalModalCheck()
+  }
 }
 
 const scrolledTargets = new Set()
@@ -1397,7 +1539,7 @@ onMounted(() => {
     navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
   }
   if (typeof MutationObserver !== 'undefined' && document.body) {
-    modalObserver = new MutationObserver(scheduleGlobalModalCheck)
+    modalObserver = new MutationObserver(handleModalMutations)
     modalObserver.observe(document.body, {
       childList: true,
       subtree: true,
@@ -1408,7 +1550,11 @@ onMounted(() => {
   }
   checkIosInstallPrompt()
   window.addEventListener('focus', handleWindowFocusCloudSync, { passive: true })
+  window.addEventListener('sonai-team-chat-theme', handleTeamChatThemeEvent)
   syncAuthenticatedBackgroundServices()
+  if (fbAuth.isSignedIn.value || hasAuthSession()) {
+    prefetchCoreRoutes()
+  }
 })
 
 const handleWindowFocusCloudSync = () => {
@@ -1419,24 +1565,34 @@ const handleWindowFocusCloudSync = () => {
 
 watch(
   () => fbAuth.user.value?.uid,
-  () => {
+  (uid) => {
     syncAuthenticatedBackgroundServices()
+    if (uid) prefetchCoreRoutes()
   }
 )
 
+let routeBgSyncTimer = null
 watch(
   () => route.path,
   () => {
     if (fbAuth.isSignedIn.value || hasAuthSession()) {
-      syncSystemConfigWithCloud()
-      initZaloBotBackgroundService()
-      initCustomerDuplicateListener()
-      initZaloInboxUnreadListener()
+      if (routeBgSyncTimer) clearTimeout(routeBgSyncTimer)
+      routeBgSyncTimer = setTimeout(() => {
+        routeBgSyncTimer = null
+        syncSystemConfigWithCloud()
+        initZaloBotBackgroundService()
+        initCustomerDuplicateListener()
+        initZaloInboxUnreadListener()
+      }, 180)
     }
   }
 )
 
 onUnmounted(() => {
+  if (routeBgSyncTimer) {
+    clearTimeout(routeBgSyncTimer)
+    routeBgSyncTimer = null
+  }
   stopCustomerDuplicateListener()
   stopZaloInboxUnreadListener()
   stopTeamChatGlobalWatchers()
@@ -1448,6 +1604,9 @@ onUnmounted(() => {
     navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)
   }
   window.removeEventListener('focus', handleWindowFocusCloudSync)
+  window.removeEventListener('sonai-team-chat-theme', handleTeamChatThemeEvent)
+  document.documentElement.classList.remove('is-baogia-firebase-route', 'is-team-chat-route')
+  document.body.classList.remove('is-baogia-firebase-route', 'is-team-chat-route', 'tc-mobile-chat-open-active')
   window.removeEventListener('scroll', handleGlobalScrollCapture, { capture: true })
   window.removeEventListener('touchstart', clearScrollingToTopGuard)
   window.removeEventListener('wheel', clearScrollingToTopGuard)
@@ -1499,11 +1658,28 @@ onUnmounted(() => {
 }
 
 .app-layout.has-open-modal .scroll-to-top,
-body.app-has-open-modal .app-layout .scroll-to-top,
-.app-layout:has(.modal, .vip-modal-overlay, .load-invoice-modal-overlay, .modal-overlay, .pipeline-modal-overlay, .pl-modal-overlay, .pl-dialog-overlay, .wf-modal-overlay, .pl-cus-suite-overlay, .pl-mobile-sheet-overlay, .qtabs-mobile-sheet-overlay, .quote-col-setting-backdrop, .async-overlay, .sr-modal-overlay, .elite-modal-overlay, .quote-guide-modal-overlay, .quote-guide-spotlight-root, .bg-modal-overlay, .pl-sheet-overlay, .bg-attach-sheet-overlay, .bg-lightbox-overlay, .baogia-dialog-overlay, .qlhh-pop-layer.is-mobile-sheet) .scroll-to-top {
+body.app-has-open-modal .app-layout .scroll-to-top {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+.sonai-route-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 10050;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, #22d3ee 35%, #10b981 70%, transparent 100%);
+  background-size: 200% 100%;
+  animation: sonaiRouteBarSlide 0.9s linear infinite;
+}
+
+@keyframes sonaiRouteBarSlide {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
 }
 
 .scroll-to-top:hover {
@@ -1686,13 +1862,18 @@ body.app-has-open-modal .app-layout .scroll-to-top,
 .mobile-drawer {
   position: fixed;
   top: 0;
-  right: -300px;
+  right: 0;
   width: 260px;
   height: 100%;
   max-height: 100dvh;
   background: #0d1b2a;
   z-index: 10001;
-  transition: right 0.3s ease;
+  transform: translate3d(100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  contain: layout style;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0.22s;
   display: flex;
   flex-direction: column;
   box-shadow: -4px 0 24px rgba(0,0,0,0.5);
@@ -1701,7 +1882,10 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   box-sizing: border-box;
 }
 .mobile-drawer.open {
-  right: 0;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1), visibility 0s linear 0s;
 }
 .drawer-header {
   display: flex;
@@ -1744,7 +1928,8 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   border-radius: 8px;
   font-size: 14px;
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
+  touch-action: manipulation;
   flex-direction: row !important;
   justify-content: flex-start !important;
   text-align: left !important;
@@ -1754,7 +1939,8 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   background: rgba(255, 255, 255, 0.05);
   color: #ffffff;
 }
-.drawer-item.router-link-active {
+.drawer-item.router-link-active,
+.drawer-item.is-nav-pending {
   background: linear-gradient(90deg, #185a59, #113f3e);
   color: #ffffff;
 }
@@ -1895,7 +2081,8 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  transition: all 0.2s;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  touch-action: manipulation;
 }
 .nav-section-title.clickable:hover {
   color: #ffffff;
@@ -1906,7 +2093,8 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   display: flex;
   justify-content: space-between;
   align-items: center;
-  transition: all 0.2s;
+  transition: color 0.15s ease;
+  touch-action: manipulation;
 }
 .drawer-section-title.clickable:hover {
   color: #ffffff;
@@ -2010,7 +2198,8 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   text-decoration: none;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.05);
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  touch-action: manipulation;
   white-space: nowrap;
 }
 
@@ -2048,87 +2237,87 @@ body.app-has-open-modal .app-layout .scroll-to-top,
    - Accent borders: #38bdf8 / #7dd3fc | Ink: #ffffff / #f0f9ff / #e0f2fe
    ========================================================================== */
 @media (min-width: 769px) {
-  .app-layout:has(.theme-light-blue) .logo-avatar-wrap,
+  .app-layout.is-light-theme .logo-avatar-wrap,
   :global(body.baogia-light-theme) .app-layout .logo-avatar-wrap {
     border-color: #7dd3fc;
     box-shadow: 0 4px 12px rgba(3, 105, 161, 0.35);
   }
 
-  .app-layout:has(.theme-light-blue) .logo-user-name,
+  .app-layout.is-light-theme .logo-user-name,
   :global(body.baogia-light-theme) .app-layout .logo-user-name {
     color: #ffffff !important;
   }
 
-  .app-layout:has(.theme-light-blue) .logo-user-role,
+  .app-layout.is-light-theme .logo-user-role,
   :global(body.baogia-light-theme) .app-layout .logo-user-role {
     color: #e0f2fe;
   }
 
-  .app-layout:has(.theme-light-blue) .nav-section-title,
+  .app-layout.is-light-theme .nav-section-title,
   :global(body.baogia-light-theme) .app-layout .nav-section-title {
     color: #bae6fd;
   }
 
-  .app-layout:has(.theme-light-blue) .nav-section-title.clickable:hover,
+  .app-layout.is-light-theme .nav-section-title.clickable:hover,
   :global(body.baogia-light-theme) .app-layout .nav-section-title.clickable:hover {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.16);
   }
 
-  .app-layout:has(.theme-light-blue) .nav-section-title.has-active-child,
+  .app-layout.is-light-theme .nav-section-title.has-active-child,
   :global(body.baogia-light-theme) .app-layout .nav-section-title.has-active-child {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.22);
     box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.45);
   }
 
-  .app-layout:has(.theme-light-blue) .nav-section-divider,
-  .app-layout:has(.theme-light-blue) .nav-divider,
+  .app-layout.is-light-theme .nav-section-divider,
+  .app-layout.is-light-theme .nav-divider,
   :global(body.baogia-light-theme) .app-layout .nav-section-divider,
   :global(body.baogia-light-theme) .app-layout .nav-divider {
     background: rgba(125, 211, 252, 0.35);
   }
 
-  .app-layout:has(.theme-light-blue) .task-badge,
+  .app-layout.is-light-theme .task-badge,
   :global(body.baogia-light-theme) .app-layout .task-badge {
     box-shadow: 0 0 0 2px #0284c7;
   }
 
-  .app-layout:has(.theme-light-blue) .sidebar-footer,
+  .app-layout.is-light-theme .sidebar-footer,
   :global(body.baogia-light-theme) .app-layout .sidebar-footer {
     background: rgba(12, 74, 110, 0.28);
     border-top: 1px solid rgba(125, 211, 252, 0.32);
   }
 
-  .app-layout:has(.theme-light-blue) .footer-action-btn,
+  .app-layout.is-light-theme .footer-action-btn,
   :global(body.baogia-light-theme) .app-layout .footer-action-btn {
     color: #ffffff;
     background: rgba(255, 255, 255, 0.16);
     border-color: rgba(255, 255, 255, 0.32);
   }
 
-  .app-layout:has(.theme-light-blue) .footer-action-btn:hover,
+  .app-layout.is-light-theme .footer-action-btn:hover,
   :global(body.baogia-light-theme) .app-layout .footer-action-btn:hover {
     background: #ffffff;
     color: #0284c7;
     border-color: #ffffff;
   }
 
-  .app-layout:has(.theme-light-blue) .footer-action-btn.router-link-active,
+  .app-layout.is-light-theme .footer-action-btn.router-link-active,
   :global(body.baogia-light-theme) .app-layout .footer-action-btn.router-link-active {
     background: #ffffff;
     color: #0369a1;
     border-color: #ffffff;
   }
 
-  .app-layout:has(.theme-light-blue) .footer-action-btn.logout-btn,
+  .app-layout.is-light-theme .footer-action-btn.logout-btn,
   :global(body.baogia-light-theme) .app-layout .footer-action-btn.logout-btn {
     color: #dc2626;
     background: #fef2f2;
     border-color: #fca5a5;
   }
 
-  .app-layout:has(.theme-light-blue) .footer-action-btn.logout-btn:hover,
+  .app-layout.is-light-theme .footer-action-btn.logout-btn:hover,
   :global(body.baogia-light-theme) .app-layout .footer-action-btn.logout-btn:hover {
     background: #dc2626;
     color: #ffffff;
@@ -2137,66 +2326,68 @@ body.app-has-open-modal .app-layout .scroll-to-top,
 }
 
 /* Mobile Drawer in Light Mode (Sale Report Light Blue Template) */
-.app-layout:has(.theme-light-blue) .mobile-drawer,
+.app-layout.is-light-theme .mobile-drawer,
 :global(body.baogia-light-theme) .app-layout .mobile-drawer {
   background: linear-gradient(160deg, #0284c7 0%, #2563eb 55%, #1d4ed8 100%);
   box-shadow: -6px 0 28px rgba(2, 132, 199, 0.32);
 }
 
-.app-layout:has(.theme-light-blue) .drawer-header,
+.app-layout.is-light-theme .drawer-header,
 :global(body.baogia-light-theme) .app-layout .drawer-header {
   background: linear-gradient(135deg, #0284c7 0%, #2563eb 60%, #1d4ed8 100%);
   border-bottom: 1px solid #7dd3fc;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-header .toggle-btn,
+.app-layout.is-light-theme .drawer-header .toggle-btn,
 :global(body.baogia-light-theme) .app-layout .drawer-header .toggle-btn {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.35);
   color: #ffffff;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-header .toggle-btn:hover,
+.app-layout.is-light-theme .drawer-header .toggle-btn:hover,
 :global(body.baogia-light-theme) .app-layout .drawer-header .toggle-btn:hover {
   background: #ffffff;
   border-color: #ffffff;
   color: #0284c7;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-section-title,
+.app-layout.is-light-theme .drawer-section-title,
 :global(body.baogia-light-theme) .app-layout .drawer-section-title {
   color: #bae6fd;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-item,
+.app-layout.is-light-theme .drawer-item,
 :global(body.baogia-light-theme) .app-layout .drawer-item {
   color: #f0f9ff;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-item:hover,
+.app-layout.is-light-theme .drawer-item:hover,
 :global(body.baogia-light-theme) .app-layout .drawer-item:hover {
   background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
-.app-layout:has(.theme-light-blue) .drawer-item.router-link-active,
-:global(body.baogia-light-theme) .app-layout .drawer-item.router-link-active {
+.app-layout.is-light-theme .drawer-item.router-link-active,
+.app-layout.is-light-theme .drawer-item.is-nav-pending,
+:global(body.baogia-light-theme) .app-layout .drawer-item.router-link-active,
+:global(body.baogia-light-theme) .app-layout .drawer-item.is-nav-pending {
   background: linear-gradient(90deg, rgba(12, 74, 110, 0.46) 0%, rgba(30, 58, 138, 0.46) 100%);
   color: #ffffff;
   box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.42);
 }
 
-.app-layout:has(.theme-light-blue) .drawer-divider,
+.app-layout.is-light-theme .drawer-divider,
 :global(body.baogia-light-theme) .app-layout .drawer-divider {
   background: rgba(125, 211, 252, 0.35);
 }
 
-.app-layout:has(.theme-light-blue) .ios-guide-drawer-btn,
+.app-layout.is-light-theme .ios-guide-drawer-btn,
 :global(body.baogia-light-theme) .app-layout .ios-guide-drawer-btn {
   color: #e0f2fe !important;
 }
 
-.app-layout:has(.theme-light-blue) .logout-drawer-btn,
+.app-layout.is-light-theme .logout-drawer-btn,
 :global(body.baogia-light-theme) .app-layout .logout-drawer-btn {
   color: #fee2e2 !important;
 }
@@ -2350,7 +2541,7 @@ body.app-has-open-modal .app-layout .scroll-to-top,
   .hide-on-mobile {
     display: none !important;
   }
-  .app-layout:has(.tc-shell.tc-mobile-chat-open) > .sidebar {
+  :global(body.tc-mobile-chat-open-active) .app-layout > .sidebar {
     transform: translateX(-50%) translateY(calc(100% + 26px + env(safe-area-inset-bottom, 0px))) scale(0.92) !important;
     opacity: 0 !important;
     visibility: hidden !important;
