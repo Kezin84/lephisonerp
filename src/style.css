@@ -478,7 +478,8 @@ html[data-app-theme="light"] .main-content {
   .app-layout.mobile-nav-hidden .sidebar,
   .app-layout.has-open-modal .sidebar,
   body.has-open-modal .app-layout .sidebar,
-  body.app-has-open-modal .app-layout .sidebar {
+  body.app-has-open-modal .app-layout .sidebar,
+  body.tc-mobile-chat-open-active .app-layout > .sidebar {
     transform: translateX(-50%) translateY(calc(100% + 26px + env(safe-area-inset-bottom, 0px))) scale(0.92) !important;
     opacity: 0 !important;
     visibility: hidden !important;

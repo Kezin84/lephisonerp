@@ -381,7 +381,7 @@
     <main class="main-content" ref="mainContentRef" @scroll="handleScroll">
       <router-view v-slot="{ Component, route }">
         <keep-alive :max="8" include="BaoGia,BaoGiaFirebase,report,Report,ReportFIREBASE,Pipeline,PipelineFirebase,KhoLuuTru,KhoLuuTruFirebase,QuanLyBaoGiaFirebase">
-          <component :is="Component" :key="route.name === 'BaoGiaFirebase' ? route.path : route.fullPath" />
+          <component :is="Component" :key="(route.name === 'BaoGiaFirebase' || route.name === 'TeamChatFirebase') ? route.path : route.fullPath" />
         </keep-alive>
       </router-view>
     </main>
@@ -2540,12 +2540,6 @@ body.app-has-open-modal .app-layout .scroll-to-top {
   }
   .hide-on-mobile {
     display: none !important;
-  }
-  :global(body.tc-mobile-chat-open-active) .app-layout > .sidebar {
-    transform: translateX(-50%) translateY(calc(100% + 26px + env(safe-area-inset-bottom, 0px))) scale(0.92) !important;
-    opacity: 0 !important;
-    visibility: hidden !important;
-    pointer-events: none !important;
   }
 }
 
