@@ -3171,7 +3171,7 @@
                             <!-- 4. Preview Office Online (Excel/Word/PPT đã lưu Cloud) -->
                             <iframe
                               v-else-if="isOtherFileOffice(getActiveOtherFile(item)) && getActiveOtherFile(item)!.link_file && !getActiveOtherFile(item)!.link_file.startsWith('blob:')"
-                              :src="`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(getActiveOtherFile(item)!.link_file)}`"
+                              :src="`https://sonai.tech/f/office/embed?src=${encodeURIComponent(getActiveOtherFile(item)!.link_file)}`"
                               class="sr-po-preview-iframe"
                             ></iframe>
 
@@ -13224,6 +13224,7 @@ import LicenseVendorPickerModal from './LicenseVendorPickerModal.vue'
 import LicenseDatePickerInput from './LicenseDatePickerInput.vue'
 import SaleReportGuideTutorial, { type SaleReportGuideStepItem } from './SaleReportGuideTutorial.vue'
 import { parsePastedNumber } from '../utils/smartNumber'
+import { isStoredFileUrl } from '../services/secureFiles'
 import { useBinaryAppTheme } from '../composables/useAppTheme'
 import {
   UNIVERSAL_IMPORT_ACCEPT,
@@ -16862,7 +16863,7 @@ function openPoFileOfficeView(url: string, fileName?: string, isImage = false) {
     window.open(cleanUrl, '_blank', 'noopener,noreferrer')
     return
   }
-  const officeUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(cleanUrl)}`
+  const officeUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(cleanUrl)}`
   window.open(officeUrl, '_blank', 'noopener,noreferrer')
 }
 
@@ -16997,7 +16998,7 @@ function getPoCardDocEmbedUrl(doc: any): string {
   if (!url) return ''
   if (doc.kind === 'image' || doc.kind === 'pdf') return url
   if (doc.kind === 'office') {
-    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`
+    return `https://sonai.tech/f/office/embed?src=${encodeURIComponent(url)}`
   }
   return url
 }
@@ -20242,7 +20243,7 @@ function getDocOpenHref(previewUrl?: string, savedLink?: string, fileName?: stri
     return rawUrl
   }
   if (/\.(xlsx?|xls|xlsm|xlsb|docx?|pptx?)(\?|#|\s|$)/i.test(checkStr)) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}`
   }
   return rawUrl
 }
@@ -20256,7 +20257,7 @@ function getDocEmbedSrc(previewUrl?: string, savedLink?: string, fileName?: stri
     return rawUrl
   }
   if (/\.(xlsx?|xls|xlsm|xlsb|docx?|pptx?)(\?|#|\s|$)/i.test(checkStr)) {
-    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(rawUrl)}`
+    return `https://sonai.tech/f/office/embed?src=${encodeURIComponent(rawUrl)}`
   }
   return rawUrl
 }
@@ -25393,7 +25394,7 @@ async function uploadFileToCloudinary(file: any): Promise<string> {
 
 async function repairSingleXlsCloudinaryUrl(rawUrl: string, fileNameHint?: string): Promise<string> {
   const url = String(rawUrl || '').trim()
-  if (!url || !url.startsWith('https://res.cloudinary.com/')) return ''
+  if (!url || !isStoredFileUrl(url)) return ''
   const hintLower = String(fileNameHint || '').trim().toLowerCase()
   const isXls = hintLower.endsWith('.xls') || /\.xls(?:$|\?)/i.test(url)
   if (!isXls || hintLower.endsWith('.xlsx')) return ''
@@ -25764,32 +25765,32 @@ async function saveMultiModal() {
           if (item.base64Img) {
             uploadedUrl = await uploadFileToCloudinary('data:image/jpeg;base64,' + item.base64Img)
           } else if (item.rawFileScanCom) {
-            uploadedUrl = (item.previewUrlScanCom && item.previewUrlScanCom.startsWith('https://res.cloudinary.com/'))
+            uploadedUrl = (item.previewUrlScanCom && isStoredFileUrl(item.previewUrlScanCom))
               ? item.previewUrlScanCom
               : await uploadFileToCloudinary(item.rawFileScanCom)
           }
   
           let linkBG = item.linkBaoGia || '', linkBGKhach = item.linkBaoGiaKhach || '', linkMH = '', linkDXMH = '', tenBG = '', tenBGKhach = item.tenFileBGKhach || '', tenMH = '', tenDXMH = ''
           if (item.rawFileBaoGia) {
-            linkBG = (item.previewUrlBG && item.previewUrlBG.startsWith('https://res.cloudinary.com/'))
+            linkBG = (item.previewUrlBG && isStoredFileUrl(item.previewUrlBG))
               ? item.previewUrlBG
               : await uploadFileToCloudinary(item.rawFileBaoGia);
             tenBG = item.rawFileBaoGia.name;
           }
           if (item.rawFileBaoGiaKhach) {
-            linkBGKhach = (item.previewUrlBGKhach && item.previewUrlBGKhach.startsWith('https://res.cloudinary.com/'))
+            linkBGKhach = (item.previewUrlBGKhach && isStoredFileUrl(item.previewUrlBGKhach))
               ? item.previewUrlBGKhach
               : await uploadFileToCloudinary(item.rawFileBaoGiaKhach);
             tenBGKhach = item.rawFileBaoGiaKhach.name;
           }
           if (item.rawFileMuaHang) {
-            linkMH = (item.previewUrlMH && item.previewUrlMH.startsWith('https://res.cloudinary.com/'))
+            linkMH = (item.previewUrlMH && isStoredFileUrl(item.previewUrlMH))
               ? item.previewUrlMH
               : await uploadFileToCloudinary(item.rawFileMuaHang);
             tenMH = item.rawFileMuaHang.name;
           }
           if (item.rawFileDxmh) {
-            linkDXMH = (item.previewUrlDXMH && item.previewUrlDXMH.startsWith('https://res.cloudinary.com/'))
+            linkDXMH = (item.previewUrlDXMH && isStoredFileUrl(item.previewUrlDXMH))
               ? item.previewUrlDXMH
               : await uploadFileToCloudinary(item.rawFileDxmh);
             tenDXMH = item.rawFileDxmh.name;
@@ -26075,7 +26076,7 @@ async function saveMultiModal() {
             })
           }
         } else if (item.rawFileScanCom) {
-          uploadedUrl = (item.previewUrlScanCom && item.previewUrlScanCom.startsWith('https://res.cloudinary.com/'))
+          uploadedUrl = (item.previewUrlScanCom && isStoredFileUrl(item.previewUrlScanCom))
             ? item.previewUrlScanCom
             : await uploadFileToCloudinary(item.rawFileScanCom)
         }
@@ -26089,25 +26090,25 @@ async function saveMultiModal() {
         let tenMH = ''
         let tenDXMH = ''
         if (item.rawFileBaoGia) {
-          linkBG = (item.previewUrlBG && item.previewUrlBG.startsWith('https://res.cloudinary.com/'))
+          linkBG = (item.previewUrlBG && isStoredFileUrl(item.previewUrlBG))
             ? item.previewUrlBG
             : await uploadFileToCloudinary(item.rawFileBaoGia)
           tenBG = item.rawFileBaoGia.name
         }
         if (item.rawFileBaoGiaKhach) {
-          linkBGKhach = (item.previewUrlBGKhach && item.previewUrlBGKhach.startsWith('https://res.cloudinary.com/'))
+          linkBGKhach = (item.previewUrlBGKhach && isStoredFileUrl(item.previewUrlBGKhach))
             ? item.previewUrlBGKhach
             : await uploadFileToCloudinary(item.rawFileBaoGiaKhach)
           tenBGKhach = item.rawFileBaoGiaKhach.name
         }
         if (item.rawFileMuaHang) {
-          linkMH = (item.previewUrlMH && item.previewUrlMH.startsWith('https://res.cloudinary.com/'))
+          linkMH = (item.previewUrlMH && isStoredFileUrl(item.previewUrlMH))
             ? item.previewUrlMH
             : await uploadFileToCloudinary(item.rawFileMuaHang)
           tenMH = item.rawFileMuaHang.name
         }
         if (item.rawFileDxmh) {
-          linkDXMH = (item.previewUrlDXMH && item.previewUrlDXMH.startsWith('https://res.cloudinary.com/'))
+          linkDXMH = (item.previewUrlDXMH && isStoredFileUrl(item.previewUrlDXMH))
             ? item.previewUrlDXMH
             : await uploadFileToCloudinary(item.rawFileDxmh)
           tenDXMH = item.rawFileDxmh.name
@@ -28036,7 +28037,7 @@ async function saveModalItemsToCraft(silent = false): Promise<string[]> {
         uploadedUrl = await uploadFileToCloudinary('data:image/jpeg;base64,' + item.base64Img)
       } else if (item.rawFileScanCom) {
         uploadedUrl =
-          item.previewUrlScanCom && item.previewUrlScanCom.startsWith('https://res.cloudinary.com/')
+          item.previewUrlScanCom && isStoredFileUrl(item.previewUrlScanCom)
             ? item.previewUrlScanCom
             : await uploadFileToCloudinary(item.rawFileScanCom)
       }
@@ -28052,28 +28053,28 @@ async function saveModalItemsToCraft(silent = false): Promise<string[]> {
 
       if (item.rawFileBaoGia) {
         linkBG =
-          item.previewUrlBG && item.previewUrlBG.startsWith('https://res.cloudinary.com/')
+          item.previewUrlBG && isStoredFileUrl(item.previewUrlBG)
             ? item.previewUrlBG
             : await uploadFileToCloudinary(item.rawFileBaoGia)
         tenBG = item.rawFileBaoGia.name
       }
       if (item.rawFileBaoGiaKhach) {
         linkBGKhach =
-          item.previewUrlBGKhach && item.previewUrlBGKhach.startsWith('https://res.cloudinary.com/')
+          item.previewUrlBGKhach && isStoredFileUrl(item.previewUrlBGKhach)
             ? item.previewUrlBGKhach
             : await uploadFileToCloudinary(item.rawFileBaoGiaKhach)
         tenBGKhach = item.rawFileBaoGiaKhach.name
       }
       if (item.rawFileMuaHang) {
         linkMH =
-          item.previewUrlMH && item.previewUrlMH.startsWith('https://res.cloudinary.com/')
+          item.previewUrlMH && isStoredFileUrl(item.previewUrlMH)
             ? item.previewUrlMH
             : await uploadFileToCloudinary(item.rawFileMuaHang)
         tenMH = item.rawFileMuaHang.name
       }
       if (item.rawFileDxmh) {
         linkDXMH =
-          item.previewUrlDXMH && item.previewUrlDXMH.startsWith('https://res.cloudinary.com/')
+          item.previewUrlDXMH && isStoredFileUrl(item.previewUrlDXMH)
             ? item.previewUrlDXMH
             : await uploadFileToCloudinary(item.rawFileDxmh)
         tenDXMH = item.rawFileDxmh.name
@@ -30361,7 +30362,7 @@ function getOtherFileOpenUrl(fk: OtherAttachmentItem): string {
   if (rawUrl.startsWith('blob:') || rawUrl.startsWith('data:')) return rawUrl
   const nameLower = String(fk?.ten_file || rawUrl).toLowerCase()
   if (/\.(xlsx?|xls|docx?|pptx?)$/.test(nameLower)) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}`
   }
   return rawUrl
 }

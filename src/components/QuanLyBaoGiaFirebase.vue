@@ -4766,7 +4766,7 @@ function getCardFilePreviewUrl(url: string, fileName = ''): string {
   if (!url) return ''
   const check = `${url} ${fileName}`.toLowerCase()
   if (/\.(xlsx?|xls|xlsm|xlsb|docx?|pptx?)(\?|#|\s|$)/i.test(check) || check.includes('.xls') || check.includes('.doc') || check.includes('.ppt')) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
   }
   return url
 }

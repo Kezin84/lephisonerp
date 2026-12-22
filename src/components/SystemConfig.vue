@@ -582,7 +582,7 @@
               <div>
                 <h2 class="cfg-card-title">03A. Cloudinary (Lưu trữ File Báo Giá Excel, PDF, Bảng Giá Hãng &amp; Logo)</h2>
                 <p class="cfg-card-sub">
-                  Tự động ghi đè cả helper <code>vendorRefCloudinary.ts</code> lẫn toàn bộ các lệnh <code>fetch('https://api.cloudinary.com/...')</code> trong mọi trang. Lưu ý: Upload Preset trên Cloudinary phải để chế độ <strong>Unsigned</strong>.
+                  Tự động ghi đè cả helper <code>vendorRefCloudinary.ts</code> lẫn toàn bộ các lệnh <code>fetch('https://api.cloudinary.com/...')</code> trong mọi trang. Upload đi qua Cloudflare Worker để ký, nên Upload Preset trên Cloudinary phải để chế độ <strong>Signed</strong>.
                 </p>
               </div>
               <div class="cfg-head-btns">
@@ -1891,7 +1891,6 @@ async function testCloudinaryUpload(): Promise<void> {
 
     const res = await window.fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, {
       method: 'POST',
-      headers: { 'X-Sonai-Direct-Test': '1' },
       body: fd
     })
     const data = await res.json().catch(() => ({}))
@@ -1905,7 +1904,7 @@ async function testCloudinaryUpload(): Promise<void> {
     } else {
       testResults.cloudinary = {
         ok: false,
-        message: data?.error?.message || `HTTP ${res.status} — Kiểm tra lại Cloud Name hoặc bật Unsigned cho Preset.`
+        message: data?.error?.message || `HTTP ${res.status} — Kiểm tra CLOUDINARY_API_KEY và CLOUDINARY_API_SECRET trên Cloudflare Worker.`
       }
       showToast('Test Cloudinary thất bại!', 'error')
     }

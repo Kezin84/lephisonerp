@@ -58,7 +58,7 @@ export const ZALO_SUPPORTED_FILE_EXTENSIONS = [
 export const ZALO_FILE_INPUT_ACCEPT = ZALO_SUPPORTED_FILE_EXTENSIONS.map((ext) => `.${ext}`).join(',')
 
 export const isCloudinaryUrl = (url = '') =>
-  /^https?:\/\/res\.cloudinary\.com\//i.test(String(url || '').trim())
+  /^https?:\/\/(res\.cloudinary\.com|sonai\.tech\/f\/(image|video|raw))\//i.test(String(url || '').trim())
 
 export const extractFileNameFromUrl = (rawUrl = '', fallback = 'Tệp đính kèm') => {
   const clean = String(rawUrl || '').trim()

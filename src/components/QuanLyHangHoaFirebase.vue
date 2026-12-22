@@ -11313,7 +11313,7 @@ const getVendorCompareFileMeta = (vendor, part = 'goc') => {
 const getVendorOfficeViewUrl = (meta) => {
   const url = typeof meta === 'string' ? meta.trim() : String(meta?.url || '').trim()
   if (!url || url.toLowerCase().endsWith('.json')) return '#'
-  return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+  return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
 }
 
 /**
@@ -11590,7 +11590,7 @@ const handleOpenVendorOfficeView = async (event, vendor, role, meta) => {
 
   try {
     const newExcelUrl = await ensureVendorExcelUrlOnCloudinary(vendor, role, meta)
-    const officeUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(newExcelUrl)}`
+    const officeUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(newExcelUrl)}`
     if (win) {
       win.location.href = officeUrl
     } else {
@@ -11724,8 +11724,8 @@ const openCompareOfficePreview = async ({
           colLetter: cached.targetColLetter,
           sku: cached.targetSku || cleanSku
         })
-        const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
-        const embedUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
+        const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
+        const embedUrl = `https://sonai.tech/f/office/embed?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
 
         if (compareOfficePreview.value.show) {
           compareOfficePreview.value = {
@@ -11766,7 +11766,7 @@ const openCompareOfficePreview = async ({
         colLetter: cleanCol,
         sku: cleanSku
       })
-      const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(fallbackUrl)}&activeCell=${activeCellParam}`
+      const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(fallbackUrl)}&activeCell=${activeCellParam}`
       if (win) win.location.href = viewUrl
       else window.open(viewUrl, '_blank', 'noopener,noreferrer')
       return
@@ -11788,7 +11788,7 @@ const openCompareOfficePreview = async ({
         colLetter: cleanCol,
         sku: cleanSku
       })
-      const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
+      const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
       if (winWait) {
         winWait.location.href = viewUrl
       } else {
@@ -11804,7 +11804,7 @@ const openCompareOfficePreview = async ({
       colLetter: cleanCol,
       sku: cleanSku
     })
-    const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
+    const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
     window.open(viewUrl, '_blank', 'noopener,noreferrer')
     return
   }
@@ -11826,7 +11826,7 @@ const openCompareOfficePreview = async ({
       colLetter: cleanCol,
       sku: cleanSku
     })
-    const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`
+    const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`
     if (win) {
       win.location.href = viewUrl
     } else {
@@ -13557,7 +13557,7 @@ const getAttachedFileViewHref = (fEntry) => {
   if (!fEntry || !fEntry.file_url) return '#'
   const url = String(fEntry.file_url).trim()
   if (isExcelAttachedFile(fEntry) && !url.toLowerCase().endsWith('.json')) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
   }
   return url
 }

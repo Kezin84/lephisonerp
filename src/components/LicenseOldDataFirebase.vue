@@ -4112,7 +4112,7 @@ const setCardPreviewTab = (item, tabKey) => {
 const getDocEmbedUrl = (doc) => {
   if (!doc || !doc.url) return ''
   if (doc.kind === 'office' && /^https?:\/\//i.test(doc.url)) {
-    return `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(doc.url)}`
+    return `https://sonai.tech/f/office/embed?src=${encodeURIComponent(doc.url)}`
   }
   return doc.url
 }
@@ -4120,7 +4120,7 @@ const getDocEmbedUrl = (doc) => {
 const getDocOpenHref = (doc) => {
   if (!doc || !doc.url) return '#'
   if (doc.kind === 'office' && /^https?:\/\//i.test(doc.url)) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(doc.url)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(doc.url)}`
   }
   return doc.url
 }

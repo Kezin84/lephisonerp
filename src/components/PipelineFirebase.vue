@@ -15510,7 +15510,7 @@ const getOfficeViewUrl = (url) => {
   if (!url) return ''
   const lower = String(url).toLowerCase()
   if (lower.includes('docs.google.com') || lower.includes('drive.google.com')) return url
-  return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+  return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
 }
 
 const getReportAttIconSvg = (att) => {
@@ -16505,7 +16505,7 @@ const getPreviewUrl = (url) => {
   if (!url) return ''
   const u = url.toLowerCase()
   if (u.includes('.xls') || u.includes('.doc') || u.includes('.ppt')) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
   }
   return url
 }

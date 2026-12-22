@@ -7457,7 +7457,7 @@ const openCompareOfficePreview = async ({
             colLetter: cleanCol,
             sku: cleanSku
           })
-          const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(fallbackUrl)}&activeCell=${activeCellParam}`
+          const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(fallbackUrl)}&activeCell=${activeCellParam}`
           if (win) win.location.href = viewUrl
           else window.open(viewUrl, '_blank', 'noopener,noreferrer')
           return
@@ -7530,7 +7530,7 @@ const openCompareOfficePreview = async ({
         colLetter: cached.targetColLetter,
         sku: finalSku
       })
-      const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
+      const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(cached.url)}&activeCell=${activeCellParam}`
       if (win) {
         win.location.href = viewUrl
       } else {
@@ -7572,7 +7572,7 @@ const openCompareOfficePreview = async ({
         colLetter: cleanCol,
         sku: cleanSku
       })
-      const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
+      const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
       if (winWait) {
         winWait.location.href = viewUrl
       } else {
@@ -7588,7 +7588,7 @@ const openCompareOfficePreview = async ({
       colLetter: cleanCol,
       sku: cleanSku
     })
-    const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
+    const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`
     window.open(viewUrl, '_blank', 'noopener,noreferrer')
     return
   }
@@ -7611,7 +7611,7 @@ const openCompareOfficePreview = async ({
       colLetter: cleanCol,
       sku: cleanSku
     })
-    const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`
+    const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`
     if (win) {
       win.location.href = viewUrl
     } else {
@@ -17153,7 +17153,7 @@ function getAttachedFileViewHref(fEntry: any): string {
     /\.(doc|docx|ppt|pptx)(\?|#|$)/i.test(rawUrl.toLowerCase())
 
   if (isOfficeDoc && /^https?:\/\//i.test(rawUrl) && !/\.json(\?|#|$)/i.test(rawUrl)) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}`
   }
   return rawUrl
 }

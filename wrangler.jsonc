@@ -10,7 +10,11 @@
     "directory": "dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/zalo-bot-api/*", "/api/zalo-bot/*", "/api/team-chat/*", "/r/*"]
+    "run_worker_first": ["/zalo-bot-api/*", "/api/zalo-bot/*", "/api/team-chat/*", "/r/*", "/f/*", "/api/storage/*"]
+  },
+  // Email được xem và tải file lên. Phải khớp với database.rules.json.
+  "vars": {
+    "FILE_ALLOWED_EMAILS": "lephison@gmail.com,nguyenvodinhanh@gmail.com,phison@gmail.com"
   },
   "triggers": {
     "crons": ["* * * * *"]

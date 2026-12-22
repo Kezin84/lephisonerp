@@ -21,14 +21,15 @@ import {
   splitZaloMessages,
   upsertZaloRecipient
 } from '../src/utils/zaloBotCore.js'
+import { handlePrivateFiles, uploadPrivateFileFromWorker } from './privateFiles.js'
 
 const ZALO_BOT_API_ORIGIN = 'https://bot-api.zaloplatforms.com'
 const PROCESSED_MSG_TTL_MS = 48 * 60 * 60 * 1000
 const DEFAULT_FIREBASE_WEB_API_KEY = 'AIzaSyB3fHD_sOqyqVygCxP2gZtvaipr-35a1s8'
 const DEFAULT_FIREBASE_PROJECT_ID = 'chusonproject'
 
-let cachedFcmAccessToken = ''
-let cachedFcmAccessTokenExp = 0
+let cachedGoogleToken = ''
+let cachedGoogleTokenExp = 0
 
 const base64UrlEncodeBytes = (bytes) => {
   let binary = ''
@@ -64,10 +65,10 @@ const parseServiceAccountFromEnv = (env = {}) => {
   return null
 }
 
-const getGoogleFcmAccessToken = async (sa) => {
+const getGoogleAccessToken = async (sa) => {
   const nowSec = Math.floor(Date.now() / 1000)
-  if (cachedFcmAccessToken && cachedFcmAccessTokenExp - 90 > nowSec) {
-    return cachedFcmAccessToken
+  if (cachedGoogleToken && cachedGoogleTokenExp - 90 > nowSec) {
+    return cachedGoogleToken
   }
   const pem = sa.privateKey
     .replace(/-----BEGIN PRIVATE KEY-----/g, '')
@@ -88,7 +89,11 @@ const getGoogleFcmAccessToken = async (sa) => {
   const header = base64UrlEncodeJson({ alg: 'RS256', typ: 'JWT' })
   const payload = base64UrlEncodeJson({
     iss: sa.clientEmail,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    scope: [
+      'https://www.googleapis.com/auth/firebase.messaging',
+      'https://www.googleapis.com/auth/firebase.database',
+      'https://www.googleapis.com/auth/userinfo.email'
+    ].join(' '),
     aud: 'https://oauth2.googleapis.com/token',
     iat: nowSec,
     exp: nowSec + 3600
@@ -110,9 +115,9 @@ const getGoogleFcmAccessToken = async (sa) => {
   if (!tokenRes.ok || !tokenJson.access_token) {
     throw new Error(tokenJson.error_description || tokenJson.error || 'OAuth2 token exchange failed')
   }
-  cachedFcmAccessToken = String(tokenJson.access_token)
-  cachedFcmAccessTokenExp = nowSec + Number(tokenJson.expires_in || 3600)
-  return cachedFcmAccessToken
+  cachedGoogleToken = String(tokenJson.access_token)
+  cachedGoogleTokenExp = nowSec + Number(tokenJson.expires_in || 3600)
+  return cachedGoogleToken
 }
 
 const verifyFirebaseIdTokenRest = async (idToken, env = {}) => {
@@ -237,7 +242,7 @@ const handleTeamChatPush = async (request, env) => {
     return jsonResponse({ ok: true, sent: 0, total: 0 }, 200, cors)
   }
 
-  const accessToken = await getGoogleFcmAccessToken(sa)
+  const accessToken = await getGoogleAccessToken(sa)
   const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/messages:send`
 
   let sent = 0
@@ -327,15 +332,25 @@ const createRtdbClient = (env = {}) => {
     return `${baseUrl}/${clean}.json${authSuffix}`
   }
 
+  // Rules của DB chỉ cho người đã đăng nhập, nên Worker đọc/ghi bằng service account
+  const serviceAccount = dbSecret ? null : parseServiceAccountFromEnv(env)
+  const fetchDb = async (path, init) => {
+    const headers = new Headers(init.headers)
+    if (serviceAccount) {
+      headers.set('Authorization', `Bearer ${await getGoogleAccessToken(serviceAccount)}`)
+    }
+    return fetch(buildUrl(path), { ...init, headers })
+  }
+
   return {
     async get(path) {
-      const res = await fetch(buildUrl(path), { method: 'GET' })
+      const res = await fetchDb(path, { method: 'GET' })
       if (!res.ok) throw new Error(`Firebase GET ${path} failed (${res.status})`)
       return res.json()
     },
 
     async set(path, val) {
-      const res = await fetch(buildUrl(path), {
+      const res = await fetchDb(path, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(val)
@@ -345,7 +360,7 @@ const createRtdbClient = (env = {}) => {
     },
 
     async patch(path, val) {
-      const res = await fetch(buildUrl(path), {
+      const res = await fetchDb(path, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(val)
@@ -355,7 +370,7 @@ const createRtdbClient = (env = {}) => {
     },
 
     async push(path, val) {
-      const res = await fetch(buildUrl(path), {
+      const res = await fetchDb(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(val)
@@ -365,8 +380,7 @@ const createRtdbClient = (env = {}) => {
     },
 
     async claimLock(path, value) {
-      const url = buildUrl(path)
-      const getRes = await fetch(url, {
+      const getRes = await fetchDb(path, {
         method: 'GET',
         headers: { 'X-Firebase-ETag': 'true' }
       })
@@ -378,7 +392,7 @@ const createRtdbClient = (env = {}) => {
       const headers = { 'Content-Type': 'application/json' }
       if (etag) headers['If-Match'] = etag
 
-      const putRes = await fetch(url, {
+      const putRes = await fetchDb(path, {
         method: 'PUT',
         headers,
         body: JSON.stringify(value)
@@ -560,7 +574,7 @@ const sendAndLog = async ({ rtdb, botToken, chatId, text, source }) => {
 }
 
 const archiveRemoteFileToCloudinaryInWorker = async (
-  storage,
+  env,
   { fileUrl, fileName = '', fileSize = 0, fileType = '' } = {}
 ) => {
   const cleanUrl = String(fileUrl || '').trim()
@@ -570,34 +584,14 @@ const archiveRemoteFileToCloudinaryInWorker = async (
   if (isCloudinaryUrl(cleanUrl)) {
     return { ok: true, url: cleanUrl }
   }
-  const cloudName = String(storage?.cloudinaryCloudName || DEFAULT_CLOUDINARY_CLOUD_NAME).trim()
-  const uploadPreset = String(storage?.cloudinaryUploadPreset || DEFAULT_CLOUDINARY_UPLOAD_PRESET).trim()
   const maxBytes = getCloudinaryMaxBytesForFile(fileType, fileName, cleanUrl)
   const maxMb = Math.round(maxBytes / (1024 * 1024))
   if (Number(fileSize) > maxBytes) {
     return { ok: false, reason: `Vượt giới hạn ${maxMb}MB của Cloudinary` }
   }
 
-  const uploadToCloudinary = async (resourceType, value, name = '') => {
-    const fd = new FormData()
-    fd.append('upload_preset', uploadPreset)
-    if (typeof value === 'string') {
-      fd.append('file', value)
-    } else {
-      fd.append('file', value, name || 'zalo_file')
-    }
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, {
-      method: 'POST',
-      body: fd
-    })
-    const data = await res.json().catch(() => ({}))
-    const url = String(data?.secure_url || data?.url || '').trim()
-    return {
-      ok: Boolean(res.ok && /^https:\/\//i.test(url)),
-      url,
-      error: data?.error?.message || `HTTP ${res.status}`
-    }
-  }
+  const uploadToCloudinary = (resourceType, value, name = '') =>
+    uploadPrivateFileFromWorker(env, resourceType, value, name)
 
   let lastErr = ''
   // Bước 1: Để Cloudinary tự kéo file từ URL (không tốn RAM Worker)
@@ -640,7 +634,7 @@ const archiveRemoteFileToCloudinaryInWorker = async (
   return { ok: false, reason: String(lastErr || 'Chưa thể lưu bản sao Cloudinary').slice(0, 160) }
 }
 
-const processIncomingUpdates = async ({ rtdb, config, storage, items, loader }) => {
+const processIncomingUpdates = async ({ env, rtdb, config, storage, items, loader }) => {
   if (!Array.isArray(items) || items.length === 0) return { processed: 0, replied: 0 }
 
   const remoteProcessed = (await rtdb.get('zalo_bot_config/processed_msg_ids').catch(() => ({}))) || {}
@@ -733,7 +727,7 @@ const processIncomingUpdates = async ({ rtdb, config, storage, items, loader }) 
   if (filesToArchive.length > 0) {
     await Promise.allSettled(
       filesToArchive.map(async ({ inboxKey, record }) => {
-        const res = await archiveRemoteFileToCloudinaryInWorker(storage, {
+        const res = await archiveRemoteFileToCloudinaryInWorker(env, {
           fileUrl: record.zaloFileUrl || record.fileUrl,
           fileName: record.fileName,
           fileSize: record.fileSize,
@@ -838,7 +832,7 @@ const sendAlarmFcmPush = async ({ rtdb, env, alarm, alarmId, title, body, target
   }
 
   if (targets.length === 0) return 0
-  const accessToken = await getGoogleFcmAccessToken(sa)
+  const accessToken = await getGoogleAccessToken(sa)
   const fcmUrl = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.projectId)}/messages:send`
   const topicId = String(alarm.topicId || '')
   const url = topicId
@@ -1287,7 +1281,7 @@ const runCronCycle = async (env = {}, cronExpr = '* * * * *') => {
       const upd = await callZaloApiDirect(config.botToken, 'getUpdates', { timeout: 2 })
       if (upd?.ok && upd?.result) {
         const items = Array.isArray(upd.result) ? upd.result : [upd.result]
-        const cmdRes = await processIncomingUpdates({ rtdb, config, storage, items, loader })
+        const cmdRes = await processIncomingUpdates({ env, rtdb, config, storage, items, loader })
         commandsReplied = cmdRes.replied
       }
     } catch {
@@ -1357,6 +1351,13 @@ export default {
       return Response.redirect(new URL(targetPath, url.origin).toString(), 302)
     }
 
+    // 0.5. File Cloudinary riêng tư (/f/*, /api/storage/*)
+    const fileResponse = await handlePrivateFiles(request, env, {
+      verifyIdToken: verifyFirebaseIdTokenRest,
+      cors: buildCorsHeaders(request)
+    })
+    if (fileResponse) return fileResponse
+
     // 1. Proxy /zalo-bot-api/* sang bot-api.zaloplatforms.com (chống CORS trên Cloudflare)
     if (url.pathname.startsWith('/zalo-bot-api/')) {
       return proxyZaloBotApi(request, url)
@@ -1411,7 +1412,7 @@ export default {
         const firstInfo = items[0] ? extractZaloChatFromUpdate(items[0]) : null
         ctx.waitUntil(
           Promise.all([
-            processIncomingUpdates({ rtdb, config, storage, items, loader }),
+            processIncomingUpdates({ env, rtdb, config, storage, items, loader }),
             rtdb
               .set('zalo_bot_config/webhook_last_event', {
                 receivedAt: new Date().toISOString(),

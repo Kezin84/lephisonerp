@@ -23,6 +23,7 @@ import {
 } from 'firebase/auth'
 import { getDatabase, onDisconnect, ref as dbRef, serverTimestamp, get, update } from 'firebase/database'
 import { DEFAULT_SYSTEM_CONFIG, getSystemConfigSync, isMockDbActive } from './systemConfig'
+import { endFileSession, startFileSession } from './secureFiles'
 
 export interface AuthUserProfile {
   uid: string
@@ -294,6 +295,7 @@ export function initFirebaseAuth(): Promise<AuthUserProfile | null> {
           state.lastError = ''
           syncLegacyAuthStorage(mapped)
           startPresenceHeartbeat(mapped)
+          await startFileSession(() => fbUser.getIdToken())
         }
       } else {
         if (state.user) {
@@ -395,6 +397,7 @@ export async function loginWithEmail(
   state.ready = true
   syncLegacyAuthStorage(profile, rememberMe)
   startPresenceHeartbeat(profile)
+  await startFileSession(() => cred.user.getIdToken())
   return profile
 }
 
@@ -420,6 +423,7 @@ export async function loginWithGoogle(rememberMe = true): Promise<AuthUserProfil
     state.ready = true
     syncLegacyAuthStorage(profile, rememberMe)
     startPresenceHeartbeat(profile)
+    await startFileSession(() => cred.user.getIdToken())
     return profile
   } catch (err: any) {
     if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
@@ -552,6 +556,7 @@ export async function logoutFirebase(): Promise<void> {
   if (prev) {
     await syncUserPresence(prev, false)
   }
+  await endFileSession()
   const auth = getFirebaseAuthInstance()
   await signOut(auth).catch(() => {})
   state.rawUser = null

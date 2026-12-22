@@ -1,6 +1,8 @@
 import { initializeApp, getApps, getApp } from 'firebase/app'
 import { getDatabase, ref as dbRef, get, set, update, push, onValue } from 'firebase/database'
 import { getSystemConfigSync, hasAuthSession, isMockDbActive, isMockUploadActive } from '../services/systemConfig'
+import { getCurrentIdToken } from '../services/firebaseAuth'
+import { toTemporaryPublicUrl } from '../services/secureFiles'
 import {
   DEFAULT_BOT_TOKEN,
   DEFAULT_CLOUDINARY_CLOUD_NAME,
@@ -685,7 +687,7 @@ export const sendZaloBotFile = async ({
       ) {
         const fallbackRes = await callZaloBotApi(botToken, 'sendFile', {
           chat_id: cleanChatId,
-          file_url: cloudinaryUrl,
+          file_url: await toTemporaryPublicUrl(cloudinaryUrl, getCurrentIdToken),
           file_name: resolvedFileName
         }).catch((err) => ({ ok: false, description: err?.message || directRes?.description }))
         if (fallbackRes && fallbackRes.ok) {
@@ -697,7 +699,7 @@ export const sendZaloBotFile = async ({
     } else {
       const payload = {
         chat_id: cleanChatId,
-        file_url: cleanFileUrl,
+        file_url: await toTemporaryPublicUrl(cleanFileUrl, getCurrentIdToken),
         file_name: resolvedFileName
       }
       data = await callZaloBotApi(botToken, 'sendFile', payload)
@@ -808,7 +810,7 @@ export const sendZaloBotPhoto = async ({
   try {
     const payload = {
       chat_id: cleanChatId,
-      photo: cleanPhotoUrl,
+      photo: await toTemporaryPublicUrl(cleanPhotoUrl, getCurrentIdToken),
       ...(firstCaption ? { caption: firstCaption } : {})
     }
     const data = await callZaloBotApi(botToken, 'sendPhoto', payload)

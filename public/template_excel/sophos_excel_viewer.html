@@ -5248,6 +5248,25 @@
       return out;
     }
 
+    // Upload có chữ ký, file ở chế độ riêng tư (xem worker/privateFiles.js)
+    async function uploadPrivateRaw(formData) {
+      const signRes = await fetch('/api/storage/sign-upload', { method: 'POST' });
+      const signed = await signRes.json().catch(() => ({}));
+      if (!signRes.ok || !signed.ok) return { ok: false, json: async () => signed };
+      Object.entries(signed.fields).forEach(([k, v]) => formData.set(k, v));
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${signed.cloudName}/raw/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.public_id) return { ok: false, json: async () => data };
+      const id = String(data.public_id).split('/').map(encodeURIComponent).join('/');
+      return {
+        ok: true,
+        json: async () => ({ ...data, secure_url: `https://sonai.tech/f/raw/v${data.version}/${id}` })
+      };
+    }
+
     const populatedCalcOfficeUrlCache = new Map();
     const populatedCalcOfficeInFlight = new Map();
 
@@ -5691,11 +5710,7 @@
           const safeName = String(fInfo.name || 'calculate_sophos').replace(/\.(xlsb|xls|xlsx|json)$/i, '') + `_${safeToken}_viewoffice.xlsx`;
           const formData = new FormData();
           formData.append('file', blob, safeName);
-          formData.append('upload_preset', 'upload_file');
-          const res = await fetch('https://api.cloudinary.com/v1_1/db6fzs3rh/raw/upload', {
-            method: 'POST',
-            body: formData
-          });
+          const res = await uploadPrivateRaw(formData);
           if (!res.ok) {
             throw new Error('Không thể tạo file .xlsx đã tính sẵn mã SKU trên Cloudinary cho ViewOffice');
           }
@@ -5727,11 +5742,7 @@
       const safeName = String(fInfo.name || 'vendor_ref').replace(/\.(xlsb|xls|xlsx|json)$/i, '') + '_slim_viewoffice.xlsx';
       const formData = new FormData();
       formData.append('file', blob, safeName);
-      formData.append('upload_preset', 'upload_file');
-      const res = await fetch('https://api.cloudinary.com/v1_1/db6fzs3rh/raw/upload', {
-        method: 'POST',
-        body: formData
-      });
+      const res = await uploadPrivateRaw(formData);
       if (!res.ok) {
         throw new Error('Không thể tạo file .xlsx trên Cloudinary cho ViewOffice');
       }
@@ -5752,7 +5763,7 @@
       try {
         const excelUrl = await ensureExcelUrlForOfficeView();
         const activeCellParam = getOfficeActiveCellParam();
-        const embedUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}&wdAllowInteractivity=True&wdHideGridlines=False&wdDownloadButton=True`;
+        const embedUrl = `https://sonai.tech/f/office/embed?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}&wdAllowInteractivity=True&wdHideGridlines=False&wdDownloadButton=True`;
         if (currentLoadedOfficeUrl !== embedUrl) {
           currentLoadedOfficeUrl = embedUrl;
           iframe.src = embedUrl;
@@ -5774,7 +5785,7 @@
         if (populatedCalcOfficeUrlCache.has(cacheKey)) {
           const cachedUrl = populatedCalcOfficeUrlCache.get(cacheKey);
           const activeCellParam = getOfficeActiveCellParam();
-          const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(cachedUrl)}&activeCell=${activeCellParam}`;
+          const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(cachedUrl)}&activeCell=${activeCellParam}`;
           window.open(viewUrl, '_blank', 'noopener,noreferrer');
           return;
         }
@@ -5786,7 +5797,7 @@
         try {
           const excelUrl = await ensureExcelUrlForOfficeView();
           const activeCellParam = getOfficeActiveCellParam();
-          const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`;
+          const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`;
           if (win) win.location.href = viewUrl;
           else window.open(viewUrl, '_blank', 'noopener,noreferrer');
         } catch (err) {
@@ -5798,7 +5809,7 @@
 
       if (rawUrl && !rawUrl.toLowerCase().endsWith('.json')) {
         const activeCellParam = getOfficeActiveCellParam();
-        const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`;
+        const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(rawUrl)}&activeCell=${activeCellParam}`;
         window.open(viewUrl, '_blank', 'noopener,noreferrer');
         return;
       }
@@ -5811,7 +5822,7 @@
       try {
         const excelUrl = await ensureExcelUrlForOfficeView();
         const activeCellParam = getOfficeActiveCellParam();
-        const viewUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`;
+        const viewUrl = `https://sonai.tech/f/office/view?src=${encodeURIComponent(excelUrl)}&activeCell=${activeCellParam}`;
         if (win) win.location.href = viewUrl;
         else window.open(viewUrl, '_blank', 'noopener,noreferrer');
       } catch (err) {

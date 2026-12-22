@@ -17287,7 +17287,7 @@ const truncateFileName = (name) => {
 const getOfficeViewUrl = (fileObj) => {
   const url = typeof fileObj === 'string' ? fileObj : fileObj?.url;
   if (!url || typeof url !== 'string') return '#';
-  return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`;
+  return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`;
 };
 
 // --- LAZY LOADING WATCHERS & INTERSECTION OBSERVERS (25 CÔNG VIỆC / ĐỢT) ---

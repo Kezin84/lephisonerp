@@ -2853,7 +2853,7 @@ const getPreviewUrl = (url) => {
   const u = url.toLowerCase()
   // Sử dụng Microsoft Office Viewer cho các định dạng văn phòng vì trình duyệt không tự đọc được
   if (u.includes('.xls') || u.includes('.doc') || u.includes('.ppt')) {
-    return `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(url)}`
+    return `https://sonai.tech/f/office/view?src=${encodeURIComponent(url)}`
   }
   // Nếu muốn Google Viewer (hỗ trợ nhiều format hơn nhưng thi thoảng bị chặn iframe):
   // return `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=false`
